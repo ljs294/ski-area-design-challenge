@@ -96,6 +96,11 @@ def _row(item):
 
 
 def build(spec, lod, asset_id):
+    with fx.trim_scale(spec.get("trimScale", 1.0)):   # AS8's wider door and window frames (default as built)
+        return _build(spec, lod, asset_id)
+
+
+def _build(spec, lod, asset_id):
     st = styles()
     a = Asset(asset_id)
     mb = MeshBuilder()

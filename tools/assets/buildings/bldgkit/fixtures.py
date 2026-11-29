@@ -20,6 +20,21 @@ def panel(mb, wf, a0, a1, w0, w1, n, style):
     return _quad(mb, [wf.p(a0, w0, n), wf.p(a1, w0, n), wf.p(a1, w1, n), wf.p(a0, w1, n)], style, wf.en)
 
 
+TRIM = 1.0   # the door and window frames' width factor (AS8: 1.5 in the bold tycoon look); trim_scale() sets it
+
+
+@contextlib.contextmanager
+def trim_scale(k):
+    """Door and window frames `k` times their width inside the block (a building's `trimScale`); 1 leaves them as
+    they always were."""
+    global TRIM
+    old, TRIM = TRIM, k
+    try:
+        yield
+    finally:
+        TRIM = old
+
+
 def frame_trim(mb, wf, a0, a1, w0, w1, width, proud, style, sill=True):
     """A trim frame round an opening, standing `proud` out of the wall: head, jambs and (optionally) a sill."""
     def bar(b0, b1, c0, c1):
@@ -57,7 +72,7 @@ def man_door(mb, wf, a_mid, width, height, depth, styles, lod, half_light=False,
     if lod >= 2:
         panel(mb, wf, a0, a1, 0.0, height, 0.012, styles["door"])
         return
-    fw = 0.05   # the frame's face, round the opening
+    fw = 0.05 * TRIM   # the frame's face, round the opening
     frame_trim(mb, wf, a0, a1, 0.0, height, fw, 0.02, styles["trim"], sill=False)
     if half_light:
         g0, g1 = lite if lite else (height * 0.55, height * 0.88)   # lite: the glass's bottom and top
@@ -113,7 +128,7 @@ def rollup_door(mb, wf, a_mid, width, height, depth, styles, lod, slats=8, leaf=
         with leaf or contextlib.nullcontext():
             panel(mb, wf, a0, a1, 0.0, height, 0.012, styles["door"])
         return
-    frame_trim(mb, wf, a0, a1, 0.0, height, 0.10, 0.025, styles["trim"], sill=False)
+    frame_trim(mb, wf, a0, a1, 0.0, height, 0.10 * TRIM, 0.025, styles["trim"], sill=False)
     with leaf or contextlib.nullcontext():
         _rollup_leaf(mb, wf, a_mid, a0, a1, width, height, depth, styles, lod, slats)
 
@@ -148,11 +163,12 @@ def window(mb, wf, a0, a1, w0, w1, depth, styles, lod, rail=None):
     if lod >= 2:
         panel(mb, wf, a0, a1, w0, w1, 0.012, styles["glass"])
         return
-    frame_trim(mb, wf, a0, a1, w0, w1, 0.05, 0.022, styles["trim"], sill=False)
+    frame_trim(mb, wf, a0, a1, w0, w1, 0.05 * TRIM, 0.022, styles["trim"], sill=False)
     panel(mb, wf, a0, a1, w0, w1, -depth, styles["glass"])
     if lod == 0:
-        _wbox(mb, wf, a0 - 0.08, a1 + 0.08, w0 - 0.05, w0, 0.0, 0.07, styles["sill"])          # sill, with snow on it
-        _wbox(mb, wf, a0 - 0.08, a1 + 0.08, w1 + 0.05, w1 + 0.08, 0.0, 0.06, styles["sill"])   # drip cap
+        sx, fw = 0.08 * TRIM, 0.05 * TRIM
+        _wbox(mb, wf, a0 - sx, a1 + sx, w0 - fw, w0, 0.0, 0.07, styles["sill"])          # sill, with snow on it
+        _wbox(mb, wf, a0 - sx, a1 + sx, w1 + fw, w1 + fw + 0.03, 0.0, 0.06, styles["sill"])   # drip cap
         s = 0.04   # the sash frame round the glass, then the mullion
         n = -depth
         for b0, b1, c0, c1 in ((a0, a1, w1 - s, w1), (a0, a1, w0, w0 + s), (a0, a0 + s, w0 + s, w1 - s), (a1 - s, a1, w0 + s, w1 - s)):

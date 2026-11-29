@@ -376,7 +376,16 @@ def photos(built, out_dir, mats):
         cam.data.lens = lens
         cam.location = frame.b(tuple(eye))
         cam.rotation_euler = (frame.b(tuple(target)) - cam.location).to_track_quat("-Z", "Y").to_euler()
-        rr.render(os.path.join(out_dir, f"carpet_photo_{name}.png"))
+        path = os.path.join(out_dir, f"carpet_photo_{name}.png")
+        if not rr.GRADE:
+            rr.render(path)
+            return
+        exposure, energy = sc.view_settings.exposure, sun.data.energy   # review-only look study (build_lifts --variant)
+        rr.grade_scene(sc, sun)
+        rr.render(path)
+        rr.grade_file(path)
+        sc.view_settings.look = "None"
+        sc.view_settings.exposure, sun.data.energy = exposure, energy
 
     def over(u, v, h):   # a point h above the ground at u
         return Vector((u, v, grade_at(pts, u) + h))
@@ -397,6 +406,18 @@ def photos(built, out_dir, mats):
     shot("double_in", a2 + Vector((0.0, -0.1, 1.15)), b2 + Vector((0.0, 0.3, 0.8)), lens=22)
     shot("double_portal", over(-5.0, j2[0].y + 4.5, 2.0), over(1.6, j2[0].y, 1.4), lens=32)
     shot("post_hut", over(-8.5, LINES[0][1] - 9.0, 2.2), over(-1.2, LINES[0][1] - 4.0, 0.9), lens=35)
+    if rr.DEEP and (not only or "deep" in only):   # midwinter: a blanket on the galleries and the huts, over the hill
+        from liftkit import deep_snow
+        materials.set_snow(mats, 1.0)
+        deep = deep_snow.build(objs, rr.DEEP["depth"] / 1000, rr.DEEP["cornice"] / 1000,
+                               lambda x, y: grade_at(pts, frame.lift(Vector((x, y, 0.0)))[0]),
+                               above=rr.DEEP.get("above", 1900) / 1000)
+        if deep is not None:
+            deep.data.materials.append(snow_mat)
+            deep.hide_render = False
+            shot("deep", over(-14.0, -24.0, 9.0), over(end * 0.45, 0.5, 1.0), lens=30)
+            bpy.data.objects.remove(deep)
+        materials.set_snow(mats, 0.0)
     # the melt-out (C13): the same bottom view with the hill and the approaches bare, the earth ramps showing
     dirt = rr._photo_material("PhotoDirtMat", (0.30, 0.24, 0.17), 0.9)
     for o in [snow] + pads:
@@ -844,6 +865,8 @@ def render_all(built, out_dir, shots, mats):
         materials.use_palette(mats, packed)
         photos(built, out_dir, mats)
         lod_rows(built, out_dir, mats)
+    elif "carpet_photos" in shots:   # the Gate 1 photos alone (a look study)
+        photos(built, out_dir, mats)
     if "carpet_audit" in shots:
         audit(built, out_dir)
     if "carpet_joints" in shots:

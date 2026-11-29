@@ -2,6 +2,7 @@
 
     blender -b --factory-startup --python-exit-code 1 --python tools/assets/buildings/build_buildings.py -- \
         [--out DIR] [--assets pumphouse,booster,lifthut,unloadramp,garages] [--render DIR] [--cases DIR] [--photos DIR [--preview 1]] [--ao off]
+        [--variant FILE]   (a review-only look study; needs its own --out)
 
 Each building is written in the building frame (README.md) from its spec (<name>.json), reusing the lift kit
 (tools/assets/lifts/liftkit: MeshBuilder, primitives, palette, detail atlas, AO, FBX export). One FBX per building:
@@ -22,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "assets"))
 import bldgkit  # noqa: E402,F401  (puts the lift kit on the path)
+from bldgkit import bldg_textures, wear  # noqa: E402
 from bldgkit import palette as bpal  # noqa: E402
 from liftkit import ao, export, frame, materials, palette, textures  # noqa: E402
 
@@ -30,17 +32,18 @@ RAMPS = ("ramp_quad", "ramp_triple", "ramp_double", "ramp_quad_wide", "ramp_trip
 GATES = ("gate_sessellift", "gate_stern", "gate_monta", "gate_sessellift_drive", "gate_monta_drive")
 MODULES = {"pumphouse": "pumphouse", "booster": "booster", **{h: "lifthut:" + h[4:] for h in HUTS},
            **{r: "unloadramp:" + r[5:] for r in RAMPS}, "pedestal": "oppedestal",
-           **{g: "stopgate:" + g[5:] for g in GATES}, "garage": "garage"}
+           **{g: "stopgate:" + g[5:] for g in GATES}, "garage": "garage", "patrolhut": "patrolhut"}
 GROUPS = {"lifthut": ",".join(HUTS), "stopgate": ",".join(GATES),
           "unloadramp": ",".join(RAMPS + ("pedestal",) + GATES),
           "garages": "garage"}   # a name standing for several buildings
-ALL = "pumphouse,booster,lifthut,unloadramp,garages"
+ALL = "pumphouse,booster,lifthut,unloadramp,garages,patrolhut"
 REQUIRED = {"pumphouse": ("intake", "discharge", "door_main", "label"),
             "booster": ("inlet", "discharge", "door_main", "door_man", "label"),
             "lift_hut": ("door", "label", "view"),
             "unload_ramp": ("chair_unload", "breakover", "ramp_end", "hut", "pedestal", "walkway"),
             "op_pedestal": ("stop", "phone"), "stop_gate": ("pivot", "bar_end"),
-            "garage": ("door_1", "door_2", "door_man", "bay_1", "bay_2", "fuel", "fuel_fill", "label")}
+            "garage": ("door_1", "door_2", "door_man", "bay_1", "bay_2", "fuel", "fuel_fill", "label"),
+            "patrol_hut": ("door", "label", "chimney", "stair_s1", "stair_s2", "toboggans", "tower_top")}
 WALL = "panel_tan"
 
 
@@ -102,9 +105,23 @@ def check(kind, mod, spec, assets, report, budgets, digests):
     return problems
 
 
+def merge(base, over):
+    """over deep-merged onto base (dicts merge key by key; anything else, lists included, replaces)."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     opts = {argv[i][2:]: argv[i + 1] for i in range(0, len(argv) - 1, 2) if argv[i].startswith("--")}
+    # --variant FILE: a review-only look study (art-style-base.md round 2). {"palette": {class: hex}, "for": building
+    # name, "spec": overlay merged onto that building's spec, and/or "specs": {building name or a spec file's name such
+    # as "lifthut": overlay}}. It must build into its own --out, never the game's.
+    variant = json.load(open(opts["variant"], encoding="utf-8")) if "variant" in opts else None
+    if variant and "out" not in opts:
+        raise SystemExit("build_buildings: --variant needs its own --out")
     out_dir = os.path.abspath(opts.get("out", os.path.join(HERE, "out")))
     tex_dir = os.path.join(out_dir, "textures")
     os.makedirs(tex_dir, exist_ok=True)
@@ -113,7 +130,7 @@ def main():
     if unknown:
         raise SystemExit(f"build_buildings: no building named {', '.join(unknown)}")
     budgets = json.load(open(os.path.join(HERE, "budgets.json"), encoding="utf-8"))
-    bpal.register()
+    bpal.register(variant.get("palette") if variant else None)
 
     t0 = time.time()
     clear_scene()
@@ -123,13 +140,22 @@ def main():
     structure = materials.make("BuildingStructure", pal, livery_rgb=white, detail_img=trim)
     window = materials.make("BuildingWindow", pal, livery_rgb=white, detail_img=trim)
     mats = [structure, window]
+    base_mats = None   # the base art style's render materials (art-style-base.md), made on first use
 
     result, failures, built = {"budgets": budgets, "assets": {}}, [], {}
     for name in names:
         mod = load(name)
         spec = json.load(open(os.path.join(HERE, mod.SPEC), encoding="utf-8"))
+        over = (variant or {}).get("specs", {})
+        stem = os.path.splitext(mod.SPEC)[0]
+        if stem != name and stem in over:   # a whole spec file's overlay, before its buildings are picked
+            spec = merge(spec, over[stem])
         if hasattr(mod, "pick"):   # one spec, several buildings: this one's
             spec = mod.pick(spec)
+        if variant and variant.get("for") == name:
+            spec = merge(spec, variant.get("spec", {}))
+        if name in over:
+            spec = merge(spec, over[name])
         assets = [mod.build(spec, lod) for lod in range(mod.LODS)]
         digests = [a.body.digest() for a in assets]   # before make_objects, whose flush pass edits the bodies
         aid = assets[0].id
@@ -142,11 +168,28 @@ def main():
             stats = []
             for lod in range(len(assets)):
                 lod_objs = [o for o in objs if o.type == "MESH" and o.name.endswith(f"_LOD{lod}")]
-                stats.append(ao.bake(lod_objs, rays=32 if lod == 0 else 16, ground=True, reach=2.0))
+                stats.append(ao.bake(lod_objs, rays=32 if lod == 0 else 16, ground=True, reach=2.0,
+                                     ground_w=getattr(mod, "GROUND", 0.0)))   # a floor over its grade (the patrol hut)
             print(f"{aid}: ambient occlusion baked in {time.time() - t_ao:.1f} s (min/mean per LOD: "
                   + ", ".join(f"{lo:.2f}/{mean:.2f}" for lo, mean in stats) + ")", flush=True)
+            if spec.get("style") == "base":   # AS1 wear into the AO attribute's G and B
+                wr = spec.get("wear", {})
+                for lod in range(len(assets)):
+                    wear.bake([o for o in objs if o.type == "MESH" and o.name.endswith(f"_LOD{lod}")],
+                              ground_w=getattr(mod, "GROUND", 0.0), sun=tuple(wr.get("sun", (0.0, 1.0, 0.0))))
         path = os.path.join(out_dir, f"{aid}.fbx")
         export.export_fbx(objs, path)
+        if spec.get("style") == "base":   # renders only (the FBX keeps the game's material names): weathered atlas,
+            if base_mats is None:         # wear and the soft snow edge
+                btrim = materials.detail_image(bldg_textures.image(), os.path.join(tex_dir, "bldg_trim.png"), "bldg_trim")
+                base_mats = {m.name: materials.make(m.name + "Base", pal, livery_rgb=white, detail_img=btrim, wear=True,
+                                                    soft_snow=True, look=spec.get("look")) for m in (structure, window)}
+                mats += list(base_mats.values())
+            for o in objs:
+                if o.type == "MESH":
+                    for i, sl in enumerate(o.data.materials):
+                        if sl is not None and sl.name in base_mats:
+                            o.data.materials[i] = base_mats[sl.name]
         problems = check(mod.KIND, mod, spec, assets, rep, budgets, digests)
         a0 = assets[0]
         result["assets"][aid] = {

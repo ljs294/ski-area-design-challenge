@@ -78,7 +78,10 @@ def derive(d6):
     br = quad["backrest"]
     ch["backrest"] = dict(br, top=[br["top"][0], br["top"][1] + dw], bottom=[br["bottom"][0], br["bottom"][1] + dw],
                           halfWidth=hb(br["halfWidth"]))
-    ch["tube"] = dict(quad["tube"], hanger=d6["tubeHanger"], topBar=d6["topBar"]["dia"])
+    # the D6's own tubes (AS13: the quad's from before the T3 chair); the D4's quad body (inheriting the D6's spec) keeps
+    # the quad's
+    tubes = {} if d6.get("body") == "quad" else {k: v for k, v in d6.get("tubes", {}).items() if not k.startswith("_")}
+    ch["tube"] = dict(quad["tube"], hanger=d6["tubeHanger"], topBar=d6["topBar"]["dia"], **tubes)
     ch["hanger"] = d6["hanger"]
     return ch
 

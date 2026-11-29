@@ -34,14 +34,15 @@ def frame_to(n):
     return b1, b2, n
 
 
-def bake(objects, rays=32, reach=1.0, ground=True, strength=0.8, floor=0.25, ghosts=(), targets=None, axis=2):
+def bake(objects, rays=32, reach=1.0, ground=True, strength=0.8, floor=0.25, ghosts=(), targets=None, axis=2,
+         ground_w=0.0):
     """Bakes AO for every mesh object in `objects` (one LOD of one asset, world transforms applied), or only for
     `targets` among them, the rest only occluding (a terminal's other head, liftkit/swap.py). ghosts: heights
     (m) at which a cast-only copy of the whole LOD also occludes, as for a mast section stacked between two others;
     then every ray is also cast mirrored top to bottom, so a corner at the section's foot and its twin at the top
     sample mirrored directions and agree (the spiral itself isn't symmetric). axis: the Blender axis the ghosts sit along
     and the rays are mirrored on (2, z: a stacked section; 1, y: a carpet's module repeating along the lift frame's u,
-    which is Blender -y)."""
+    which is Blender -y). ground_w: the ground plane's height (a building whose floor stands over its grade)."""
     mirror = bool(ghosts)
     verts, polys = [], []
     for dz in (0.0, *ghosts):
@@ -55,7 +56,8 @@ def bake(objects, rays=32, reach=1.0, ground=True, strength=0.8, floor=0.25, gho
     if ground:
         s = 60.0
         base = len(verts)
-        verts.extend([Vector((-s, -s, 0)), Vector((s, -s, 0)), Vector((s, s, 0)), Vector((-s, s, 0))])
+        g = ground_w
+        verts.extend([Vector((-s, -s, g)), Vector((s, -s, g)), Vector((s, s, g)), Vector((-s, s, g))])
         polys.append([base, base + 1, base + 2, base + 3])
     tree = BVHTree.FromPolygons(verts, polys, epsilon=0.0)
     dirs = hemisphere(rays)

@@ -25,6 +25,7 @@ and a 1.8 m figure; the deck's boards are painted from the planks detail tile (p
 """
 import json
 import math
+import time
 import os
 import re
 from types import SimpleNamespace
@@ -572,7 +573,11 @@ def render_photos(built_all, out_dir, mats, models_dir=None, preview=False):
     rp._glow_nodes(all_mats)
     materials.cull_backfaces(all_mats)
     grass = lrr._photo_material("PhotoGrassMat", (0.16, 0.21, 0.10), 0.95)
-    sets = full["common"]["review"]["photos"]["sets"]
+    # the review as built (a --variant may restyle it: grade, deep snow, other sets), else the spec file's
+    rspec = next((b["spec"] for k, b in built_all.items() if k.startswith("ramp_")), None)
+    rrv = (rspec or {}).get("review", full["common"]["review"])
+    sets = rrv["photos"]["sets"]
+    graded = rrv.get("grade") == "bluebird" and not preview
     n = 0
     for st in sets:
         case = st["case"]
@@ -585,7 +590,8 @@ def render_photos(built_all, out_dir, mats, models_dir=None, preview=False):
         sc, sun = lrr._photo_scene()
         print(f"ramp photos {c.name}: Cycles on {rp._gpu(sc)}", flush=True)
         lrr.restore_uv(meshes)
-        extras = ground + snow + [sun] + c.figs
+        roof_snow = rp._deep_snow(c.hut, rrv, grade=0.0) if "deepSnow" in rrv and not preview else None
+        extras = ground + snow + [sun] + c.figs + ([roof_snow] if roof_snow else [])
         lrr.show_only(meshes + extras)
         if preview:
             wsc = rp.workbench_setup()
@@ -595,12 +601,20 @@ def render_photos(built_all, out_dir, mats, models_dir=None, preview=False):
         shoot = lrr._shooter("ramp", out_dir)
         cam = bpy.data.objects["PhotoCam"]
         for shot, view, mode in st["shots"]:
-            rp._mode(sc, sun, mode, all_mats, ground, snow)
+            rp._mode(sc, sun, mode, all_mats, ground, snow, roof_snow)
             eye, look, lens = view_of(view, c)
             d = Vector(eye) - Vector(look)   # the shooter's azimuth, elevation and distance from the view
             az = math.degrees(math.atan2(d.y, d.x))
             el = math.degrees(math.asin(d.z / d.length))
+            if graded:
+                rp._grade_scene(sc, sun)
+            t_shot = time.time()
             shoot(f"{c.name}_{shot}", tuple(look), az, el, d.length, lens=lens)
+            path = os.path.join(out_dir, f"ramp_photo_{c.name}_{shot}.png")
+            if graded:
+                if os.path.exists(path) and os.path.getmtime(path) >= t_shot - 1:   # skipped shots stay as they are
+                    rp._grade_file(path)
+                sc.view_settings.look = "None"
             n += 1
         materials.set_snow(all_mats, 0.0)
         rp._set_glow(all_mats, 0.0, 0.0)

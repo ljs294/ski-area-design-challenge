@@ -64,6 +64,18 @@
     "shadowLods": 3,
     "crossFade": true
   },
+  "patrol_hut": {
+    "_about": "The ski patrol hut (4.50): the cabin with its porch, deck, railings, stairs, lean-to, chimney, mast, lattice radio tower, ski rack and the cozy parts (curtains, picnic tables, benches, lantern, props). LOD0 is the close-up level (owner 2026-11-27: more detail, only up close): modelled boards, balusters, ribs and the lived-in props, within 20 m.",
+    "lods": [
+      {"lod": 0, "maxTris": 15000, "untilM": 20},
+      {"lod": 1, "maxTris": 4600, "untilM": 40},
+      {"lod": 2, "maxTris": 2200, "untilM": 120},
+      {"lod": 3, "maxTris": 600, "untilM": 350},
+      {"lod": 4, "maxTris": 60, "untilM": 1500}
+    ],
+    "shadowLods": 3,
+    "crossFade": true
+  },
   "stop_gate": {
     "_about": "A fixed-grip top return's stop gate (phase 4): a post on the ramp past the wheel and a 1 in bar along the line, one per terminal style.",
     "lods": [

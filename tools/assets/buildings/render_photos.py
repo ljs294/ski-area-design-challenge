@@ -12,6 +12,7 @@ without Cycles. The lift review's photo helpers (sky, sun, snow plane, figure, c
 """
 import math
 import os
+import time
 
 import bpy
 from mathutils import Vector
@@ -22,7 +23,40 @@ from render_review import _setup as workbench_setup, lrr
 # shot: (target in the building frame, azimuth from +u toward +v, elevation, distance, lens); see _shots
 LAMP_GLOW = 60.0     # a lit lens's emission strength (the game's lamp mask, 3)
 WINDOW_GLOW = 4.0    # lit window glass (mask 4), the pumps running
-KELVIN_RGB = {3000: (1.0, 0.71, 0.42), 4000: (1.0, 0.82, 0.64)}   # Blender's blackbody, in case a light has no temperature
+CURTAIN_GLOW = 0.35  # a curtain (mask 4.5) glows this part of its window, in its fabric's colour (lamplight through linen)
+KELVIN_RGB = {2700: (1.0, 0.66, 0.35), 3000: (1.0, 0.71, 0.42), 4000: (1.0, 0.82, 0.64)}   # Blender's blackbody, in case a light has no temperature
+SKIERS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skiers")
+# the scale figure's outfit: a patroller's red jacket and dark trousers (the game's skier, its keyed colours replaced)
+PATROL_OUTFIT = {"jacket": (0.72, 0.07, 0.07), "block": (0.12, 0.12, 0.13), "pants": (0.10, 0.10, 0.11),
+                 "patch": (0.86, 0.86, 0.84), "accent": (0.86, 0.86, 0.84)}
+
+
+def _skier_figure(at, facing=None):
+    """The game's skier (LOD0, the stand pose, boots only: skis and poles off) on a building-frame point, in place of
+    the lift review's capsule: a true 1.8 m person who reads as one. facing: the azimuth it looks along, from +u toward
+    +v (as the shots). Returns (armature, mesh object)."""
+    import sys
+    if SKIERS not in sys.path:
+        sys.path.insert(0, SKIERS)
+    from skierkit import body, build, outfit, poses, rig
+    from skierkit.mesh import Mesh
+    col = bpy.context.scene.collection
+    colours = dict(outfit.CONCEPT_SKIER, **PATROL_OUTFIT)
+    arm = rig.make_armature("PhotoSkier", "skier", col)
+    mats = build.materials("PhotoSkier", colours)
+    for name, m in mats.items():   # Workbench (--preview) shows the viewport colour
+        m.diffuse_color = (*build._lin(colours[name]), 1.0)
+    mesh = Mesh()
+    mesh.merge(body.figure(0, "skier"))
+    mesh.limit_influences(build.INFLUENCES[0])
+    obj = rig.make_object("PhotoSkier_LOD0", mesh, mats, arm, col)
+    rig.apply(arm, "skier", poses.ALL["skier"]["stand"])
+    arm.location = frame.b(at)
+    if facing is not None:   # the figure looks along Blender's -Y
+        a = math.radians(facing)
+        d = frame.b((math.cos(a), math.sin(a), 0.0)) - frame.b((0.0, 0.0, 0.0))
+        arm.rotation_euler = (0.0, 0.0, math.atan2(d.y, d.x) + math.pi / 2)
+    return arm, obj
 
 
 def _gpu(sc):
@@ -47,7 +81,8 @@ def _gpu(sc):
 
 
 def _glow_nodes(mats):
-    """Emission on the glow masks (Data UV y): 3 a lamp's lens (4,000 K), 4 window glass (3,000 K). Strengths are the
+    """Emission on the glow masks (Data UV y): 3 a lamp's lens (4,000 K), 4 window glass (the building's glow kelvin,
+    3,000 K unless its spec says), 4.5 a curtain (CURTAIN_GLOW of the window, tinted by the fabric). Strengths are the
     GlowLamp and GlowWindow values; 0 by day."""
     for m in mats:
         nt = m.node_tree
@@ -71,19 +106,38 @@ def _glow_nodes(mats):
 
         lamp = M("MULTIPLY", M("GREATER_THAN", y, 2.5), M("LESS_THAN", y, 3.5))
         win = M("GREATER_THAN", y, 3.5)
+        curt = M("GREATER_THAN", y, 4.25)
         ls, ws = N("ShaderNodeValue"), N("ShaderNodeValue")
         ls.name, ws.name = "GlowLamp", "GlowWindow"
         ls.outputs[0].default_value = ws.outputs[0].default_value = 0.0
-        L(M("ADD", M("MULTIPLY", lamp, ls.outputs[0]), M("MULTIPLY", win, ws.outputs[0])), bsdf.inputs["Emission Strength"])
+        win_s = M("MULTIPLY", win, M("SUBTRACT", 1.0, M("MULTIPLY", curt, 1.0 - CURTAIN_GLOW)))
+        L(M("ADD", M("MULTIPLY", lamp, ls.outputs[0]), M("MULTIPLY", win_s, ws.outputs[0])), bsdf.inputs["Emission Strength"])
         bl, bw = N("ShaderNodeBlackbody"), N("ShaderNodeBlackbody")
+        bw.name = "GlowWindowK"
         bl.inputs["Temperature"].default_value = 4000.0
         bw.inputs["Temperature"].default_value = 3000.0
+        wcol = bw.outputs[0]
+        base = bsdf.inputs["Base Color"].links
+        if base:   # a curtain glows in its fabric's colour
+            tint = N("ShaderNodeMix")
+            tint.data_type, tint.blend_type = "RGBA", "MULTIPLY"
+            L(curt, tint.inputs["Factor"])
+            L(wcol, materials._sock(tint.inputs, "A"))
+            L(base[0].from_socket, materials._sock(tint.inputs, "B"))
+            wcol = materials._sock(tint.outputs, "Result")
         col = N("ShaderNodeMix")
         col.data_type = "RGBA"
         L(win, col.inputs["Factor"])
         L(bl.outputs[0], materials._sock(col.inputs, "A"))
-        L(bw.outputs[0], materials._sock(col.inputs, "B"))
+        L(wcol, materials._sock(col.inputs, "B"))
         L(materials._sock(col.outputs, "Result"), bsdf.inputs["Emission Color"])
+
+
+def _set_window_kelvin(mats, kelvin):
+    for m in mats:
+        n = m.node_tree.nodes.get("GlowWindowK")
+        if n:
+            n.inputs["Temperature"].default_value = float(kelvin)
 
 
 def _set_glow(mats, lamp, window):
@@ -183,6 +237,19 @@ def _pad_site(pd):
     return ground, [lrr._snow_plane(g)]
 
 
+def _deep_snow(objs, rv, grade=None):
+    """The midwinter blanket for the deep_snow shots, on whatever the model holds snow on (liftkit/deep_snow.py).
+    review.deepSnow: depth and cornice in mm; `above`, how far over the grade a surface must stand (default 1900)."""
+    from liftkit import deep_snow
+    ds = rv["deepSnow"]
+    if grade is None:
+        grade = rv.get("ground", rv.get("pad", {}).get("ground", 0.0))
+    ob = deep_snow.build(objs, ds["depth"] / 1000, ds["cornice"] / 1000, grade, above=ds.get("above", 1900) / 1000)
+    if ob is not None:
+        ob.data.materials.append(lrr._photo_material("PhotoSnowMat", (0.88, 0.91, 0.95), 0.55))
+    return ob
+
+
 def _target(a0, t):
     """A shot's target: a building-frame point, or {"mean": [socket or light names], "plus": offset}."""
     if isinstance(t, dict):
@@ -199,11 +266,15 @@ def _shots(a0, spec):
     return [(p[0], _target(a0, p[1]), *p[2:7], p[7] if len(p) > 7 else base) for p in spec["review"]["photos"]]
 
 
-def _mode(sc, sun, mode, mats, ground, snow):
+def _mode(sc, sun, mode, mats, ground, snow, roof_snow=None):
+    """mode: day, dusk, snow, dusk_snow, or deep_snow (snow light plus the midwinter blanket, _deep_snow)."""
     world = sc.world.node_tree.nodes
     bg = next(n for n in world if n.type == "BACKGROUND")
     dusk, snowy = mode.startswith("dusk"), mode.endswith("snow")
-    to_sun = {"day": (0.55, 0.62, 0.58), "dusk": (-0.75, 0.35, 0.06), "snow": (0.45, 0.70, 0.45)}["dusk" if dusk else mode]
+    if roof_snow is not None:
+        roof_snow.hide_render = mode != "deep_snow"
+    to_sun = {"day": (0.55, 0.62, 0.58), "dusk": (-0.75, 0.35, 0.06),
+              "snow": (0.45, 0.70, 0.45)}["dusk" if dusk else ("snow" if snowy else "day")]
     sun.rotation_euler = (-Vector(frame.b(to_sun)).normalized()).to_track_quat("-Z", "Y").to_euler()
     if dusk:
         bg.inputs["Color"].default_value = (0.10, 0.14, 0.32, 1.0)
@@ -224,6 +295,10 @@ def _mode(sc, sun, mode, mats, ground, snow):
     materials.set_snow(mats, 1.0 if snowy else 0.0)
 
 
+BLUEBIRD = lrr.BLUEBIRD   # the game's grade, shared with the lifts' reviews (render_review.grade_scene/grade_file)
+_grade_scene, _grade_file = lrr.grade_scene, lrr.grade_file
+
+
 def render_all(built_all, out_dir, mats, preview=False):
     os.makedirs(out_dir, exist_ok=True)
     pal = bpy.data.images["lift_palette"]   # Gate 1's Workbench pass swapped in an opaque copy: Cycles needs the real one
@@ -237,6 +312,7 @@ def render_all(built_all, out_dir, mats, preview=False):
         objs = lrr.lod_objects(built, 0)
         lrr.restore_uv(objs)
         rv = built["spec"]["review"]
+        _set_window_kelvin(mats, built["spec"].get("glow", {}).get("kelvin", 3000))
         if "bench" in rv:   # a booster: a bench cut into a hill
             ground, snow = _bench_site(rv["bench"])
         elif "pad" in rv:   # a lift hut: level ground at its review height
@@ -244,9 +320,16 @@ def render_all(built_all, out_dir, mats, preview=False):
         else:               # a pump house: the pond's bank that far past the back wall
             ground = _site(-built["spec"]["footprint"]["width"] / 2000 - rv["bankOut"])
             snow = [lrr._snow_plane(0.0)]
-        fig = lrr._photo_figure(tuple(rv["photoFigure"]))
+        if "photoSkier" in rv:   # the game's skier as the scale figure
+            ps = rv["photoSkier"]
+            fig_arm, fig = _skier_figure(tuple(ps["at"]), ps.get("facing"))
+            figs = [fig_arm, fig]
+        else:
+            fig = lrr._photo_figure(tuple(rv["photoFigure"]))
+            figs = [fig]
         lamps = _lamps(a0)
-        extras = ground + snow + [sun, fig] + lamps
+        roof_snow = _deep_snow(objs, rv) if "deepSnow" in rv else None
+        extras = ground + snow + [sun] + figs + lamps + ([roof_snow] if roof_snow else [])
         lrr.show_only(objs + extras)
         if preview:   # the framing only: Workbench, the opaque palette, no lamps
             wsc = workbench_setup()
@@ -255,12 +338,20 @@ def render_all(built_all, out_dir, mats, preview=False):
             lrr.use_palette_uv(objs + extras)
         shoot = lrr._shooter(a0.id, out_dir)
         for name, target, az, el, dist, lens, mode, livery in _shots(a0, built["spec"]):
-            _mode(sc, sun, mode, mats, ground, snow)
+            _mode(sc, sun, mode, mats, ground, snow, roof_snow)
             materials.set_livery(mats, palette.srgb(livery) if livery else (1.0, 1.0, 1.0))
             if preview:
                 materials.use_palette(mats, materials.opaque_copy(pal, livery=livery))
             fig.hide_render = name not in rv["figureIn"]
+            graded = rv.get("grade") == "bluebird" and not preview
+            if graded:
+                _grade_scene(sc, sun)
+            t_shot = time.time()
             shoot(name, target, az, el, dist, lens=lens)
+            shot = os.path.join(out_dir, f"{a0.id}_photo_{name}.png")
+            if graded and os.path.exists(shot) and os.path.getmtime(shot) >= t_shot - 1:   # skipped shots stay as they are
+                _grade_file(shot)
+                sc.view_settings.look = "None"
         materials.set_snow(mats, 0.0)
         materials.set_livery(mats, (1.0, 1.0, 1.0))
         _set_glow(mats, 0.0, 0.0)

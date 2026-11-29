@@ -14,7 +14,7 @@ import numpy as np
 N, T = 4, 256
 SIZE = N * T
 TILES = ["plain", "paint", "galvanised", "grating", "checker", "concrete", "panel", "rubber", "seat", "gloss", "roof_rib",
-         "belt", "ribbed", "planks"]   # append only: a tile keeps its slot
+         "belt", "ribbed", "planks", "lap"]   # append only: a tile keeps its slot
 TILE = {name: i for i, name in enumerate(TILES)}
 CLASS_TILE = {
     "galvanised": "galvanised", "paint_grey": "paint", "paint_dark": "paint", "machined": "plain",
@@ -128,6 +128,17 @@ def _tile(name):
         h = grain * 0.25 - gap * 2.0 - joint * 1.0
         bright = 1 + tone + grain * 0.05 - gap * 0.4 - joint * 0.15
         return h, bright, 1 - gap * 0.6 - joint * 0.4, 0.7
+    if name == "lap":   # bevelled lap siding (the patrol hut): 7 courses a metre (143 mm) up y, each thickest at its
+        #                 butt and thinning upward, a shadow line under each butt, grain along x, a tone per course
+        by = y * 7 / T
+        k = np.floor(by).astype(int) % 7
+        f = by - np.floor(by)                      # 0 at a course's butt (its bottom edge), 1 at its top
+        shadow = f > 0.90                          # the strip just under the next course's butt
+        grain = _aniso("lap_g", 22, 0.8)
+        tone = np.array([0.03, -0.02, 0.01, -0.04, 0.02, -0.01, 0.03])[k]
+        h = -f * 2.2 + grain * 0.12
+        bright = 1 + tone + grain * 0.04 - shadow * 0.18
+        return h, bright, 1 - shadow * 0.55, 0.8
     raise KeyError(name)
 
 

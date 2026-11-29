@@ -581,6 +581,51 @@ def _photo_figure(at):
     return fig
 
 
+# The review look (build_lifts: look_t3.json by default, --variant studies, art-style-base.md): GRADE puts the game's
+# Bluebird grade on every photo the shooter takes; DEEP ({"depth", "cornice", "above"} in mm) adds midwinter shots (deep_shots) to the photos. Both off
+# here; build_lifts sets them.
+GRADE = False
+DEEP = None
+BLUEBIRD = {"exposure": 0.2, "sun": 1.15, "saturation": 1.10, "vignette": 0.16}   # Presentation/LookStyle.cs "Bluebird"
+
+
+def grade_scene(sc, sun):
+    '''The game's Bluebird grade in the camera (art-style-base.md AS9): a filmic contrast look standing in for ACES,
+    the exposure lift and the stronger sun. Saturation and vignette go on after (grade_file).'''
+    for look in ("AgX - Medium High Contrast", "Medium High Contrast"):
+        try:
+            sc.view_settings.look = look
+            break
+        except TypeError:
+            continue
+    sc.view_settings.exposure += BLUEBIRD["exposure"]
+    sun.data.energy *= BLUEBIRD["sun"]
+
+
+def grade_file(path):
+    '''Saturation +10 and a soft vignette on a written still, as the game's colour adjustments and vignette.'''
+    import numpy as np
+    if not os.path.exists(path):
+        return
+    img = bpy.data.images.load(path, check_existing=False)
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    rgb = px[..., :3]
+    luma = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    rgb = luma[..., None] + (rgb - luma[..., None]) * BLUEBIRD["saturation"]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.hypot((xx - w / 2) / (w / 2), (yy - h / 2) / (h / 2)) / np.sqrt(2.0)
+    rgb *= (1.0 - BLUEBIRD["vignette"] * np.clip(r, 0, 1) ** 2.2)[..., None]
+    px[..., :3] = np.clip(rgb, 0.0, 1.0)
+    img.pixels.foreach_set(px.ravel())
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+
 def _shooter(prefix, out_dir):
     cam = camera("PhotoCam")
     cam.data.type = "PERSP"
@@ -588,10 +633,11 @@ def _shooter(prefix, out_dir):
     cam.data.clip_start, cam.data.clip_end = 0.05, 800
 
     only = [s for s in os.environ.get("LIFT_PHOTOS", "").split(",") if s]   # optional subset, e.g. "hero,back"
+    sets = [s for s in os.environ.get("LIFT_SETS", "").split(",") if s]     # optional subset of prefixes, e.g. "drive,chair"
 
     def shoot(name, target, az, el, dist, lens=50, ortho=None):
         """ortho: an orthographic view this many metres across (a line-up's true front)."""
-        if only and name not in only:
+        if (only and name not in only) or (sets and prefix not in sets):
             return
         cam.data.type = "ORTHO" if ortho else "PERSP"
         if ortho:
@@ -604,8 +650,37 @@ def _shooter(prefix, out_dir):
         cam.rotation_euler = (frame.b(tuple(target)) - cam.location).to_track_quat("-Z", "Y").to_euler()
         if os.environ.get("LIFT_PICK"):   # debug: name what the camera sees at "x,y;x,y" pixels
             _pick(cam, os.environ["LIFT_PICK"])
-        render(os.path.join(out_dir, f"{prefix}_photo_{name}.png"))
+        path = os.path.join(out_dir, f"{prefix}_photo_{name}.png")
+        if not GRADE or "PhotoSun" not in bpy.data.objects:   # the grade needs a photo scene's sun
+            render(path)
+            return
+        sc, sun = bpy.context.scene, bpy.data.objects["PhotoSun"]
+        exposure, energy = sc.view_settings.exposure, sun.data.energy
+        grade_scene(sc, sun)
+        render(path)
+        grade_file(path)
+        sc.view_settings.look = "None"
+        sc.view_settings.exposure, sun.data.energy = exposure, energy
+    shoot.wants = lambda name: not ((only and name not in only) or (sets and prefix not in sets))
     return shoot
+
+
+def deep_shots(objs, shoot, shots, ground_w=0.0):
+    """DEEP only: puts a deep blanket on objs (liftkit/deep_snow.py) and takes `shots`, each (name, target, az, el,
+    dist, lens). Skips the build when the shooter wants none of them."""
+    if not DEEP or not any(shoot.wants(s[0]) for s in shots):
+        return
+    from liftkit import deep_snow
+    deep = deep_snow.build(objs, DEEP["depth"] / 1000, DEEP["cornice"] / 1000, ground_w,
+                           above=DEEP.get("above", 1900) / 1000)
+    if deep is None:
+        print("deep snow: no surface holds any")
+        return
+    deep.data.materials.append(_photo_material("PhotoSnowMat", (0.88, 0.91, 0.95), 0.55))
+    deep.hide_render = False
+    for name, target, az, el, dist, lens in shots:
+        shoot(name, target, az, el, dist, lens=lens)
+    bpy.data.objects.remove(deep)
 
 
 def _pick(cam, spec):
@@ -717,6 +792,8 @@ def cabin_photos(built, spec, out_dir, mats, key="g8_cabin"):
     show_only(objs + extras)
     materials.set_snow(mats, 1.0)
     shoot("snowfall", whole, 35, 14, 9.0)
+    deep_shots(objs, shoot, [("deep", whole, 35, 14, 9.0, 50), ("deep_high", (0.0, -0.1, -1.6), 50, 45, 7.5, 50)],
+               ground_w=-load)
     materials.set_snow(mats, 0.0)
     _photo_end(sc, extras + [fig])
 
@@ -1001,6 +1078,7 @@ def terminal_photos(key, built, spec, out_dir, mats, chairs, end=None):
                 break
             el += 2
         shoot_at(name, target, az, el, dist, lens)
+    shoot.wants = shoot_at.wants
 
     shoot("hero", tuple(centre), 35, 12, radius * 2.3, lens=40)
     shoot("back", tuple(centre), 215, 18, radius * 2.3, lens=40)
@@ -1025,6 +1103,8 @@ def terminal_photos(key, built, spec, out_dir, mats, chairs, end=None):
     shoot("entry", (u_out, 0.0, rope_w + 0.6), -35, 12, 9.0, lens=35)
     materials.set_snow(mats, 1.0)
     shoot("snowfall", tuple(centre), 35, 12, radius * 2.3, lens=40)
+    deep_shots(objs, shoot, [("deep", tuple(centre), 35, 12, radius * 2.3, 40),   # midwinter: hood, roof bands, decks
+                             ("deep_high", tuple(centre), 60, 45, radius * 2.4, 40)])
     materials.set_snow(mats, 0.0)
     if key.endswith("drive") and end is None:
         for name, rgb in (("blue", (0.08, 0.25, 0.62)), ("green", (0.08, 0.40, 0.18)), ("yellow", (0.85, 0.62, 0.08))):
@@ -1150,6 +1230,9 @@ def d6_photos(key, built, spec, out_dir, mats, chairs):
     if snow < 1.0:
         materials.set_snow(mats, 1.0)
         shoot("snowfall", tuple(centre), 35, 12, radius * 2.2, lens=40)
+    materials.set_snow(mats, 1.0)
+    deep_shots(objs, shoot, [("deep", tuple(centre), 35, 12, radius * 2.2, 40),
+                             ("deep_high", tuple(centre), 55, 48, radius * 2.3, 40)])
     materials.set_snow(mats, 0.0)
     materials.set_livery(mats, (0.72, 0.12, 0.09))
     for o in hung:

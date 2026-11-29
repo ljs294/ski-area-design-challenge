@@ -7,12 +7,25 @@
   "tube sizes match the Sessellift chair's (the owner): hanger 80, frame 60, the seat's rails 52; the reference uses 2 in tube throughout. The clamp on the top bar grows to take the thicker hanger",
   "the frame is bent tube (the owner): the knees behind the backrest on a 300 mm radius (the owner's pick after seeing 250, 500 and 375), the top bar's corners on 120 mm. The reference's point just below each corner lies on the line to the knee (within 1 mm) and is left out, so the corner can bend",
   "no safety bar for now (the owner): raised in front of the hanger, a bar that closes over riders sticks out forward on this chair (the rope is under 1 m above the top bar); the choices are kept in the review notes",
-  "the detachable grip's arm meets the thicker hanger through a cast reducer"
+  "the detachable grip's arm meets the thicker hanger through a cast reducer",
+  "base art style T3 (the owner, 2026-11-28, AS13): the frame and seat rails 1.25x (75 and 65 from 60 and 52), and the boards under one rounded black seat pad and one thicker, taller back pad (cushions)"
  ],
  "tube": {
   "hanger": 80.0,
-  "frame": 60.0,
-  "seat": 52.0
+  "frame": 75.0,
+  "seat": 65.0
+ },
+ "cushions": {
+  "_note": "liftkit/cushion.py: the seat pad's top on the bench board's top face, the back pad's rear on the backrest board's rear face (rise: past its top); one pad across the bench (perSeat false); rounder tubes [hanger and frame, seat rails] and bends [knee, corner steps] up close",
+  "seat": {"thick": 95, "radius": 42, "crown": 14},
+  "back": {"thick": 105, "radius": 42, "crown": 14, "rise": 110},
+  "perSeat": false,
+  "gap": 28,
+  "pan": 10,
+  "steps": [3, 2],
+  "far": [2, 0],
+  "sides": [8, 8],
+  "arcs": [4, 6]
  },
  "axisV": 233.1,
  "hanger": {

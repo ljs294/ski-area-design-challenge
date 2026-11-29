@@ -150,7 +150,7 @@
   },  "chair": {
     "_about": "Points are [u, halfWidth, w] or [u, w]: u along travel, halfWidth from the chair axis (v = axisV), w below the rope (negative); millimetres, as drawn (Gate 1 review). The safety bar is modelled raised, behind the seat; the drawing also shows it lowered in front, which is left out (owner).",
     "seats": 4, "axisV": -32,
-    "tube": {"hanger": 80, "frame": 60, "edge": 52, "bar": 27, "sleeve": 38, "rod": 16, "handle": 40},
+    "tube": {"hanger": 80, "frame": 75, "edge": 65, "bar": 34, "sleeve": 38, "rod": 16, "handle": 40},
     "hanger": [[238, -20], [257, -71], [305, -198], [337, -357], [364, -515], [384, -674], [389, -753], [375, -841], [337, -928], [273, -1000], [202, -1036], [130, -1055], [60, -1063]],
     "clamp": {"halfWidth": 126, "u": 98, "wFrom": -1024, "wTo": -1284},
     "topBar": {"w": -1160, "halfLength": 781},
@@ -167,7 +167,10 @@
             "handle": {"from": [-325, -1559], "to": [-192, -1600], "halfWidth": 459}},
     "bench": {"halfWidth": 972, "profile": [[-60, -2595], [341, -2489], [352, -2528], [-48, -2635]]},
     "bottomMember": {"u": 50, "size": 60, "w": -2657, "halfWidth": 972},
-    "backrest": {"top": [-300, -2255], "bottom": [-110, -2605], "halfWidth": 972, "slats": 1, "thick": 25}
+    "backrest": {"top": [-300, -2255], "bottom": [-110, -2605], "halfWidth": 972, "slats": 1, "thick": 25},
+    "cushions": {"_about": "Base art style T3 (owner 2026-11-28, AS13): one rounded black pad across the seat (its top on the bench profile's top edge) and one across the back (its rear on the board's rear face, thicker and 110 mm taller), on a steel pan; rounder tubes up close [hanger, frame, thin]; the frame tubes 1.25x (75/65/34 from 60/52/27). liftkit/cushion.py.",
+                 "seat": {"thick": 100, "radius": 45, "crown": 14}, "back": {"thick": 110, "radius": 45, "crown": 14, "rise": 110},
+                 "perSeat": false, "gap": 28, "pan": 10, "steps": [3, 2], "far": [2, 0], "sides": [8, 8, 6]}
   },
   "tower": {
     "_about": "Line towers as a modular kit (LP11): base (origin at grade on the mast centreline), 1 m mast sections (origin at the section foot) and a head (origin on the mast top) in six sheave variants. The head is the drive terminal's entry head (drive.crossbeam, drive.portal, drive.entryPlatform, shared through liftkit/heads.py) seated on a mast cap, unchanged; every sheave assembly hangs from below the crossbeam end on lug plates, its pin 320 mm under the crossbeam as on the return terminal's integrated tower (owner-approved connection), so the rope's height at the head depends on its type; +u is the platform side, the drive frame's +u (toward the return terminal). The sheave assemblies follow the owner's reference model: its breakover assembly for support, the same mirrored for hold-down; general support towers keep 4 or 6 sheaves on a flat arc; combinations align 4 hold-down sheaves over 4 support sheaves on triangular frames (owner's photo). Towers are galvanised; the first and last sheave of each row are red. The numbers are ours.",
