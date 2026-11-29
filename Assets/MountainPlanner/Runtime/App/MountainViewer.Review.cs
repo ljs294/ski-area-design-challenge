@@ -133,6 +133,21 @@ namespace MountainPlanner.App
             };
         }
 
+        /// <summary><c>-movielegs "x,z,distance,yaw,pitch;..."</c> (dev): the movie's legs, targets on the ground; null without it.</summary>
+        BenchmarkPath.Leg[] MovieLegs(string[] args)
+        {
+            int at = Array.IndexOf(args, "-movielegs");
+            if (at < 0 || at + 1 >= args.Length) return null;
+            var parts = args[at + 1].Split(';');
+            var legs = new BenchmarkPath.Leg[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var v = Array.ConvertAll(parts[i].Split(','), s => float.Parse(s, CultureInfo.InvariantCulture));
+                legs[i] = new BenchmarkPath.Leg("movie-" + i, new Vector3(v[0], _resort.Surface.HeightAt(v[0], v[1]), v[1]), v[2], v[3], v[4]);
+            }
+            return legs;
+        }
+
         BenchmarkPath.Leg[] BenchLegs()
         {
             var views = SiteViews();
@@ -432,13 +447,30 @@ namespace MountainPlanner.App
             if (Camera != null) Camera.InputEnabled = false;
             // With -styletile the movie tours the style tile instead (task 07): the chairs run and the day turns to night.
             bool styleTile = Array.IndexOf(Environment.GetCommandLineArgs(), "-styletile") >= 0;
-            var path = new BenchmarkPath(styleTile ? StyleTileLegs() : BenchLegs());
+            // Task 4.08 plan v10 L4, dev only: -movielegs "x,z,distance,yaw,pitch;..." flies these legs instead (a moving view of
+            // a mogul field, review P3's shimmer check), after -simto has reached its date.
+            var movieLegs = MovieLegs(Environment.GetCommandLineArgs());
+            if (movieLegs != null && Array.IndexOf(Environment.GetCommandLineArgs(), "-simto") >= 0)
+            {
+                float give = Time.unscaledTime + 120;
+                while (!_simToRunning && Time.unscaledTime < give) yield return null;
+                while (_simToRunning) yield return null;
+            }
+            var path = new BenchmarkPath(styleTile ? StyleTileLegs() : movieLegs ?? BenchLegs());
             var start = Lighting != null ? Lighting.Clock.Now : default;
             string frames = Path.Combine(folder, "path");
             Directory.CreateDirectory(frames);
             for (int i = 0; i < 90; i++) { PlaceOnPath(path, 0); yield return null; }   // LODs and shadows settle
             const int fps = 15;
             int count = Mathf.CeilToInt(path.LapSeconds * fps);
+            // Task 4.08 plan v11 M0/M4, dev only: -moviepng keeps the frames lossless (a JPEG at 85 blocks soft snow on its
+            // 8 px grid, and the movie's H.264 then swims it), so a picture is never judged through compression.
+            bool png = Array.IndexOf(Environment.GetCommandLineArgs(), "-moviepng") >= 0;
+            // -movieto <ms> (dev): stop the lap there (a debug view needs only the frame it's compared at).
+            int movieTo = Array.IndexOf(Environment.GetCommandLineArgs(), "-movieto");
+            if (movieTo >= 0 && movieTo + 1 < Environment.GetCommandLineArgs().Length
+                && int.TryParse(Environment.GetCommandLineArgs()[movieTo + 1], out int toMs) && toMs >= 0)
+                count = Mathf.Min(count, toMs * fps / 1000 + 1);
             for (int k = 0; k < count; k++)
             {
                 PlaceOnPath(path, k / (float)fps);
@@ -451,7 +483,7 @@ namespace MountainPlanner.App
                 }
                 yield return new WaitForEndOfFrame();
                 var shot = ScreenCapture.CaptureScreenshotAsTexture();
-                File.WriteAllBytes(Path.Combine(frames, $"f_{k * 1000 / fps:D6}.jpg"), shot.EncodeToJPG(85));
+                File.WriteAllBytes(Path.Combine(frames, $"f_{k * 1000 / fps:D6}.{(png ? "png" : "jpg")}"), png ? shot.EncodeToPNG() : shot.EncodeToJPG(85));
                 Destroy(shot);
                 yield return null;
             }

@@ -47,8 +47,33 @@ namespace MountainPlanner.Presentation
         Texture2D[] _stripLift, _stripState;
         ushort[] _scratchLift;
         byte[] _scratchState;
+        int[] _mogulRowSum, _mogulRowWeight;
         readonly int[] _placed = new int[SlotsPerFrame];
         int _strip, _perRow, _side, _pad;
+
+        /// <summary>Task 4.08 B2a: SNOW_MOGULS, on while any slot on the GPU holds moguls (plan v10 L4: the terrain's mogul code
+        /// is compiled out until there are moguls to draw, so a resort without them draws exactly as before them). Created
+        /// lazily, as WeatherView's keywords, never in a static initializer.</summary>
+        static class Keywords
+        {
+            public static readonly UnityEngine.Rendering.GlobalKeyword Moguls = UnityEngine.Rendering.GlobalKeyword.Create("SNOW_MOGULS");
+            static Keywords() { }
+        }
+        bool[] _slotMoguls;
+        bool _mogulCode;
+        int _mogulSlots;
+        /// <summary><c>-mogulcode off|on</c> (dev, the speed measures only): SNOW_MOGULS stays off, or stays on with or without
+        /// moguls, so a view's cost without the moguls' code, or with it idle, can be set against the same view. 0 as the snow has it.</summary>
+        static readonly int MogulCodeForced = ForcedMogulCode(System.Environment.GetCommandLineArgs());
+
+        static int ForcedMogulCode(string[] args)
+        {
+            int k = System.Array.IndexOf(args, "-mogulcode");
+            return k < 0 || k + 1 >= args.Length ? 0 : args[k + 1] == "on" ? 1 : args[k + 1] == "off" ? -1 : 0;
+        }
+
+        /// <summary>Slots on the GPU that hold moguls; the terrain draws them (SNOW_MOGULS) while there is one.</summary>
+        public int MogulSlots => _mogulSlots;
 
         /// <summary>The deepest lift a slot has held (metres): the shell's culling pads take the larger of this and the 8 m one.</summary>
         public float LiftCeiling { get; private set; }
@@ -84,6 +109,7 @@ namespace MountainPlanner.Presentation
             int n = tiles.Count;
             _stateStaged = null;
             _depth = new ushort[n][]; _state = new byte[n][]; _dirty = new bool[n]; _uploaded = new bool[n]; _slotVersion = new int[n];
+            _slotMoguls = new bool[n]; _mogulSlots = 0;
             SlotsThisFrame = Mathf.Clamp(8192 / (tiles.TileFine * tiles.TileFine), 1, SlotsPerFrame);
             if (n == 0) return true;
             _pad = tiles.TileFine + 2 * Gutter;
@@ -113,6 +139,7 @@ namespace MountainPlanner.Presentation
             }
             _scratchLift = new ushort[_pad * _pad * SlotsPerFrame * 2];
             _scratchState = new byte[_pad * _pad * SlotsPerFrame * 4];
+            _mogulRowSum = new int[_pad * _pad]; _mogulRowWeight = new int[_pad * _pad];
             Shader.SetGlobalTexture(LiftId, _lift);
             Shader.SetGlobalTexture(StateId, _stateTex);
             Shader.SetGlobalTexture(PageId, _page);
@@ -135,6 +162,8 @@ namespace MountainPlanner.Presentation
             if (_stripLift != null) for (int k = 0; k < Strips; k++) { Destroy(_stripLift[k]); Destroy(_stripState[k]); }
             _lift = _stateTex = _page = null; _stripLift = _stripState = null;
             Tiles = null; LayoutHash = 0; _queue.Clear(); _drawing = false; _stateStaged = null;
+            _slotMoguls = null; _mogulSlots = 0; _mogulCode = false;
+            Shader.SetKeyword(Keywords.Moguls, false);
         }
 
         bool _drawing;
@@ -284,10 +313,31 @@ namespace MountainPlanner.Presentation
                 }
                 _lift.Apply(false); _stateTex.Apply(false);
             }
-            for (int k = 0; k < staged; k++) { _uploaded[_placed[k]] = true; _slotVersion[_placed[k]]++; }
+            for (int k = 0; k < staged; k++)
+            {
+                int s = _placed[k];
+                _uploaded[s] = true; _slotVersion[s]++;
+                bool moguls = HoldsMoguls(_state[s]);
+                if (moguls != _slotMoguls[s]) { _slotMoguls[s] = moguls; _mogulSlots += moguls ? 1 : -1; }
+            }
+            bool mogulCode = MogulCodeForced != 0 ? MogulCodeForced > 0 : _mogulSlots > 0;
+            if (mogulCode != _mogulCode)
+            {
+                _mogulCode = mogulCode;
+                Debug.Log($"[Moguls] terrain code {(mogulCode ? "on" : "off")} at {Time.realtimeSinceStartup:F1} s ({_mogulSlots} of {Tiles.Count} slots hold moguls)");
+            }
+            Shader.SetKeyword(Keywords.Moguls, mogulCode);
             if (pagesChanged) _page.Apply(false);
             if (!_drawing) { _drawing = true; Shader.SetGlobalVector(ParamsId, new Vector4(1, FineMetres, Tiles.TileFine, _pad)); }
             Version++;
+        }
+
+        /// <summary>Any owned cell with moguls (state byte 1) in a tile's states.</summary>
+        static bool HoldsMoguls(byte[] st)
+        {
+            for (int k = 0; k < st.Length; k += 4)
+                if (st[k + 1] != 0 && (st[k] & Simulation.FineStagingRing.Owned) != 0) return true;
+            return false;
         }
 
         /// <summary>Slot <paramref name="s"/> with its gutters into the scratch from texel <paramref name="at"/>: the tile's own
@@ -328,6 +378,49 @@ namespace MountainPlanner.Presentation
                     else { _scratchState[o * 4] = 0; _scratchState[o * 4 + 1] = 0; _scratchState[o * 4 + 2] = 0; _scratchState[o * 4 + 3] = 0; }
                 }
             }
+            SmoothMoguls(at);
+        }
+
+        static readonly int[] MogulTent = { 1, 2, 3, 2, 1 };
+
+        /// <summary>Task 4.08 plan v11 M2 (review R1, the owner's "rectangular artifacting"): the moguls' amount the GPU draws,
+        /// a 5 × 5 tent over the slot's owned cells (their own amounts only, so a field's edge isn't darkened), so the 8 wear
+        /// lanes, the trail's segments and part-groomed cells blend over about two moguls instead of stepping cell by cell. The
+        /// look only: the simulation's own amounts (<see cref="_state"/>, saves, the golden values) are untouched.</summary>
+        void SmoothMoguls(int at)
+        {
+            int n = _pad, owned = Simulation.FineStagingRing.Owned;
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    int sum = 0, weight = 0;
+                    for (int d = -2; d <= 2; d++)
+                    {
+                        int x = i + d;
+                        if (x < 0 || x >= n) continue;
+                        int o = (at + j * n + x) * 4;
+                        if ((_scratchState[o] & owned) == 0) continue;
+                        sum += MogulTent[d + 2] * _scratchState[o + 1];
+                        weight += MogulTent[d + 2];
+                    }
+                    _mogulRowSum[j * n + i] = sum;
+                    _mogulRowWeight[j * n + i] = weight;
+                }
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++)
+                {
+                    int o = (at + j * n + i) * 4;
+                    if ((_scratchState[o] & owned) == 0) continue;
+                    int sum = 0, weight = 0;
+                    for (int d = -2; d <= 2; d++)
+                    {
+                        int y = j + d;
+                        if (y < 0 || y >= n) continue;
+                        sum += MogulTent[d + 2] * _mogulRowSum[y * n + i];
+                        weight += MogulTent[d + 2] * _mogulRowWeight[y * n + i];
+                    }
+                    if (weight > 0) _scratchState[o + 1] = (byte)((sum + weight / 2) / weight);
+                }
         }
 
         /// <summary>A fine cell of the whole grid (x, y in fine cells from the grid's south-west corner): its lift (metres, depth

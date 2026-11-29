@@ -248,25 +248,29 @@ namespace MountainPlanner.Tests
         [Test]
         public void SL09_MogulsGrowByTheHoursPassesAndOutlastAPowderReset()
         {
-            // SN-17 v2 (task 4.08 PR B): three passes an hour for a hundred hours grow the same moguls as 300 at once (the
-            // growth telescopes, so no fraction is lost), and new powder zeroes the passes but keeps the moguls.
+            // SN-17 v2 and v3 (task 4.08 PR B, B2a): three passes an hour for a hundred hours grow the same moguls as 300 at
+            // once (at one rate the growth telescopes, so no fraction is lost), and new powder zeroes the passes but keeps the
+            // moguls. Packed snow (neither soft nor hard, 300 passes short of hard pack) holds the rate.
             var w = TrailSnowWorldTests.World(600, TrailSnowWorldTests.Layout(TrailSnowWorldTests.Run(11, 150_000, neverGroom: true)));
             w.JoinSnow();
             var fine = w.FineSnow;
             var L = fine.Layout;
+            for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0 && fine.Swe[f] > 0) { fine.Type[f] = (byte)SnowType.PP; fine.Flags[f] = 0; }
             var passes = new int[Pacing.Default.WearBands];
             passes[3] = 3;
             for (int h = 0; h < 100; h++) w.ApplyWear(passes, 1);
-            int want = 300 * Pacing.Default.MogulsPerKPasses / 1000, bumped = 0, other = 0, probe = -1;
+            int bumped = 0, other = 0, probe = -1, want0 = -1;
             for (int f = 0; f < fine.Cells; f++)
             {
                 if (L.Owner[f] != 0 || L.Lane[f] != 3 || fine.Swe[f] <= 0) continue;
-                if (fine.Moguls[f] == want) { bumped++; if (probe < 0) probe = f; }
-                else if (fine.Moguls[f] != 0) other++;
+                long rate = w.MogulRate(w.SkiedGrade(L.BlockCell[f / fine.BlockCells], L, f), (byte)SnowType.PP, 0);   // SN-17 v4: the pitch along the trail
+                int want = (int)Math.Min(255, 300 * rate / SimWorld.MogulRateOne);
+                if (want > 0 && fine.Moguls[f] == want) { bumped++; if (probe < 0) { probe = f; want0 = want; } }
+                else if (fine.Moguls[f] != want) other++;
             }
-            Say($"[SN-17 v2] {bumped} lane-3 cells at {want} moguls after 100 hours of 3 passes, {other} otherwise");
+            Say($"[SN-17 v3] {bumped} lane-3 cells grew their rate's moguls after 100 hours of 3 passes (the first {want0}), {other} otherwise");
             Assert.That(bumped, Is.GreaterThan(0), "the steep run grows moguls");
-            Assert.That(other, Is.Zero, "every bumped cell grew floor(300 x 0.128), hour by hour");
+            Assert.That(other, Is.Zero, "every cell grew floor(300 x its rate), hour by hour");
 
             // The next storm's powder reset: unskied again, moguls kept (halved only under 6 in of it).
             for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) fine.Type[f] = (byte)SnowType.PP;
@@ -283,11 +287,177 @@ namespace MountainPlanner.Tests
                     reset = true;
                     Say($"[SN-17 v2] powder at face day {w.FaceMs / SimWorld.DayMs}: passes {passes0} -> {fine.Passes[probe]}, moguls {moguls0} -> {fine.Moguls[probe]}");
                     Assert.That(fine.Passes[probe], Is.Zero, "a powder reset zeroes the passes");
-                    Assert.That(fine.Moguls[probe], Is.InRange(moguls0 / 2, moguls0), "and keeps the moguls (6 in halves them)");
+                    Assert.That(fine.Moguls[probe], Is.InRange(1, moguls0), "and keeps the moguls, filled in a little by the new snow");
                 }
             }
             Assert.That(reset, Is.True, "a storm came within 40 face days");
             Assert.That(before, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void SL11_MogulsGrowFasterAsItSteepensOnSofterSnowAndOffTheCorduroy()
+        {
+            // SN-17 v4 (task 4.08 plan v9, owner 2026-11-26): none under 20 %, a quarter of the rate at 30 %, full at 50 %, 1.5x
+            // from 80 %; the harder the snow the slower ("the harder the snow, the slower the moguls to form"): powder 2x down
+            // to ice a twentieth; a groomed finish a quarter.
+            var w = TrailSnowWorldTests.World(600, null);
+            var P = w.Pacing;
+            byte none = 0, groomed = (byte)(1 << FineSnow.GroomShift);
+            long R(int grade, SnowType t, byte flags = 0) => w.MogulRate(grade, (byte)t, flags);
+            double F(long r) => r * 1.0 / SimWorld.MogulRateOne;
+            long full = R(P.MogulGradeFull, SnowType.PP);
+            Say($"[SN-17 v4] rate per pass (of 255): 19 % {F(R(19, SnowType.PP)):F4}, 25 % {F(R(25, SnowType.PP)):F4}, 30 % {F(R(30, SnowType.PP)):F4}, " +
+                $"40 % {F(R(40, SnowType.PP)):F4}, 50 % {F(full):F4}, 80 % {F(R(80, SnowType.PP)):F4}; at 50 %: powder {F(R(50, SnowType.P)):F4}, " +
+                $"loose granular {F(R(50, SnowType.LG)):F4}, machine groomed {F(R(50, SnowType.MG)):F4}, hard pack {F(R(50, SnowType.HP)):F4}, " +
+                $"frozen granular {F(R(50, SnowType.FG)):F4}, icy {F(R(50, SnowType.IS)):F4}, groomed finish {F(R(50, SnowType.PP, groomed)):F4}");
+            Assert.That(R(P.MogulGradeMin - 1, SnowType.P), Is.Zero, "no moguls under 20 %, on any snow");
+            Assert.That(R(P.MogulGradeSlow, SnowType.PP), Is.EqualTo(full * P.MogulSlowPermille / 1000), "a quarter of the rate at 30 %");
+            Assert.That(R(25, SnowType.PP), Is.GreaterThan(0).And.LessThan(R(30, SnowType.PP)), "slowly from 20 %");
+            Assert.That(R(40, SnowType.PP), Is.GreaterThan(R(30, SnowType.PP)).And.LessThan(full), "rising to full");
+            Assert.That(full, Is.EqualTo((long)P.MogulsPerKPasses * 1000 * 1000 * 1000), "full rate at 50 %");
+            Assert.That(R(65, SnowType.PP), Is.GreaterThan(full).And.LessThan(R(80, SnowType.PP)), "faster still as it steepens");
+            Assert.That(R(80, SnowType.PP), Is.EqualTo(full * P.MogulSteepPermille / 1000));
+            Assert.That(R(200, SnowType.PP), Is.EqualTo(R(80, SnowType.PP)), "1.5x from 80 %");
+            // softest to hardest, each slower than the one before
+            var order = new[] { SnowType.P, SnowType.LG, SnowType.PP, SnowType.MG, SnowType.HP, SnowType.FG, SnowType.IS };
+            for (int k = 1; k < order.Length; k++)
+                Assert.That(R(50, order[k]), Is.LessThan(R(50, order[k - 1])), $"{order[k]} is harder than {order[k - 1]}");
+            foreach (var t in new[] { SnowType.WP, SnowType.CO }) Assert.That(R(50, t), Is.EqualTo(R(50, SnowType.P)), $"{t} is as soft as powder");
+            Assert.That(R(50, SnowType.WG), Is.EqualTo(R(50, SnowType.LG)));
+            Assert.That(R(50, SnowType.MM), Is.EqualTo(full), "machine made as packed powder");
+            Assert.That(R(50, SnowType.IS) * 20, Is.EqualTo(full), "ice: a twentieth");
+            Assert.That(R(50, SnowType.PP, groomed), Is.EqualTo(full * P.MogulGroomedPermille / 1000), "a groomed finish slows them, not stops them");
+            Assert.That(R(50, SnowType.HP, groomed), Is.EqualTo(R(50, SnowType.HP, none)), "skied to hard pack, the finish has gone");
+        }
+
+        [Test]
+        public void SL15_HardPackSkiedOnIsScrapedToIceAndStaysIce()
+        {
+            // SN-14 v4 (owner 2026-11-26: hard-pack traffic leads to icy conditions, not mature mogul fields): hard pack skied
+            // IcePasses more turns icy; icy snow under skis stays icy; a frozen crust still breaks up to loose granular.
+            var w = TrailSnowWorldTests.World(600, TrailSnowWorldTests.Layout(TrailSnowWorldTests.Run(11, 150_000, neverGroom: true)));
+            var P = w.Pacing;
+            w.JoinSnow();
+            var fine = w.FineSnow;
+            var L = fine.Layout;
+            int f = -1;
+            for (int k = 0; k < fine.Cells && f < 0; k++) if (L.Edge[k] >= 0 && fine.Swe[k] > 0) f = k;
+            Assume.That(f, Is.GreaterThanOrEqualTo(0), "a trail cell with snow");
+            int edges = 0;
+            foreach (int e in L.Edge) edges = Math.Max(edges, e + 1);
+            void Ski(SnowType type, int before, int passes)
+            {
+                fine.Type[f] = (byte)type; fine.Passes[f] = (ushort)before; fine.Swe[f] = 1_000_000; fine.Flags[f] = 0;
+                var hour = new int[edges * P.WearBands];
+                hour[L.Edge[f] * P.WearBands + L.Lane[f]] = passes;
+                w.ApplyWear(hour, edges);
+            }
+            Ski(SnowType.HP, P.HardPasses, P.IcePasses - 1);
+            Assert.That((SnowType)fine.Type[f], Is.EqualTo(SnowType.HP), "not yet");
+            Ski(SnowType.HP, P.HardPasses, P.IcePasses);
+            Assert.That((SnowType)fine.Type[f], Is.EqualTo(SnowType.IS), "hard pack skied IcePasses more is ice");
+            Ski(SnowType.IS, 0, P.CrustPasses * 4);
+            Assert.That((SnowType)fine.Type[f], Is.EqualTo(SnowType.IS), "ice stays ice under skis");
+            Ski(SnowType.FG, 0, P.CrustPasses);
+            Assert.That((SnowType)fine.Type[f], Is.EqualTo(SnowType.LG), "a frozen crust still breaks up");
+        }
+
+        [Test]
+        public void SL16_ATraverseAcrossASteepFaceStaysNearlySmooth()
+        {
+            // SN-17 v4 (task 4.08 plan v9, MR2): moguls grow by the pitch along the trail; on a traverse skiers don't turn.
+            var trail = TrailSnowWorldTests.Run(11, 150_000, neverGroom: true);
+            var w = TrailSnowWorldTests.World(600, TrailSnowWorldTests.Layout(trail));
+            w.JoinSnow();
+            var L = w.FineSnow.Layout;
+            int f = -1;
+            for (int k = 0; k < L.FineCells && f < 0; k++) if (L.Owner[k] >= 0 && (L.DirX[k] != 0 || L.DirY[k] != 0)) f = k;
+            Assume.That(f, Is.GreaterThanOrEqualTo(0), "a trail cell with a direction");
+            int cell = L.BlockCell[f / L.BlockCells];
+            int fall = w.GradeAt(cell), skied = w.SkiedGrade(cell, L, f);
+            Say($"[SN-17 v4] the test run's cell: fall line {fall} %, along the trail {skied} %, direction ({L.DirX[f]}, {L.DirY[f]})");
+            Assert.That(skied, Is.LessThanOrEqualTo(fall + 1), "never steeper than the fall line");
+            // the same cell, the trail turned to run across the slope: its direction square to the fall line
+            short dx = L.DirX[f], dy = L.DirY[f];
+            L.DirX[f] = (short)-dy; L.DirY[f] = dx;
+            int across = w.SkiedGrade(cell, L, f);
+            L.DirX[f] = dx; L.DirY[f] = dy;
+            Assert.That((long)across * across + (long)skied * skied, Is.InRange((long)(fall - 2) * (fall - 2), (long)(fall + 2) * (fall + 2)),
+                "along and across make up the fall line");
+        }
+
+        [Test]
+        public void SL14_AWideRunMogulsUpSlowerThanANarrowOneWithTheSameSkiers()
+        {
+            // SN-17 v3 (owner 2026-11-26: "more space for same amount of skiers means less skiers per cell"): a skier in the
+            // bumps works a 4 m track, so a lane (an eighth of the width) wider than that takes that share of each pass.
+            var P = Pacing.Default;
+            int W(int feet) => SimWorld.MogulWidthPermille(P, feet * 3048 / 10);
+            Say($"[SN-17 v3] share of each pass by width: 40 ft {W(40)}, 80 ft {W(80)}, 105 ft {W(105)}, 140 ft {W(140)}, 200 ft {W(200)}, 300 ft {W(300)} per mille");
+            Assert.That(W(40), Is.EqualTo(1000), "a narrow run takes every pass");
+            Assert.That(W(105), Is.EqualTo(1000), "up to 8 tracks wide, every pass");
+            Assert.That(W(140), Is.InRange(700, 800), "Easy Street's 140 ft: about three quarters");
+            Assert.That(W(200), Is.InRange(500, 560), "twice as wide, half the moguls a skier");
+            Assert.That(W(300), Is.LessThan(W(200)), "wider still, fewer");
+            Assert.That(SimWorld.MogulWidthPermille(P, 0), Is.EqualTo(1000), "no width: every pass");
+        }
+
+        [Test]
+        public void SL12_NewSnowFillsTheMogulsByItsDepth()
+        {
+            // SN-17 v4 (task 4.08 plan v9, MR7): 12 in of new snow buries a full field, 6 in halves it and buries a half one,
+            // and it's the same in one hour or twelve.
+            int bury = Pacing.Default.MogulBuryMm;
+            Assert.That(SnowHour.MogulsAfterSnow(255, 152_400, bury), Is.InRange(125, 127), "6 in halves a full field");
+            Assert.That(SnowHour.MogulsAfterSnow(128, 152_400, bury), Is.InRange(0, 2), "and buries a half one");
+            Assert.That(SnowHour.MogulsAfterSnow(255, 304_800, bury), Is.Zero, "12 in buries a full field");
+            Assert.That(SnowHour.MogulsAfterSnow(255, 100, bury), Is.EqualTo(255), "a trace takes nothing");
+            byte hourly = 255;
+            for (int h = 0; h < 12; h++) hourly = SnowHour.MogulsAfterSnow(hourly, 25_400, bury);
+            byte six = 255;
+            for (int h = 0; h < 6; h++) six = SnowHour.MogulsAfterSnow(six, 25_400, bury);
+            Say($"[SN-17 v4] a full field under 6 in at once: {SnowHour.MogulsAfterSnow(255, 152_400, bury)}; an inch an hour for 6 hours: {six}; for 12 hours: {hourly}");
+            Assert.That(hourly, Is.Zero, "an inch an hour for twelve hours buries it too");
+            Assert.That((int)six, Is.InRange(123, 129), "an inch an hour for six hours halves it");
+        }
+
+        [Test]
+        public void SL13_GroomingClearsEveryMogulItWorksAndKeepsTheRest()
+        {
+            // SN-17 v3 (owner 2026-11-26: "Grooming a trail should remove all moguls from a trail, smoothing the snow out"):
+            // every cell the groomer works goes to 0; a cell too steep for the machine keeps its moguls.
+            var w = TrailSnowWorldTests.World(600, TrailSnowWorldTests.Layout(TrailSnowWorldTests.Run(11, 150_000, neverGroom: true)));
+            w.JoinSnow();
+            var fine = w.FineSnow;
+            var L = fine.Layout;
+            for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0 && fine.Swe[f] > 0) fine.Moguls[f] = 200;
+            Assert.That(w.GroomTrail(0, GroomStrength.Light(w.Pacing)), Is.True);
+            int worked = 0, left = 0, kept = 0;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0 || fine.Swe[f] <= 0) continue;
+                bool groomed = (fine.Flags[f] & FineSnow.GroomMask) != 0;
+                if (groomed) { worked++; if (fine.Moguls[f] != 0) left++; }
+                else if (fine.Moguls[f] == 200) kept++;
+            }
+            Say($"[SN-17 v3] groomed {worked} cells, {left} still with moguls; {kept} the groomer couldn't work kept theirs");
+            Assert.That(worked, Is.GreaterThan(0));
+            Assert.That(left, Is.Zero, "every cell the groomer works is smooth");
+
+            // Too steep for the machine (a grade cap under the run's): nothing is worked and every mogul stays.
+            var v = TrailSnowWorldTests.World(600, TrailSnowWorldTests.Layout(TrailSnowWorldTests.Run(11, 150_000, neverGroom: true)));
+            v.JoinSnow();
+            var vf = v.FineSnow;
+            for (int f = 0; f < vf.Cells; f++) if (vf.Layout.Owner[f] == 0 && vf.Swe[f] > 0) vf.Moguls[f] = 200;
+            v.GroomTrail(0, GroomStrength.Light(v.Pacing).WithMaxGrade(10));
+            int steepKept = 0, steepCells = 0;
+            for (int f = 0; f < vf.Cells; f++)
+            {
+                if (vf.Layout.Owner[f] != 0 || vf.Swe[f] <= 0) continue;
+                steepCells++;
+                if (vf.Moguls[f] == 200) steepKept++;
+            }
+            Assert.That(steepKept, Is.EqualTo(steepCells), "cells steeper than the groomer can go keep their moguls");
         }
 
         [Test]

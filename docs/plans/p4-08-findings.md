@@ -331,3 +331,230 @@ The PistenBully 600 Polar datasheet lists a 5.48 m finisher; the game's groomers
 | G1-F11 | BB29: a reopened save's trail snow logs "0 squares as saved ... 18321 new" although the layout hash matches, so groomed snow is lost on reopening | Recorded; chip 4.31 |
 | G1-F12 | `-simto MM-DD` goes to the first face day whose label is on or after the date; Jan 14 and 15 land on Jan 16, which was snowed over. Stills use Jan 13 (the morning after a clear groomed night) | Recorded (dev only) |
 | G1-F13 | The 600 m still had no groomed snow in frame | Recorded; no far still yet |
+
+## Round 5: moguls (step B2a, 2026-11-26)
+
+Plan v8 (owner approved 2026-11-26): SN-17 v3 in the simulation, each trail's ribbon (`TrailSurface`: moguls counted down a
+smoothed, mitred centreline), and the look (`MogulRelief`, `MogulLight`, `Moguls.hlsl`). Round 1's findings R5, R6, R7, R9,
+R17, R19 and V3 are answered by the plan's steps; these are the ones found while building it.
+
+| # | Finding | Status |
+|---|---|---|
+| M-F1 | No drawn-resort run had any skier traffic: a new game starts with the mountain closed (TM-11 v2), so there is no season, no guests and no wear until the player opens it. PR B's corduroy stills logged mean wear 0.00 for this reason. `-simopen` (dev) opens it for a `-simto` run | In the build (dev only) |
+| M-F2 | With the mountain open the game's traffic is light: the drawn resort's busiest run takes about 17 passes a cell a day, most runs 0–4, about 60–320 guests a day in all. At `MogulsPerKPasses` 128 no run passed 0.06 of a field by mid-March | Owner, option A: 6500 with the width share (M-F7), so a busy run left ungroomed is a full field after about 3 dry days and quiet runs stay smooth |
+| M-F3 | The other traffic thresholds were set for more traffic too: at 17 passes a day, `PackedPasses` 200 takes about 12 days and `HardPasses` 800 longer still | Recorded for 0.0 (one guest as many skiers for all wear would be its own task) |
+| M-F4 | The owner's note on M-F2: guests will in time avoid runs in bad shape (moguls) and seek other routes | Recorded for the guests' trail choice (0.0) |
+| M-F5 | At 15:00 on a clear March day 11 of the drawn resort's 20 trails were closed and 253 arrivals were turned away | Recorded; not looked into |
+| M-F7 | The owner: a run's width should count, "more space for same amount of skiers means less skiers per cell". Each lane took every skier's pass on all its cells, however wide; now a pass counts a 4 m track over the lane's width, at most 1 | In the build (SL14) |
+| M-F6 | 4.50's night bloom: the twinkle could have overlapped it at twilight, so it now fades out by a quarter of the night weight (`WeatherView.GlintNightFade`). 4.50 measured that the bloom never touches the snow, so this is a safeguard | In the build |
+| M-F8 | Gate run 3 (March 14, Easy Street a full field, mean 0.66–0.77 in view): under the 11:00 sun the field all but vanished close up (local brightness spread 0.7 of 255, m01) and from 150 m and 400 m; it read well at 15:00 (1.8 close; clear rounded bumps) and from 60 m (spread 7–21 where its own shade falls). A contrast-stretched still showed every mogul drawn: sunlit snow sits at 236–248, near white, so the slopes' light alone moves it only a few grey levels, and the troughs (7 % darker, 20 % less sky) were too faint to carry it | Troughs scraped harder: tint 0.86/0.89/0.95 (about 14 % darker, a little bluer), sky loss 0.35; re-shot in run 4 |
+| M-F9 | The `-lookshots` gallery field (a mogul amount on a fixed slope) didn't draw in a `-simto` run: the three amount stills were one picture | Dropped from the gate; the amounts are covered by MogulReliefTests |
+| M-F10 | Run 4's darker troughs moved the 11:00 close-up by about 2 grey levels (15 % of its pixels, mean 5 over three channels). A CPU check (`-simto` log) found Easy Street's ribbon holding (mean 0.91, spacing 4.8 m, amount 0.85), and a `-mogulsdebug` still showed the GPU drawing it right: about 0.7 m tall, staggered, troughs on about 20 % of the ground. So the field is there, and sunlit snow sits so near white that a 14 % change in its colour shows as about 2 grey levels: only shade (the low sun's own shadows, the view from a lift) carries the moguls | Owner question: lower the snow's exposure a little (R22 again; every detail on sunlit snow reads), or keep it and give the moguls' troughs their own shade on the sun |
+
+
+## Round 6: mogul realism (adversarial review, 2026-11-26)
+
+The owner (2026-11-26): "conduct an adversarial mogul realism review: make sure the moguls spacing and look is realistic and
+mimics real life mogul field development", and "make sure the size (diameter and height) of the moguls make sense for any
+given run. Remember that the shallower the slope of the run, the less likely moguls are, but we should validate this
+relationship". Two reviewers worked apart: one on sources for real natural fields, one on the code against them. Their
+claims were checked against the code, and the drawn resort was measured by pitch (`-simto 03-14 -simopen -groomnever
+"Easy Street,Hidden Bowl"`, the new `by pitch` log line: the run's pitch at ±2 m on the edited ground).
+
+### What real fields do (sources)
+
+- Measured data is thin: nearly all of it is one study, Bahr, Pfeffer and Browning, [Physics Today
+  2009](https://physicstoday.aip.org/quick-study/the-surprising-motion-of-ski-moguls) ([PBS
+  summary](https://www.pbs.org/newshour/science/how-skiers-move-moguls-uphill)). On a black run at Winter Park the moguls
+  were about 5.7 m apart down the fall line, about 200 in 100 m. They form at about 0.1 m after some hundreds of skiers,
+  sit in a staggered checkerboard ("once a bump gets in line, it never gets out of line"), are scraped on the downhill face
+  and built up on the uphill one, and creep uphill about 8 cm a day. Spacing grows with the skiers' speed (longer near the
+  bottom of a run).
+- Mature fields are "tens of centimetres" ([Physics
+  World](https://physicsworld.com/a/gravity-defying-ski-moguls-and-snowmaking-in-warmish-weather/)), old big ones "several
+  feet"; size runs from a basketball to a car with steepness. Built FIS courses are about 3.5 m apart on 26-28°, more regular
+  than any natural field.
+- Fields often cover one side or a gully of a run (where the traffic turns and the groomers leave it), not the full width.
+- No measured cut-off grade exists. A braking model (snow moved per turn ∝ sinθ − 0.05 cosθ, skiers needed ∝ 1/a²) puts
+  formation about 5× slower at 15 % than at 60 % and needing about 20× the skiers: in practice few moguls under about 20-25 %
+  (11-14°), faint and wide where they do form.
+
+The reviewer's estimate of a mature natural field by pitch (derived from the above; low to medium confidence):
+
+| Pitch | Down the fall line | Across | Height (crest to trough) |
+|---|---|---|---|
+| 15 % | none or faint, 8-12 m | - | under 0.1 m |
+| 25 % | 7-9 m | 4-6 m | 0.15-0.3 m |
+| 35 % | 6-7 m | 3.5-5 m | 0.3-0.5 m |
+| 45 % | 5-6.5 m | 3-4.5 m | 0.5-0.8 m |
+| 60 % | 4.5-6 m | 3-4 m | 0.7-1.1 m |
+| 80 % | 4-5 m | 2.5-3.5 m | 0.9-1.4 m |
+| 100 % | 3.5-5 m, less regular | 2.5-3.5 m | 1-1.5 m |
+
+### What the game does, by pitch
+
+The rules: spacing 5 m at 30 % to 3.5 m from 80 % (`TrailSurface.MogulSpacing`); a full field 0.6 m tall at 30 % and below to
+1 m from 80 % (`MogulLight.HeightMetres`, √ the amount); growth 0 under 30 %, 1× at 50 %, 1.5× from 80 % (SN-17 v3). Measured
+on March 14 (moguls on = the share of that pitch's points with any; then the mean amount, drawn height and spacing there):
+
+| Run | 20-30 % | 30-50 % | 50-80 % | 80 %+ |
+|---|---|---|---|---|
+| Easy Street (never groomed, 17 passes a day) | 11 %, 0.46, 0.38 m, 5.0 m | 85 %, 0.79, 0.59 m, 4.8 m | 93 %, 0.97, 0.86 m, 4.9 m | 100 %, 0.98, 0.99 m, 4.9 m |
+| Hidden Bowl (never groomed) | 20 %, 0.05, 0.12 m | 87 %, 0.10, 0.21 m | 82 %, 0.23, 0.39 m | 85 %, 0.32, 0.50 m, 4.5 m |
+| Big Meadow (ungroomed) | 25 %, 0.05, 0.13 m | 82 %, 0.05, 0.15 m | 95 %, 0.08, 0.24 m | 99 %, 0.09, 0.28 m |
+
+So the likelier-on-steeper rule holds on every run with traffic (the share climbs from a quarter or less at 20-30 % to nearly
+all at 80 %+), and the height follows the pitch. But moguls do grow under 30 %, and the spacing stays about 4.8 m whatever
+the pitch.
+
+### Findings
+
+| # | Finding | Matters | Status |
+|---|---|---|---|
+| MR1 | **Gentle ground is drawn too big.** The pitch sets how fast a field grows, not how big it ends: any run over 30 % reaches a full field in time, drawn 0.6 m tall at 30 % (real 0.3-0.5 m at 35 %, 0.15-0.3 m at 25 %), and the height has a floor of 0.6 m for any pitch under 30 % (`MogulLight.HeightMetres`), so a flat pixel in a mogul cell (a bench, a runout) gets 0.6 m bumps. Easy Street's 20-30 % ground: 0.38 m | Major | Plan v9 |
+| MR2 | **Three grades drive one field.** Growth reads the 8 m cell's natural fall-line grade (SN-17), spacing the trail centreline's drop over ±15 m, height each pixel's mesh normal. So moguls grow under 30 % where the 8 m cell is steeper (11-25 % of the 20-30 % ground on the busy runs above), a traverse or cat track cut across a steep face grows them at the face's rate (real traverses don't mogul: skiers don't turn there), and a graded bench bumps at the natural slope's rate | Major | Plan v9 |
+| MR3 | **Spacing doesn't follow the pitch.** About 4.8 m on every pitch band of every run (the centreline drop smoothed over ±15 m and four passes); real: 7-9 m at 25 %, 4-5 m at 80 %. A 10 m pitch at 80 % inside a 30 % run reads 47 % | Major | Plan v9 |
+| MR4 | **The tile repeats.** One 8 × 8 tile, the same on every trail at the same offset, repeats every 8 rows (28-40 m); the near look holds to about 600 m, so a view from a lift shows 10-30 copies. Jitter (0.15 place, ±20 % size, ±25 % height) is too small to hide it | Major | Plan v9 |
+| MR5 | **A mature field is an egg crate.** Near-round domes on an almost perfect staggered grid. Real: staggered but irregular, bumps longer across the slope, the trough curling round each one's uphill side, diagonal and fall-line zipper troughs, merged pairs and gaps | Major | Plan v9 |
+| MR6 | **A young field is a mature one scaled down** (√ the amount). Real: scattered low piles at turn points that line up into the staggered rows as they grow | Major | Plan v9 |
+| MR7 | **Snow buries less than SN-17 says.** The fill runs each hour on the hour's snow, so it compounds: 12 in at 1 in an hour leaves 35 % of the field (the rule: buried), 6 in leaves 59 % (the rule: half). A trace never lowers a small amount (rounding) | Major (sim) | Plan v9 |
+| MR8 | **Columns fan where the spacing changes**: across is offset ÷ spacing, not integrated, so where it goes from 5 to 3.5 m a column 15 m off the centre swings about 1.3 moguls | Minor | Plan v9 |
+| MR9 | **Moguls grow evenly across the width.** Real fields follow the traffic: biggest in the pitch's fall line and below merges, often one side | Minor | Plan v9 (the guests' lanes) |
+| MR10 | **Every trough is shaded alike.** Real scraping is on each mogul's downhill face; loose snow collects on the uphill face and the trough floor | Minor | Plan v9 |
+| MR11 | **Fields never move.** Real ones creep uphill about 8 cm a day; here a field regrows in exactly the same places after every grooming | Minor | Recorded |
+| MR12 | **Growth steps at the 8 m cells' edges** (one grade a cell) | Minor | Plan v9 (MR2) |
+
+Already realistic (kept): growth from passes × pitch × softness × finish (soft 2×, hard ½, corduroy ¼); grooming clears the
+field and the winch's limit keeps the rest; a wide run bumps slower; staggered rows; a steeper scraped downhill face;
+spacing tightening and H:S on steep pitches within the real range; rows integrated down the trail, faded at junctions and
+bends; a far tone that keeps the field's shade.
+
+### The owner's findings while building plan v9 (2026-11-26)
+
+| # | Finding | Status |
+|---|---|---|
+| O-MR1 | The tile's bump shape: "Not necessarily one or the other, I want a balance please", between tile A (bumps 0.62 S down, 1.3 times longer across: packed, no floor between) and tile B (0.5 S, round: bumps on a flat floor). | Built: 0.56 S down, 1.15 times longer across (`MogulRelief.Radius`, `Stretch`); distinct bumps with a little floor between. Picture: `test-results/mogul-tile-balance.png` |
+| O-MR2 | At the gate (2026-11-27, gate run 5 stills): "I think this looks worse than the [last] pass imo. The ask was to make them more realistically sized. Moguls have a pattern to them based on skiers turns. This looks like a fractal pattern that is uneven and unnatural." | Built (O-MR3): plan v9's sizes, slope and growth kept; the loose tile replaced. Prototypes (a CPU renderer, `test-results/mogul-pattern-try4.png`): A plan v8's even rows of domes, B and C carved by skiers' turns (lanes 1.0 and 0.8 of the turn spacing) |
+| O-MR3 | On the prototypes: "Somewhere between B and C. Also want a bit of variability to prevent it from being too perfect looking. Spacing and size of moguls should vary based on slope. B and C look solid, but they should be more rounded in shape like in A rather than pointy" | Built: each lane's skiers turn once a row, neighbours in opposite phase; a round dome (A's shape, radius 0.86 S, 1.12 × across) in each opening, every second row of each lane, staggered lane by lane; the lines carved lightly between; lanes 0.9 × the down spacing (between B and C). Variation: place 0.07, size 8 %, height 12 %, each line's phase and swing (the closest two windows differ by 0.05, plan v9's tile 0.21). Spacing down and the drawn height follow the pitch (plan v9); the lanes across now follow it too (the down spacing smoothed over ±20 m × 0.9), so the moguls stay round on every pitch. Picture: `test-results/mogul-pattern-round2.png` |
+| O-MR4 | On the turns tile with its lines carved: "This is getting worse. The uneven is mogul to mogul, they should be different sizes, but relatively the same shape. Also the new in between b and c I requested is for size, not shape. My main concern with b and c was the shape." Then, after an adversarial review (realism R1-R7; speed and near/far P1-P12) and five CPU prototype batches: batch 1 "the deep troughs look strange, they look like buttes instead of soft pillows"; batch 2 real size; batch 3 option 3; batch 4 approved; batch 5 "These look kinda dark, but the no shade one looks good" | Built (plan v10): B/C's stagger at real size (the table is the nearest moguls' distance, a turn every 0.743 of it), A's round dome 1.1 : 1, soft saddles from the domes alone (18 % of the median crest in the game's tile), heights ±10 % + ±10 % in patches, widths ±6 %, nudges ±5 %, a gentle bend; lanes 0.9 × the rows, both smoothed over ±10 m (P5); no trough shade (MG15). Speed and near/far: near and far read only what they use (P4), far ratios to 0.42 (P1), the shade edge softening with distance (P3), the lanes' rates from the tile's own derivatives (P6), births checked toward the sun (P7), parallax within 15 m in 4-10 steps (P10), textures packed on the worker (P9). Pictures: `test-results/mogul-v10-batch1.png` ... `batch5.png` |
+
+Built differently from plan v9 (for the owner's review at the gate):
+
+- **No across flips (decision 4).** Mirroring every second repeat across makes a seam line down each repeat's edge,
+  and a trail's tile is wider (16 × 0.65 S, 50-85 m) than most trails, so flips would rarely show anyway. The 16 × 16
+  tile and each trail's own starting place stay.
+- **The bake runs on a worker thread.** The bigger tile's arrays take about 0.7 s in the editor (heights 0.1 s,
+  horizons 0.25 s, far table 0.3 s; about 0.8 s in the game). The moguls switch on at the first frame after it
+  finishes; the main thread spends about 27 ms making the textures.
+- **Births crowd toward the start (decision 5).** Gate run 1 spread births evenly to 0.7, so a field at 4 % (Hidden
+  Bowl) drew nothing: births are now 0.6 × a hash squared, so 10 % of a field shows about a sixth of its moguls. Gate run
+  3's close young field showed flat plates where a young mogul met a grown one (births blended by the heights' maximum,
+  over a ramp of 0.08): births now blend by each bump's smooth footprint, over 0.15. Gate run 4 still showed hard-edged
+  bright plates in half-grown fields: the floor between bumps, outside every footprint, fell back to the last birth and
+  lost the shade cast on it. Each birth now reaches twice its bump's radius, fading smoothly to nothing, so every texel
+  blends its neighbours' births (the largest step between texels 0.06, pinned under 0.08).
+
+## Round 7: the moguls on the lift clip (plan v11, 2026-11-27)
+
+The owner's findings on the lift clip (Easy Street, never groomed, March 14):
+
+| # | Finding | Status |
+|---|---|---|
+| O-MR5 | "Looks great. Some findings: 1. The moguls end abruptly at the edges of a painted trail. We should clip every mogul that isn't able to fully fit so provide a more normal looking smoothing into surround terrain. 2. In the attached photo, there appears to be some rectangular artifacting going on. 3. In the video, the moguls appear to shift differently as the camera pans. I want to make sure moguls are integral to the snow map and not their own layer on top." With an adversarial review | Plan v11 (approved): MG17, MG18; the review's findings below |
+
+The adversarial review (two fresh reviewers, rendering and the edges and snow map; each claim checked in the code):
+
+| # | Finding | Status |
+|---|---|---|
+| R1 | **The snow cells cut the moguls** (Blocker): each pixel grew by its own 1-4 m fine cells' amount, which steps by the 8 wear lanes, the trail's segments and grooming, so cell lines ran through moguls (O-MR5 2); unowned cells added 0, so a field's edge ramped down on a cell staircase | Fixed: each mogul reads the amount at its centre, the owned cells' own; the amount smoothed for the screen by a 5 × 5 tent over owned cells (`FineSnowAtlas.SmoothMoguls`) |
+| R2 | **The edge was a per-pixel ramp on a 1 m staircase** (Blocker): the hold × clearance ÷ 2 m sliced through moguls 4-6 m wide (O-MR5 1) | Fixed: MG17, the edge distance a lattice number (`TrailSurface.Chunk.Edge`), read at each mogul's centre (`TrailEdgeHoldAt`) |
+| R3 | **Zeros just past the paint** (Blocker): the lattice's rows, lanes, spacing and seed were 0 outside the footprint, so the last cell's blend dragged rows to 0 and the tile's derivatives blew up in 1 m squares along the edge | Fixed: the ribbon's numbers run past the paint (no hold, no edge); TS7 |
+| R4 | **The tile's start jumped at half-cells** (Major): the seed was the nearest point's | Fixed: the corner the ribbon holds most at |
+| R5 | **Height and frame followed the mesh's level of detail** (Major): from the terrain mesh's normal | Fixed: the heightmap's slope and the ribbon's smoothed pitch (`Chunk.Pitch`) |
+| R6 | **The shine ignored the moguls** (Major): the sheen glided over them | Fixed: the snow's mirror normal takes their slopes |
+| R7 | **No parallax past 15 m, a sliding band at 10-15 m** (Major) | Fixed: parallax by its shift on screen (0.5-1.5 px); `-noparallaxfar` keeps the old for an A/B |
+| R8 | **The clip's own compression**: JPEG 85, then H.264 | Fixed: `-moviepng` frames, lossless stills of key frames |
+| R9 | Minor: the pitch's flip guard, the far tone ignoring the edge, an unsent lattice page reading as zeros, the extra reads, no tests across a cell, an edge or a seed change | Far tone takes the fit; tests TS7, `EachTexelKnowsItsMogulsCentre`, `AMogulIsKeptWholeOnlyWhereItFits` |
+
+Found while building plan v11:
+
+- **Judging the edge from the pixel's own cell disagreed by metres.** Extrapolating the edge distance from the pixel's
+  1 m lattice cell to its mogul's centre (no extra reads, as planned) made one mogul's pixels disagree by up to 2.5 m: the
+  raster's steps. The shader now reads the edge distance and the hold at the centre (4 more reads).
+- **The births' weights missed the centre by half a spacing.** The step to each mogul's centre, blended by the births'
+  wide weights, missed by 0.2 S at the crests and 0.45 S on the dome; a soft minimum of the footprints (exp(−12 q))
+  misses by 0.005 S.
+- **The edge distance comes from the 1 m raster** (`TrailFootprint.PointClearance`, smoothed 3 × 3): short of the true
+  edge by 0.26 m on average on a straight trail and 0.40 m on a diagonal, at most about 1 m, so a mogul is dropped a
+  little early, never cut.
+
+Measured at the gate (M0 before, M6 after; the lift clip from PNG frames, 1920 × 1080, High):
+
+| What | Before (v10) | After (v11) | After, no parallax at a lift's height |
+|---|---|---|---|
+| The mogul field's blocks moving against their neighbours a frame, median | 0.37 px | 0.27 px | 0.27 px |
+| The same, worst tenth | 1.99 px | 1.06 px | 1.19 px |
+| Debug view 1 at 6.6 s (growth) | blotches by fine cell and lane, the edge a staircase | one value a mogul, edge moguls dropped whole | – |
+
+The plan's target was under 1 px; 1.06 px is close, not under it. Pictures: `test-results/v11-gate/cmp-66.png`,
+`cmp-dbg1.png`, `cmp-edge-20.png`, `cmp-z04.png`.
+
+| # | Speed (M6, measure lane, 2026-11-27) | Status |
+|---|---|---|
+| SP5 | **The mogul views against v10b** (frame p95, 15 / 60 / 100 / 400 m): 5.15 → 5.41, 6.44 → 6.32, 8.14 → 8.34, 6.68 → 6.70 ms, so +0.26, −0.12, +0.20, +0.02, inside the +0.3 ms target | Met |
+| SP6 | **Parallax at a lift's height** (v11 against `-noparallaxfar`, frame p95): +0.09, +0.09, +0.09, −0.10 ms, about 0.1 ms | Recorded: the owner's call |
+| SP7 | **Demo 41 against main #209**, 2 runs interleaved: frame p95 8.34 → 8.85 and 8.37 → 8.84 ms (+0.47-0.51), the same as SP2's +0.48; per view +0.40-0.85 ms. Not the global SNOW_MOGULS: it never switched on in these runs. The "main" build was main before #209, so this is #209's own cost (Round 8, W1) | Explained (W1) |
+
+## Round 8: is the mogul design too heavy? (adversarial review, 2026-11-28)
+
+The owner: "I think we are probably being waaaay too heavy about this. Can we not just grab slope about the centerline
+rather than complex derivatives? Make sure we aren't being waay to harsh on our budgets just to have moguls in game."
+A fresh reviewer read the code; each claim below was then checked against the code and the M6 logs. Recorded only.
+
+| # | Finding | Checked | Status |
+|---|---|---|---|
+| W1 | **The +0.5 ms on every view is not the moguls': it is the snow look PR #209's, already merged.** In both M6 benchmark runs of the branch `[Moguls] terrain code on` never appears (SNOW_MOGULS stayed off), yet every view was 0.5 ms over "main". The "main" build (`Builds/Main209`) was not main at #209: its `version.txt` is `0.3.4+dev.51.334910d`, the #207 merge, built 2026-11-26 as #209's own "before" build (`bench408e.sh`) and reused under the wrong name for plan v10 L4 and plan v11 M6. Against that same build, demo 41: #209's branch (c8537993, 2026-11-26) frame p95 8.37 → 8.87 and 8.38 → 8.91 ms, GPU p50 5.07 → 5.66 and 5.68; the mogul branch (2026-11-27) 8.34 → 8.85 and 8.37 → 8.84 ms, GPU p50 5.00 → 5.59. So the mogul branch over #209 is about 0 ms on a view with no moguls (within 0.05 ms, on different days), as SP4's compiled code said. SP1's 0.7 ms was this 0.5 and about 0.2 of idle mogul code; SP2's and SP7's 0.48-0.51 are #209's | Logs, `version.txt`, `test-results/bench408b/ab` | Explained (plan v12): confirmed in one session against a true main at the gate |
+| W2 | **The branch uses about 235 MB more memory** (total memory max 2,270 → 2,509 and 2,269 → 2,500 MB, demo 41, against the build before #209; #209 itself read 55 MB under it two days earlier, and the same build read 60 MB apart between the days). By arithmetic about 160 MB is the lattice: the drawn resort's 20 trails reach 928 blocks, 3,801,088 points, 1.17 km² of them trail; each point gained 26 bytes on the CPU (`TrailSurface.Chunk`: Rows, Spacing, Valid, MogulAcross, Edge, Pitch, Seed, 99 MB) and 16 on the GPU (the 28-byte point, 928 pages of 4,225, 63 MB) | Benchmark JSON, the `[Built]` line | Plan v12 N1: the ribbon in its own table at 2 m, about 32 MB |
+| W3 | **The ribbon's directions come from screen derivatives per pixel** (`MountainTerrain.shader` 731-745: six derivative pairs, two 2 × 2 inverses). They feed the tile's frame, the rates, the step to a mogul's centre, its slopes, the parallax's direction and the sun's angle in the tile. Derivatives can't sit inside a branch, so every terrain pixel pays them while the code is on, and they were the source of R3, R4 and R9's guards. The pitch already comes from the lattice (plan v11). The directions and rates could too (the owner's idea): one more uint or two a point, set when the trail is painted; all the mogul work then sits inside the on-trail branch. It saves little time by itself (about 20 operations) but removes code and a class of edge bugs. At a junction the four corners can be two trails', as the seed already has to handle | Code | Recorded |
+| W4 | **Each near pixel makes 8 more loads to find its mogul's amount and edge** (`TrailEdgeHoldAt`, `FineMogulsAt`), after the tile's own read. A small table a trail, one entry a mogul, filled on the CPU when the snow changes, would be one read | Code | Recorded |
+| W5 | **Parallax is up to 11 reads a pixel** (4-10 steps and one), 0.1 ms measured (SP6). The owner hasn't yet judged it on against off | Code, SP6 | Recorded: the owner's call |
+| W6 | **The mogul's own shade takes 3 reads** (two horizon textures and the caster's birth) for a look the owner approved without trough shade | Code | Recorded |
+| W7 | **`HeightGradient` (4 heightmap reads) is called in four places** (763, 820, 960, 1130); a mogul pixel can run it more than once | Code | Recorded |
+| W8 | **Size outside the shader:** the branch changes 30 files by 2,054 lines and adds 1,140 lines in four new files (`MogulRelief` 470, `MogulReliefTests` 426, `Moguls.hlsl` 141, `MogulLight` 103, the shader's C# twins for the tests) | `git diff --stat` | Recorded |
+| W9 | **The trail look takes 75 % longer to build** (the `[Built]` line, the drawn resort's 20 trails, both runs each: fields 1,388 and 1,403 → 2,437 and 2,407 ms, pack and send 116 and 120 → 259 and 264 ms; the whole build 1.93 → 3.09 s). At load, and for the blocks an edit reaches. The ribbon's two sweeps run over every 1 m point of a block and allocate eight arrays a trail a block | `test-results/v11-measure/*.log` | Plan v12 N1: the sweep at 2 m into reused buffers |
+
+Not too heavy (checked): the frame takes 8.85 ms of the 20 ms budget; where moguls fill the view they cost 0.25-0.5 ms
+(SP3, SP5); past a few pixels a mogul the far path is one read; the simulation keeps one amount a fine cell; the 16-mogul
+tile is one cheap texture.
+
+## Round 9: the lighter moguls (plan v12 N7, 2026-11-28)
+
+Demo 41, High, 1920 x 1080, RTX 3060 Ti, one session, main and new interleaved: true main d11c00ca (`0.3.4+dev.56.d11c00c`,
+clean) against the plan v12 build, two runs each; then the new build with `-mogulcode on` twice; then the four mogul views
+v11 against v12. Pictures from one render run (lift clip, debug view 1, seven stills, new against v11). Recorded only.
+
+| # | Finding | Measured | Status |
+|---|---|---|---|
+| R9-1 | **Moguls cost a view with none nothing.** Total frame p95 8.85 → 8.86 and 8.88 → 8.84 ms, GPU p95 8.81 → 8.81 and 8.84 → 8.80 ms; every view within 0.05 ms (main against main differs by up to 0.10 ms). W1 is confirmed: main is 8.85 ms itself | Demo 41 | Met (target 0.1 ms) |
+| R9-2 | **Once any trail has moguls, every view pays about 0.25 ms** (`-mogulcode on`: total p95 +0.25 and +0.25 ms, views +0.04 to +0.34 ms). Over the 0.15 ms target, so the owner's decision 3 (drop the per-tile switch) does not hold as written | Demo 41 | Missed; the owner accepted it for now (2026-11-28), no per-tile switch |
+| R9-3 | **The mogul views are a little faster than v11** (p95 at 15 / 60 / 100 / 400 m: 5.42 → 5.37, 6.35 → 6.30, 8.33 → 8.26, 6.89 → 6.71 ms) | Mogul views | Met |
+| R9-4 | **Memory is back to main's** (total memory max 2,336 → 2,375 and 2,328 → 2,318 MB; v11 → v12 on the mogul views 2,480 → 2,362 MB). The `[Built]` line: 143 MB the trails' points (main's), 36 MB the mogul ribbon | Demo 41, `[Built]` | Met (W2) |
+| R9-5 | **Building the trail look takes 32 % longer than main's** (trail look 1,547 and 1,580 → 2,050 and 2,064 ms; fields 1,415 and 1,444 → 1,916 and 1,933 ms; v11 was 2,704 ms, +72 %) | `[Built]` | Close (target +25 %, W9) |
+| R9-6 | **The moguls stay where they were**: the seven stills new against v11 match on the snow (junction, both trail ends, the tightest bend, the edge, 60 m, 100 m); the differences are trees swaying between runs | Stills, clip | Met |
+| R9-7 | **Motion is unchanged**: median relative drift 0.25 px (v11 0.27), p90 1.11 px (v11 1.06), 142 blocks | Clip frames | Met |
+| R9-8 | **The dotted line at the junction is gone**: v11 drew a row of dots beside the crossing (seen in the old "before" crops); v12 draws none. It was a mogul blended across two trails, which the ribbon's breaks now stop | Junction still | Fixed |
+| R9-9 | **The stills came out at 8:30, not 11:00**: flat light, moguls faint; fine for new against old, weak as review pictures | Stills | Recorded |
+
+## Speed (plan v10 L4, 2026-11-27)
+
+Measured in the release game, 1920 × 1080, High (measure lane): demo 41's drawn-resort benchmark against "main #209"
+(in truth main before #209, 334910d5: Round 8, W1, so SP1's and SP2's every-view costs include #209's 0.5 ms and SP4's
+last sentence is wrong), 2 runs each interleaved, and the mogul views over Easy Street (never groomed, March 14; 15, 100 and 400 m).
+
+| # | Finding | Status |
+|---|---|---|
+| SP1 | **The branch cost every view about 0.7 ms** (frame p95 8.36 → 9.04 ms, GPU p95 +0.65 ms; +0.5-1.0 ms per view, views with no trails too); main against itself 0.01 ms. Moguls on against off on the same views cost nothing (0.05 ms): the terrain's mogul code costs every pixel compiled in, drawn or not | Fixed in part: SNOW_MOGULS (FineSnowAtlas: on while any fine slot holds moguls) |
+| SP2 | **With SNOW_MOGULS, still +0.48 ms** (frame p95 8.36 → 8.84, GPU p95 +0.44-0.48; per view +0.4-0.9, e.g. corbet's GPU 5.66 → 6.61 with no trail in view). Not the mogul block, and the branch's only shader change is MountainTerrain.shader; whether the benchmark's resort switches SNOW_MOGULS on isn't logged. Under the 20 ms budget | Recorded: 0.0's profiling item (with C1's +0.5 ms); the owner's call at review |
+| SP3 | **Where moguls are drawn, their code costs about 0.25 ms** (GPU p95, the code on against `-nomogulcode`: 15 m 4.72 → 5.04, 100 m 7.81 → 8.08, 400 m 6.62 → 6.70). SNOW_MOGULS is global, so once any trail has moguls every terrain pixel pays it; a per-tile or masked branch could keep it to the mogul tiles | Recorded |
+| SP4 | **The keyword-off variant is main's** (0.0's checks, compiled D3D11 forward fragment, shell + cascade + soft shadows + sparkle): 3,911 instructions against main's 3,902, 25 temps against 24, the same 101 samples, 58 loads, 23 resources, 11 samplers; on, 4,287 instructions, 26 temps, 109 samples, 28 resources, 13 samplers. So SP2's +0.48 ms is most likely the keyword on in the benchmark (the drawn resort's 20 runs, no groomers: skiers grow moguls during the lap), the whole screen paying SP3's cost. A per-tile switch (a third terrain material, the shell with SNOW_MOGULS, only on tiles over slots with moguls) would keep it to the mogul tiles. `[Moguls] terrain code on/off` now logs each switch | Recorded: per-tile switch is the owner's call |
+

@@ -16,6 +16,8 @@ namespace MountainPlanner.Presentation.Design
     /// 1 on a graded trail, 0 on a natural one (the terrain shader smooths a graded surface's shading);
     /// the edited ground's slope across the trail (0 on a level bench, about 1 on a 1:1 face);
     /// and the offset across the trail, which corduroy and groomer passes run along, at full float precision (finding #11).
+    /// Task 4.08 B2a (plan v12): the mogul ribbon is a second, smaller table (<see cref="RibbonPoint"/>, _TrailRibbon): the
+    /// ribbon's 2 m lattice in pages of 33 × 33 at the same page slots, read only where moguls are drawn.
     /// It is display data derived from the design and the edited heights, never stored and never read by a rule.
     /// Each trail's painted footprint and automatic centreline come from task 08's TrailFootprint and TrailCentreline;
     /// the numbers are <see cref="TrailSurface"/>'s, which works out again only what a change can reach (task P3-11).
@@ -30,16 +32,31 @@ namespace MountainPlanner.Presentation.Design
         /// <summary>Points a page side: a tile and one more.</summary>
         public const int PageSide = TrailSurface.Side + 1;
         const int PagePoints = PageSide * PageSide;
+        /// <summary>Ribbon points a page side: a tile's and one more (the east and south neighbours' first).</summary>
+        public const int RibbonPageSide = TrailSurface.RibbonSide + 1;
+        const int RibbonPagePoints = RibbonPageSide * RibbonPageSide;
 
         static readonly int PointsId = Shader.PropertyToID("_TrailPoints"), PagesId = Shader.PropertyToID("_TrailPages"),
-                            RectId = Shader.PropertyToID("_TrailRect"), ParamsId = Shader.PropertyToID("_TrailParams");
+                            RectId = Shader.PropertyToID("_TrailRect"), ParamsId = Shader.PropertyToID("_TrailParams"),
+                            RibbonId = Shader.PropertyToID("_TrailRibbon");
 
-        /// <summary>One point as the shader reads it: footprint and change, graded and slope as halves, then the offset.</summary>
+        /// <summary>One point as the shader reads it: footprint and change, graded and slope as halves, then the offset. 12 bytes,
+        /// as before the moguls (findings W2, W8: nothing of theirs rides in it).</summary>
         [StructLayout(LayoutKind.Sequential)]
         public struct Point
         {
             public uint FootChange, GradedAcross;
             public float Offset;
+        }
+
+        /// <summary>One ribbon point as the shader reads it (task 4.08 B2a, plan v12): the moguls counted down the trail and
+        /// the lanes counted across it (full floats), the hold, edge distance, rows' spacing and pitch a byte each
+        /// (<see cref="TrailSurface.PackRibbon"/>), and the trail's seed for the mogul tile (0 where no ribbon is laid). 16 bytes.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RibbonPoint
+        {
+            public float Rows, Lanes;
+            public uint Packed, Seed;
         }
 
         readonly Dictionary<TrailId, (Trail trail, TrailFootprint fp, double[] line)> _shapes = new Dictionary<TrailId, (Trail, TrailFootprint, double[])>();
@@ -48,8 +65,9 @@ namespace MountainPlanner.Presentation.Design
         readonly Dictionary<EditTileKey, int> _slots = new Dictionary<EditTileKey, int>();
         readonly Stack<int> _free = new Stack<int>();
         readonly Point[] _page = new Point[PagePoints];
+        readonly RibbonPoint[] _ribbonPage = new RibbonPoint[RibbonPagePoints];
         int[] _table = Array.Empty<int>();
-        GraphicsBuffer _points, _pages;
+        GraphicsBuffer _points, _pages, _ribbon;
         EditLattice _lattice;
         LocalFrame _frame;
         int _tableC0, _tableR0, _tableW, _tableH;
@@ -71,16 +89,19 @@ namespace MountainPlanner.Presentation.Design
             {
                 _nonePoints = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, Marshal.SizeOf<Point>()) { name = "Trail points (none)" };
                 _nonePages = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, sizeof(int)) { name = "Trail pages (none)" };
+                _noneRibbon = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, Marshal.SizeOf<RibbonPoint>()) { name = "Trail ribbon (none)" };
                 _nonePoints.SetData(new Point[1]);
                 _nonePages.SetData(new[] { -1 });
+                _noneRibbon.SetData(new RibbonPoint[1]);
                 // Released as the game quits, never left to the garbage collector.
                 Application.quitting += ReleaseNone;
             }
             Shader.SetGlobalBuffer(PointsId, _nonePoints);
             Shader.SetGlobalBuffer(PagesId, _nonePages);
+            Shader.SetGlobalBuffer(RibbonId, _noneRibbon);
         }
 
-        static GraphicsBuffer _nonePoints, _nonePages;
+        static GraphicsBuffer _nonePoints, _nonePages, _noneRibbon;
         static bool _quit;
 
         static void ReleaseNone()
@@ -89,7 +110,8 @@ namespace MountainPlanner.Presentation.Design
             _quit = true;
             _nonePoints?.Release();
             _nonePages?.Release();
-            _nonePoints = _nonePages = null;
+            _noneRibbon?.Release();
+            _nonePoints = _nonePages = _noneRibbon = null;
         }
 
         /// <summary>The last rebuild's stages, ms (the [Built] log, task P3-11).</summary>
@@ -104,6 +126,21 @@ namespace MountainPlanner.Presentation.Design
         /// <summary>The page buffer and the page table (tests).</summary>
         public GraphicsBuffer PointsBuffer => _points;
         public GraphicsBuffer PagesBuffer => _pages;
+        /// <summary>The ribbon's pages (tests).</summary>
+        public GraphicsBuffer RibbonBuffer => _ribbon;
+        /// <summary>The trail look's numbers in memory, MB: the trails' own points and the mogul ribbon, each on the CPU (the
+        /// chunks) and the GPU (the pages), for the [Built] line (findings W2).</summary>
+        public (double Points, double Ribbon) MemoryMB
+        {
+            get
+            {
+                const double MB = 1024.0 * 1024.0;
+                int chunks = _surface.Chunks.Count, side = TrailSurface.Side * TrailSurface.Side, ribbon = TrailSurface.RibbonSide * TrailSurface.RibbonSide;
+                double points = chunks * (double)side * (5 * sizeof(float) + sizeof(bool)) + (_points != null ? (double)_points.count * Marshal.SizeOf<Point>() : 0);
+                double moguls = chunks * (double)ribbon * (2 * sizeof(float) + sizeof(uint) + sizeof(ushort)) + (_ribbon != null ? (double)_ribbon.count * Marshal.SizeOf<RibbonPoint>() : 0);
+                return (points / MB, moguls / MB);
+            }
+        }
         /// <summary>The page table's first tile column and row and its size in tiles (tests).</summary>
         public (int Column, int Row, int Width, int Height) TableBox => (_tableC0, _tableR0, _tableW, _tableH);
         /// <summary>A tile's page slot (tests).</summary>
@@ -115,6 +152,16 @@ namespace MountainPlanner.Presentation.Design
             if (_surface.Chunks.Count == 0) return false;
             var p = _frame.ToAlbers(x, z);
             return _surface.Covers(_lattice, p.X, p.Y);
+        }
+
+        /// <summary>Task 4.08 B2a (dev logs): the mogul ribbon at a local point as the shader reads it (the blend of its cell's
+        /// four points, and the rows' and lanes' slopes a metre east and north); false where there is none.</summary>
+        public bool RibbonAt(float x, float z, out TrailSurface.RibbonRead read)
+        {
+            read = default;
+            if (_surface.Chunks.Count == 0) return false;
+            var p = _frame.ToAlbers(x, z);
+            return _surface.RibbonAt(p.X - _lattice.West, _lattice.North - p.Y, out read);
         }
 
         /// <summary>The trails the map shows: built, with a stroke. Returns how many it drew.</summary>
@@ -206,6 +253,8 @@ namespace MountainPlanner.Presentation.Design
                     // Room for half as many again, so a resort that grows doesn't resize every time.
                     _points?.Release();
                     _points = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(16, need + need / 2) * PagePoints, Marshal.SizeOf<Point>()) { name = "Trail points" };
+                    _ribbon?.Release();
+                    _ribbon = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(16, need + need / 2) * RibbonPagePoints, Marshal.SizeOf<RibbonPoint>()) { name = "Trail ribbon" };
                     whole = true;
                 }
                 Table(chunks);
@@ -227,13 +276,15 @@ namespace MountainPlanner.Presentation.Design
             double packMs = watch.Elapsed.TotalMilliseconds;
             Shader.SetGlobalBuffer(PointsId, _points);
             Shader.SetGlobalBuffer(PagesId, _pages);
+            Shader.SetGlobalBuffer(RibbonId, _ribbon);
             // The local position of lattice point (0, 0): column c is c metres east of it, row r r metres south.
             var (x0, z0) = _frame.ToLocal(new AlbersPoint(_lattice.X(0), _lattice.Y(0)));
             Shader.SetGlobalVector(RectId, new Vector4((float)x0, (float)z0, _tableC0, _tableR0));
             Shader.SetGlobalVector(ParamsId, new Vector4(1, _tableW, _tableH, 0));
             LastSplit = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "shapes {0:F1}, fields {1:F1} over {2:N0} points in {3} blocks, {4} of {5} pages sent{6}, pack and send {7:F1}",
-                shapesMs, fieldsMs, _surface.PointsRedrawn, _surface.Redrawn.Count, send.Count, _slots.Count, whole ? " (buffer grown)" : "", packMs);
+                "shapes {0:F1}, fields {1:F1} over {2:N0} points in {3} blocks, {4} of {5} pages sent{6}, pack and send {7:F1}; in memory {8:F0} MB the trails' points, {9:F0} MB the mogul ribbon",
+                shapesMs, fieldsMs, _surface.PointsRedrawn, _surface.Redrawn.Count, send.Count, _slots.Count, whole ? " (buffer grown)" : "", packMs,
+                MemoryMB.Points, MemoryMB.Ribbon);
             return _drawn.Count;
         }
 
@@ -259,16 +310,17 @@ namespace MountainPlanner.Presentation.Design
             _pages.SetData(_table, 0, 0, n);
         }
 
-        // One page: its tile's points, then its east neighbour's first column and its south neighbour's first row.
+        // One page: its tile's points, then its east neighbour's first column and its south neighbour's first row; and the
+        // ribbon's page, the same on its own lattice.
         void Send(EditTileKey key)
         {
             var chunks = _surface.Chunks;
             for (int dj = 0; dj < 2; dj++)
                 for (int di = 0; di < 2; di++)
                 {
+                    chunks.TryGetValue(new EditTileKey(key.Column + di, key.Row + dj), out var chunk);
                     int i0 = di * TrailSurface.Side, j0 = dj * TrailSurface.Side;
                     int i1 = di == 0 ? TrailSurface.Side - 1 : TrailSurface.Side, j1 = dj == 0 ? TrailSurface.Side - 1 : TrailSurface.Side;
-                    chunks.TryGetValue(new EditTileKey(key.Column + di, key.Row + dj), out var chunk);
                     for (int j = j0; j <= j1; j++)
                         for (int i = i0; i <= i1; i++)
                         {
@@ -279,8 +331,23 @@ namespace MountainPlanner.Presentation.Design
                             p.GradedAcross = Mathf.FloatToHalf(chunk.Graded[at]) | (uint)Mathf.FloatToHalf(chunk.Across[at]) << 16;
                             p.Offset = chunk.Offset[at];
                         }
+                    const int side = TrailSurface.RibbonSide;
+                    i0 = di * side; j0 = dj * side;
+                    i1 = di == 0 ? side - 1 : side; j1 = dj == 0 ? side - 1 : side;
+                    for (int j = j0; j <= j1; j++)
+                        for (int i = i0; i <= i1; i++)
+                        {
+                            int at = (j - j0) * side + i - i0;
+                            ref var p = ref _ribbonPage[j * RibbonPageSide + i];
+                            if (chunk == null) { p = default; continue; }
+                            p.Rows = chunk.Rows[at];
+                            p.Lanes = chunk.Lanes[at];
+                            p.Packed = chunk.Packed[at];
+                            p.Seed = chunk.Seed[at];
+                        }
                 }
             _points.SetData(_page, 0, _slots[key] * PagePoints, PagePoints);
+            _ribbon.SetData(_ribbonPage, 0, _slots[key] * RibbonPagePoints, RibbonPagePoints);
         }
 
         // The same trail by value: the history applies a command again, so an edited trail is never the object graded.
@@ -292,7 +359,8 @@ namespace MountainPlanner.Presentation.Design
             Hide();
             _points?.Release();
             _pages?.Release();
-            _points = _pages = null;
+            _ribbon?.Release();
+            _points = _pages = _ribbon = null;
             _slots.Clear();
             _free.Clear();
         }

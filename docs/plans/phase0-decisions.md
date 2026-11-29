@@ -708,6 +708,50 @@ three guesses. These replace two of task 07's style-tile decisions.
 | SK3 v2 | **No groomer lanes are drawn** (owner, on the G1 stills: "remove the line entirely", then "make them the same"): every pass looks the same and no line marks where two meet; replaces SK3's 15 ft seams. The ridges are 1¼ in (32 mm) apart and 10 mm deep (owner: "a tad bigger" than 1 in; photos show about 2–3 cm) |
 | SK20 v2 | **Corduroy has the real amount of contrast, from its light:** the grooves shade the direct sun (strong toward the sun and in a raking sun, faint with the sun behind the eye); every pass is the same, with no line where two meet (SK3 v2). Under a closed deck it is faint. Replaces SK20's "faint groomer lanes" and the flat brightening |
 
+## Phase 4 task 08, snow look (moguls): decided 2026-11-26
+
+**Context:** round 1's moguls were taken out (owner O3: "too small and hardly noticeable"). The owner asked for moguls that
+are consistent on a trail with a little variation by steepness, readable from far out and great zoomed in, natural (fresh
+snow, traffic, steepness, the last grooming) and gone wherever a trail is groomed. Plan v8 step B2a
+([p4-08-findings.md](p4-08-findings.md), round 5); the owner kept its six guesses and chose the growth rate.
+
+| # | Decision |
+|---|---|
+| MG1 | **Where moguls form:** from 30 % grade, at full rate from 50 % and 1.5× from 80 % (SN-17 v3) |
+| MG2 | **Last groomed:** on a groomed finish they grow at a quarter of the rate |
+| MG3 | **Fresh snow** fills them in proportion: 6 in halves them, 12 in buries them; soft snow grows them 2×, hard snow ½× |
+| MG4 | **Size:** 5 m apart at 30 %, closing to 3.5 m from 80 %, smoothed over ±15 m along the trail; 0.6–1 m tall × √ the amount |
+| MG5 | **Grooming** sets every cell the groomer works to 0; cells it can't reach keep theirs |
+| MG6 | **The look:** shading, the moguls' own shadows and parallax (High) first; a raised mesh (B3) only if the close stills look flat |
+| MG7 | **Growth rate** (option A, after the drawn resort's season showed light traffic): `MogulsPerKPasses` 6500, so a busy run left ungroomed is a full field after about 3 dry days and quiet runs stay smooth. The owner: guests will in time avoid runs with moguls and take other routes |
+| MG8 | **Width:** the same skiers on a wider run make fewer moguls a cell: each pass counts a 4 m track over the lane's width (an eighth of the run's), at most 1 (`MogulTrackMm`) |
+
+**Then (2026-11-26, plan v9):** the owner asked for an adversarial realism review (spacing, size for any run, fewer moguls
+on gentler runs) and added that hard snow should form moguls slowly and hard-pack traffic should scrape to ice; findings
+round 6 (MR1-MR12). The owner approved plan v9's guesses and, while it was built, picked a balance between two tile shapes.
+MG1, MG3 and MG4 are replaced by MG9-MG16.
+
+| # | Decision |
+|---|---|
+| MG9 | **One slope:** growth, spacing and drawn height all read the pitch along the trail, so a traverse or cat track across a steep face stays nearly smooth (SN-17 v4) |
+| MG10 | **Size by pitch** (a mature natural field; plan v10, owner 2026-11-27: "real size"): the nearest moguls (diagonal neighbours) 25 % 8 m apart and 0.2 m tall, 35 % 6.5 m and 0.4 m, 45 % 5.75 m and 0.65 m, 60 % 5.25 m and 0.9 m, 80 % 4.5 m and 1.15 m, 100 % 4.25 m and 1.25 m (a skier's turn every 0.743 of that: 4.27 m at 45 %); none drawn under 20 %; the lanes across 0.9 × the turns, both following the pitch smoothed over ±10 m, so every mogul keeps its shape |
+| MG11 | **Where they start:** from 20 %, slowly (a quarter of the 50 % rate at 30 %) |
+| MG12 | **A field made by skiers' turns, every mogul the same round shape** (owner 2026-11-27: O-MR2/O-MR3 at the gate, then plan v10's five prototype batches, each chosen by the owner, O-MR4): a mogul every second turn of each lane, staggered lane by lane, so the skiers' lines weave between diagonal neighbours. Each mogul A's round dome, 1.1 × wider across than long, its downhill face a little steeper, a flat-ish top; the saddles between neighbours from the domes alone, about a fifth to a quarter of the height, never carved ("deep troughs ... look like buttes instead of soft pillows"). "Different sizes, but relatively the same shape": heights ±10 % mogul to mogul and ±10 % more in slow patches, widths ±6 %, each nudged ±5 % and the rows bending gently (±15 % over the tile), so no line runs dead straight. A 16-lane × 16-row tile, each trail starting it at its own place; no mirror flips |
+| MG13 | **Young fields:** each mogul has its own birth; a young field is its first-born moguls, scattered low piles that fill in to the rows. Births crowd toward the start (0.6 × a hash squared, so 10 % of a field shows a sixth of its moguls) and each grows in over 0.15 of the amount, blended smoothly between bumps |
+| MG14 | **Fresh snow fills by depth:** 6 in halves a full field, 12 in buries it, the same in one hour or twelve |
+| MG15 | **No trough shade** (owner 2026-11-27, plan v10 batch 5: "These look kinda dark, but the no shade one looks good"; replaces 2026-11-26's option 1, the darker, bluer scrape on the downhill faces and troughs): the moguls read by their slopes and their own shade only |
+| MG16 | **Hardness and ice:** the harder the snow the slower (powder 2× ... icy 0.05×); hard pack skied 800 more passes turns icy and stays icy (SN-14 v4). Later (recorded): traffic on one side of a run (MR9) and fields creeping uphill (MR11) |
+
+**Then (2026-11-27, plan v11):** on the lift clip the owner found the moguls ending abruptly at a painted edge, a
+rectangular pattern in the field, and the moguls shifting differently from the ground as the camera panned, and asked for
+an adversarial review (findings round 7, R1-R9 in `p4-08-findings.md`); they approved plan v11's guesses.
+
+| # | Decision |
+|---|---|
+| MG17 | **Whole moguls at the edge** (owner 2026-11-27: "clip every mogul that isn't able to fully fit so provide a more normal looking smoothing into surround terrain"): a mogul is drawn only where its footprint (0.8 of its bump's radius across) and a 1 m smooth strip fit inside the painted trail, judged by the distance to the edge at its own centre, so it is kept or dropped whole; the last moguls toward an edge are 60 % of full height, full a mogul's spacing further in. The ribbon's hold (junctions, tight bends, the ends) is read at the centre too |
+| MG18 | **Part of the snow map, not a layer on top** (owner 2026-11-27: "make sure moguls are integral to the snow map and not their own layer on top"): each mogul grows from the simulation's amount at its own centre, smoothed for the screen over about two moguls (the look only; the simulation's amounts are untouched), so the snow cells and wear lanes never cut one; its frame, height and light come from the heightmap and the trail's pitch, never the terrain mesh's level of detail; the snow's shine breaks over the moguls; parallax wherever it moves the picture more than about half a pixel (a lift's height too). Raised geometry stays step B3 |
+| MG19 | **Lighter moguls** (owner 2026-11-28: "we are probably being waaaay too heavy about this. Can we not just grab slope about the centerline rather than complex derivatives?"): the mogul ribbon is a small table of its own on every second lattice point each way (2 m), not seven more numbers at each of the trail's 1 m points; the moguls' directions and sizes on the ground are the slopes of the blend of the ribbon's four points round a pixel, not screen derivatives; nothing of the moguls is worked out for a pixel without them, and with no moguls anywhere the terrain's code and the trails' own points are as they were before them. The ribbon holds only where it is one ribbon carried on over the cells round a point, so no mogul is drawn across two trails, a hairpin's two legs or the ribbon's rim. Depth (parallax) stays MG18's, one rule (the owner: "Keep"). The look is MG9-MG18's. Measured (Round 9): no cost with no moguls, memory back to main's; once any trail has moguls every view pays about 0.25 ms, accepted for now (owner 2026-11-28: "Let's accept for now"), so no per-tile switch |
+
 ## Base art style: decided 2026-11-27
 
 **Context:** the owner found the patrol hut's close-up "a little kitschy" and asked for a base art style that is
