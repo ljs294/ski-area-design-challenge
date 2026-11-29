@@ -468,6 +468,10 @@ echo        price beside it; Ctrl+wheel turns it 15 degrees, Ctrl+Shift+wheel 1 
 echo        still zooms. Page Up/Down raise or lower it a foot. Click places it on a level pad (the tool stays armed; Esc closes it, Ctrl+Z
 echo        takes one back). Snowmaking, Pump house: the same feel, one click, always a level pad. New lift:
 echo        the bottom terminal turns with Ctrl+wheel too. Save and reopen to see them kept.
+echo     168 Rebuilds the game (close the editor first) and opens the test mountain by the open grass.
+echo        Toolbox, Lifts, New: a fixed grip's bottom terminal rides the pointer with its operator hut;
+echo        click, and the top follows with its mini hut, stop gate and pedestal. Page Up 5 ft or more and
+echo        its unload ramp appears with the hut in the ramp's bay, just as the built lift will stand.
 echo   4.29 trail grass PR A: grass grows on a trail, a skied winter kills it, mowing keeps it short (.NET only)
 echo     155 The grass and save tests, then two label years on the test mountain from bare ground (a few
 echo        minutes): two natural twins, the first mown every autumn; each one's grass every October 1 and April,
@@ -721,6 +725,7 @@ if /i "%CHOICE%"=="162" goto liftextras450
 if /i "%CHOICE%"=="163" goto lights450
 if /i "%CHOICE%"=="165" goto t3import450
 if /i "%CHOICE%"=="166" goto place432
+if /i "%CHOICE%"=="168" goto place432
 if /i "%CHOICE%"=="142" goto crashnotice
 if /i "%CHOICE%"=="143" goto typing
 if /i "%CHOICE%"=="140" goto trailcards

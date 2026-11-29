@@ -31,6 +31,8 @@ namespace MountainPlanner.Tests
         Material _material;
         /// <summary>The last <see cref="Build"/>'s earthwork.</summary>
         LiftBuild.Result Built;
+        /// <summary>The last build’s ground under a local point, as the view reads it.</summary>
+        System.Func<Vector3, double> Ground;
 
         [TearDown]
         public void Release()
@@ -57,7 +59,9 @@ namespace MountainPlanner.Tests
                                 levels, drive);
             _material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
             _view = new LiftView(null, models, new LiftMaterials(_material, _material, _material), _material, "Extras test lift");
-            _view.Build(lift, new EditedHeights(natural.Source, natural.Lattice, b.Edits), new LocalFrame(new AlbersPoint(West + 100, North - 900)),
+            var edited = new EditedHeights(natural.Source, natural.Lattice, b.Edits);
+            Ground = p => edited.At(West + 100 + p.x, North - 900 + p.z);
+            _view.Build(lift, edited, new LocalFrame(new AlbersPoint(West + 100, North - 900)),
                         new LiftLivery(Color.red, Color.black));
             return _view;
         }
@@ -169,6 +173,72 @@ namespace MountainPlanner.Tests
             Assert.That(raised.TopExtras.Hut.GetComponentsInChildren<Renderer>(true).Where(r => r.name.Contains("_legs_")).All(r => !r.enabled),
                         "in the hut bay the hut's skids are hidden");
             HutBeside(raised, raised.TopExtras, true, "the top return on its ramp");
+        }
+
+        /// <summary>A terminal ghost standing exactly where <paramref name="end"/>'s terminal stands.</summary>
+        static TerminalGhost GhostOn(LiftView.EndPieces end)
+        {
+            var models = AssetDatabase.LoadAssetAtPath<LiftModelSet>(SetPath);
+            var ghost = new TerminalGhost(null, models);
+            var rig = end.Terminal.GetComponent<LiftRig>();
+            var tr = end.Terminal.transform;
+            var centre = (rig.Socket("rope_left_bw").localPosition + rig.Socket("rope_right_bw").localPosition) / 2;
+            centre.y = 0;
+            string head = rig.ShownHead >= 0 ? rig.Heads[rig.ShownHead].Key : null;
+            ghost.Show(rig.AssetId, tr.position + tr.rotation * centre, tr.position.y, tr.forward, GhostTint.Ok, head);
+            Assert.That(ghost.Shown, Is.True);
+            Assert.That((ghost.Origin - tr.position).magnitude, Is.LessThan(1e-3f), "the ghost stands on the built terminal");
+            return ghost;
+        }
+
+        static void DestroyGhosts()
+        {
+            foreach (var go in Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (go != null && go.transform.parent == null && go.name.StartsWith("Terminal ghost")) Object.DestroyImmediate(go);
+        }
+
+        [Test]
+        public void BF5_ATerminalGhostShowsTheExtrasItWillBeBuiltWith()
+        {
+            // Task 4.32 BF5 (owner 2026-11-29): a fixed grip's huts and ramp showed only once built. The ghost lays them with
+            // the built lift's own layout, so on the same terminal each piece stands exactly where it will be built.
+            try
+            {
+                var v = Build(LiftCatalogIds.SesselliftFgq4, 2000, LiftDrive.Top);
+                var type = v.Rope.Type;
+                var top = v.TopExtras;
+                var ghost = GhostOn(top);
+                ghost.ShowExtras(type, true, (float)top.Raise, Ground);
+                Assert.That(ghost.ExtrasShown, Is.EqualTo(4), "ramp, hut, pedestal and gate");
+                foreach (var (role, built) in new[] { (ExtraRole.Ramp, top.Ramp), (ExtraRole.Hut, top.Hut), (ExtraRole.Pedestal, top.Pedestal), (ExtraRole.Gate, top.Gate) })
+                {
+                    var (copy, prefab) = ghost.Extra(role);
+                    Assert.That(copy, Is.Not.Null, role.ToString());
+                    Assert.That(built.name, Does.StartWith(prefab.name), role.ToString());
+                    Assert.That((copy.transform.position - built.transform.position).magnitude, Is.LessThan(1e-3f), role + ": where it's built");
+                    Assert.That(Quaternion.Angle(copy.transform.rotation, built.transform.rotation), Is.LessThan(0.01f), role + ": turned as built");
+                    Assert.That(copy.transform.localScale, Is.EqualTo(built.transform.localScale), role + ": mirrored as built");
+                }
+                var legs = ghost.Extra(ExtraRole.Hut).copy.GetComponentsInChildren<Renderer>(true).Where(r => r.name.Contains("_legs_") && r.name.EndsWith("_LOD0")).ToList();   // the ghost draws its nearest detail only
+                Assert.That(legs, Is.Not.Empty);
+                Assert.That(legs.All(r => !r.enabled), "in the ramp's bay the hut's skids are hidden, as built");
+
+                // Under 5 ft: no ramp, and the hut back on its legs.
+                ghost.ShowExtras(type, true, 0, Ground);
+                Assert.That(ghost.Extra(ExtraRole.Ramp).copy, Is.Null);
+                Assert.That(ghost.ExtrasShown, Is.EqualTo(3));
+                Assert.That(legs.All(r => r.enabled), "on the pad the hut stands on its own legs");
+
+                // The bottom: its hut beside the loaded chairs.
+                var bottom = GhostOn(v.BottomExtras);
+                bottom.ShowExtras(type, false, 0, Ground);
+                Assert.That(bottom.ExtrasShown, Is.EqualTo(1));
+                Assert.That((bottom.Extra(ExtraRole.Hut).copy.transform.position - v.BottomExtras.Hut.transform.position).magnitude, Is.LessThan(1e-3f));
+
+                ghost.Hide();
+                Assert.That(ghost.ExtrasShown, Is.EqualTo(0), "hidden with the ghost");
+            }
+            finally { DestroyGhosts(); }
         }
 
         [Test]
