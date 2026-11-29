@@ -34,10 +34,11 @@ namespace MountainPlanner.Editor
         public const string Palette = "building_palette.png";
         public const string TrimPath = "Assets/MountainPlanner/Art/Lifts/Textures/lift_trim.png";
         /// <summary>The buildings brought into the game so far: slice 1 the owner's pump house and garage; slice 2 every lift
-        /// terminal's extras (the three huts, the three unload ramps, the operator's pedestal and the three stop gates).</summary>
+        /// terminal's extras (the three huts, the three unload ramps, the operator's pedestal and the three stop gates). The T3
+        /// import (base art style) adds the booster and the ski patrol hut for 4.32's placement.</summary>
         public static readonly string[] Ids =
         {
-            "bldg_pumphouse", "bldg_garage",
+            "bldg_pumphouse", "bldg_garage", "bldg_booster", "bldg_patrol_hut",
             "bldg_hut_large", "bldg_hut_small", "bldg_hut_mini",
             "bldg_ramp_quad", "bldg_ramp_triple", "bldg_ramp_double",
             "bldg_ramp_quad_wide", "bldg_ramp_triple_wide", "bldg_ramp_double_wide",

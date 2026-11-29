@@ -35,7 +35,13 @@ namespace MountainPlanner.Tests
             ("bldg_stop_gate_monta", new[] { "pivot", "bar_end" }),
             ("bldg_stop_gate_sessellift_drive", new[] { "pivot", "bar_end" }),
             ("bldg_stop_gate_monta_drive", new[] { "pivot", "bar_end" }),
+            // the T3 import (base art style): the booster and the ski patrol hut, for 4.32's placement
+            ("bldg_booster", new[] { "inlet", "discharge", "door_main", "door_man", "label" }),
+            ("bldg_patrol_hut", new[] { "door", "label", "chimney", "stair_s1", "stair_s2", "toboggans", "tower_top" }),
         };
+        /// <summary>The patrol hut has a fifth level: its close-up LOD0 (modelled boards and props, within 20 m;
+        /// budgets.json patrol_hut). Every other building has four.</summary>
+        static int Levels(string id) => id == "bldg_patrol_hut" ? 5 : 4;
 
         [Test]
         public void TheRampsTerminalTableMatchesTheLiftModels()
@@ -72,7 +78,7 @@ namespace MountainPlanner.Tests
                 var group = prefab.GetComponent<LODGroup>();
                 Assert.That(group, Is.Not.Null, id);
                 var lods = group.GetLODs();
-                Assert.That(lods.Length, Is.EqualTo(4), id);
+                Assert.That(lods.Length, Is.EqualTo(Levels(id)), id);
                 Assert.That(lods.All(l => l.renderers.Length > 0), id + ": every level has its meshes");
                 var names = prefab.GetComponentsInChildren<Transform>(true).Select(t => t.name).ToHashSet();
                 foreach (string s in sockets) Assert.That(names, Does.Contain($"{id}_socket_{s}"));
@@ -107,7 +113,7 @@ namespace MountainPlanner.Tests
                 }
                 Assert.That(lights.GlowKelvin, Is.GreaterThan(0), id + ": its windows glow");
             }
-            Assert.That(lit, Is.EqualTo(5), "the pump house, the garage and the three huts");
+            Assert.That(lit, Is.EqualTo(7), "the pump house, the garage, the three huts, the booster and the patrol hut");
             // The owner's hut rule: the door sconce burns all night, the downlights only while the lift runs.
             var mini = set.Find("bldg_hut_mini").GetComponent<World.Buildings.BuildingLights>();
             Assert.That(mini.Lamps.First(l => l.Name == "light_sconce").Schedule, Is.EqualTo("dusk"));

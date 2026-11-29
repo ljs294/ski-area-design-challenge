@@ -456,6 +456,11 @@ echo        runs (after closing only the door sconce). Rebuilds the game (close 
 echo        pictures on the style tile and the test mountain (winter dusk and night, a closed lift at night,
 echo        summer night, from afar, the garage at night close and from 220 m, and by day: no glow; waits for
 echo        a free GPU slot) and opens the game at winter dusk: drag photo mode's Sun slider through it.
+echo     165 The base art style T3 in the game: every building and the lift chairs re-imported (cream walls,
+echo        green metal roofs, honey wood ramps; one black seat pad and a taller back on the chairs) plus the
+echo        booster and the ski patrol hut. Rebuilds the game (close the editor first), then four pictures (the
+echo        buildings by day and in snow, the patrol hut, a fixed quad's top with its chairs; waits for a free
+echo        GPU slot) and opens the game on the test mountain with the five buildings placed (-buildings, dev).
 echo   4.29 trail grass PR A: grass grows on a trail, a skied winter kills it, mowing keeps it short (.NET only)
 echo     155 The grass and save tests, then two label years on the test mountain from bare ground (a few
 echo        minutes): two natural twins, the first mown every autumn; each one's grass every October 1 and April,
@@ -707,6 +712,7 @@ if /i "%CHOICE%"=="159" goto pumphouse450photos
 if /i "%CHOICE%"=="160" goto buildings450game
 if /i "%CHOICE%"=="162" goto liftextras450
 if /i "%CHOICE%"=="163" goto lights450
+if /i "%CHOICE%"=="165" goto t3import450
 if /i "%CHOICE%"=="142" goto crashnotice
 if /i "%CHOICE%"=="143" goto typing
 if /i "%CHOICE%"=="140" goto trailcards
@@ -3275,6 +3281,26 @@ findstr /c:"[Lights]" "%LT450OUT%\2-winter-night.log" "%LT450OUT%\3-winter-night
 start "" "%LT450OUT%"
 echo Opening the game on the style tile at winter dusk, every hut in use...
 start "" "%GAME%" -notitle %LT450LIFT% -snowseed -day 40 -time 17:30 -hutslit -view -148,-894,30,82,12
+goto done
+:t3import450
+call :buildplayer
+if not exist "%GAME%" goto done
+set "T3OUT=%~dp0test-results\p4-50\t3"
+if not exist "%T3OUT%" mkdir "%T3OUT%"
+set "JH2=%LOCALAPPDATA%\SkiAreaDesignChallenge-p308\jh2km"
+if not exist "%JH2%\manifest.json" robocopy "%~dp0TestData\jackson-hole-2km" "%JH2%" /e /njh /njs /nfl /ndl >nul
+rem The garage with the booster on the open grass beside it and the patrol hut behind, the pump house by the east track (dev placement).
+set "T3AT=garage@-590,-330,0;booster@-573,-310,0;patrol_hut@-622,-300,0;pumphouse@780,390,0"
+set "T3RUN=%RENDER% "%GAME%" -notitle -nohud -quality high %SCREEN%"
+set "T3LIFT=-styletile -extralift -150,-900,450 -extradrive top -extratopraise 8 -extratype sessellift-fgq4"
+echo Taking four pictures (about a minute each; waits for a free GPU slot)...
+%T3RUN% -package "%JH2%" -buildings "%T3AT%" -season summer -time 11:00 -view -590,-330,95,300,22 -screenshot "%T3OUT%\1-buildings-summer.png" -logFile "%T3OUT%\1-buildings-summer.log" <nul
+%T3RUN% -package "%JH2%" -buildings "%T3AT%" -snowseed -day 40 -time 11:00 -view -590,-330,95,300,22 -screenshot "%T3OUT%\2-buildings-snow.png" -logFile "%T3OUT%\2-buildings-snow.log" <nul
+%T3RUN% -package "%JH2%" -buildings "%T3AT%" -season summer -time 16:00 -view -622,-300,40,300,25 -screenshot "%T3OUT%\3-patrol-hut.png" -logFile "%T3OUT%\3-patrol-hut.log" <nul
+%T3RUN% %T3LIFT% -season summer -view -489,-637,14,222,30 -screenshot "%T3OUT%\4-lift-top.png" -logFile "%T3OUT%\4-lift-top.log" <nul
+start "" "%T3OUT%"
+echo Opening the game on the test mountain with the buildings placed...
+start "" "%GAME%" -package "%JH2%" -notitle -buildings "%T3AT%" -season summer -view -590,-330,120,300,25
 goto done
 :buildgame
 call :buildplayer

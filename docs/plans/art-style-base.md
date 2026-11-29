@@ -70,10 +70,14 @@ tycoon friendliness". §5 is that second round.
    - the soft, full snow cap;
    - the edge highlight (AS8's bevel);
    - the review grade matches the game's look (AS9 is the other way round, so this needs nothing);
-   - re-importing the round-3 buildings (their meshes and colours changed) and the chairs (AS13: the Sessellift and
-     Chairworks chairs, their doubles and triples and the D4's; the other lift exports did not change);
-   - measuring the chairs' new budget (AS13: LOD0 2,200 and LOD1 350 triangles) with demo 41 and a lift-heavy view,
-     before and after;
+   - **done 2026-11-29 (demo 165, owner approved):** re-importing the round-3 buildings (their meshes and colours
+     changed) and the chairs (AS13: the Sessellift and Chairworks chairs, their doubles and triples and the D4's; the
+     other lift exports did not change), plus the booster and the ski patrol hut for 4.32's placement. Only
+     `lift_trim.png`'s tile 14 changed; `lift_palette.png` is byte-identical;
+   - **done 2026-11-29:** measuring the chairs' new budget (AS13: LOD0 2,200 and LOD1 350 triangles) before and after,
+     on the drawn resort and the 40-lift bench (demo 41's path is the bare mountain). Frame p95 at 1080p: drawn resort
+     High 9.45 → 9.49 ms, Medium 6.61 → 6.65 ms, 40 lifts High 9.28 → 8.71 ms (noise); 0 B garbage;
+   - level pads under placed buildings (the owner, 2026-11-29: they stand on the highest ground today): task 4.32;
    - real chamfered edges on the lifts' LOD0 if the edge highlight alone falls short (the owner allows extra LOD0
      triangles where they make a model look nicer);
    - the building card's colour chooser (AS11) and player-set tower colours (AS12);
@@ -152,4 +156,5 @@ the colours (AS11).
 - **Heavy snow on any model:** `liftkit/deep_snow.py` lays the review-only midwinter blanket on whatever a model marks
   as holding snow (its snow-capacity faces), on gable roofs, flat hut roofs, terminal hoods, decks and rails, over flat
   ground or a hill. It closes the small holes roof fixtures leave. Curved glass (the carpet's galleries) holds none.
-- **Not in the game yet:** the buildings' new meshes and colours arrive with the Unity carry-over (§4).
+- **In the game (2026-11-29):** the buildings' new meshes and colours and the new chairs are imported (§4, demo 165);
+  the shader items of the carry-over are still to do.
