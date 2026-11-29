@@ -18,7 +18,7 @@ import math
 
 from mathutils import Vector
 
-from liftkit import parts, prims
+from liftkit import cushion, parts, prims
 from liftkit.export import Asset
 from liftkit.mesh import MeshBuilder, Style
 from liftkit.prims import U, V, W
@@ -149,6 +149,21 @@ def detach_grip(mb, g, st, rubber, dark, metal):
                    m(ro["hub"]["dia"]) / 2, 6, metal, caps=(False, True))
 
 
+def cushions(mb, ch, near, seat, steel):
+    """The T3 seat and back (ch["cushions"], liftkit/cushion.py): the seat cushions hang under the bench board's top face,
+    the back cushions grow forward from the backrest board's rear face."""
+    bn, bk = ch["bench"], ch["backrest"]
+    (ub, wb), (ut, wt) = bk["bottom"], bk["top"]
+    along = Vector((ut - ub, 0.0, wt - wb)).normalized()
+    normal = Vector((-along.z, 0.0, along.x))   # as plate(): forward for the leaning board, which lies behind its face
+    if normal.z < 0 or (abs(normal.z) < 1e-6 and normal.x < 0):
+        normal = -normal
+    t = bk["thick"]
+    rear = tuple((m(u - normal.x * t), m(w - normal.z * t)) for u, w in (bk["bottom"], bk["top"]))
+    cushion.seat_and_back(mb, ch["cushions"], ch["seats"], m(bn["v"][0]), m(bn["v"][1]), (mv(bn["back"]), mv(bn["front"])), rear, near,
+                          seat, steel)
+
+
 def narrow(quad, seats):
     """A narrower chair from the quad's spec (owner, 2026-11-01/02): the same seat per rider, so the bench, its rear
     rails and end loops and the backrest shorten about the chair's axis. The side frames (the rear supports) and the
@@ -179,6 +194,7 @@ def build(spec, lod, stage, grip="detach"):
     grip_st = Style("grip")
     grip_steel = Style("chair_steel")          # the fixed grip runs through the bullwheel's liner: no snow
     wheel_st = Style("rubber")
+    cs = ch.get("cushions")
     a = Asset(aid)
     mb = MeshBuilder()
     tube = {k: m(d) / 2 for k, d in ch["tube"].items()}   # radii: the Sessellift chair's hanger, frame and seat rails
@@ -201,6 +217,10 @@ def build(spec, lod, stage, grip="detach"):
         prims.box(mb, (-0.04, lo_v - 0.04, m(hp[-2][1])), (0.04, hi_v + 0.04, m(hp[0][1])), steel, skip=("-2",))
     elif lod <= 1:
         n_main, n_seat = (6, 6) if lod == 0 else (4, 4)   # the hanger and frame as the Sessellift chair's hanger
+        knee_steps, corner_steps = KNEE_STEPS, CORNER_STEPS
+        if lod == 0 and cs:   # T3 (owner 2026-11-28): rounder tubes and bends up close with the cushions
+            n_main, n_seat = cs["sides"]
+            knee_steps, corner_steps = cs["arcs"]
         # the hanger: out of the grip, down the dogleg, back in through the clamp (up close, out of the fixed grip's
         # socket)
         pts = hp if lod == 0 else [hp[i] for i in far]
@@ -222,10 +242,10 @@ def build(spec, lod, stage, grip="detach"):
         frame = left + right   # the left side up, the top bar across, the right side down: knees at 1 and 4
         if lod == 0:   # bent tube (the owner): the knees first, then the corners take what is left of the run between
             kr, cr = m(sf["kneeRadius"]), m(sf["cornerRadius"])
-            frame = prims.fillet(frame, 4, kr, KNEE_STEPS)
-            frame = prims.fillet(frame, 1, kr, KNEE_STEPS)
-            frame = prims.fillet(frame, 3 + KNEE_STEPS, cr, CORNER_STEPS)
-            frame = prims.fillet(frame, 2 + KNEE_STEPS, cr, CORNER_STEPS)
+            frame = prims.fillet(frame, 4, kr, knee_steps)
+            frame = prims.fillet(frame, 1, kr, knee_steps)
+            frame = prims.fillet(frame, 3 + knee_steps, cr, corner_steps)
+            frame = prims.fillet(frame, 2 + knee_steps, cr, corner_steps)
         prims.tube_path(mb, frame, tube["frame"], n_main, steel, caps=False, smooth=True)
         # the seat frame: two rear rails and a looped rail at each end
         for key in ("upper", "lower"):
@@ -237,7 +257,10 @@ def build(spec, lod, stage, grip="detach"):
             prims.tube_path(mb, [(m(u), m(v), m(w)) for u, w in loop], tube["seat"], n_seat, steel, caps=False, smooth=True)
         prims.box(mb, mv(ch["clamp"]["lo"]), mv(ch["clamp"]["hi"]), steel)
         bk = ch["backrest"]
-        plate(mb, bk["bottom"], bk["top"], bk["v"][0], bk["v"][1], bk["thick"], seat)
+        if cs:   # T3: rounded seat and back cushions, the seat's top and the back's rear face where the boards' are
+            cushions(mb, ch, lod == 0, seat, steel)
+        else:
+            plate(mb, bk["bottom"], bk["top"], bk["v"][0], bk["v"][1], bk["thick"], seat)
     else:   # far: the hanger, the top bar and the side frames as bars, the bench as a slab
         hd, fd = 2 * tube["hanger"], 2 * tube["frame"]
         prims.beam(mb, (0.0, m(hp[0][0]), m(hp[0][1])), (0.0, m(hp[-2][0]), m(hp[-2][1])), hd, hd, steel, skip_ends=True)
@@ -249,7 +272,7 @@ def build(spec, lod, stage, grip="detach"):
         bk = ch["backrest"]   # the backrest as a board (polish: the far chairs had none)
         plate(mb, bk["bottom"], bk["top"], bk["v"][0], bk["v"][1], bk["thick"], seat)
     bn = ch["bench"]
-    if lod <= 2:
+    if lod == 2 or (lod <= 1 and not cs):
         plate(mb, bn["back"], bn["front"], bn["v"][0], bn["v"][1], bn["thick"], seat)
 
     # -- the grip ---------------------------------------------------------------------------------------------------

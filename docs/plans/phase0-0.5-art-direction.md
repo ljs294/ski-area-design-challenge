@@ -1,6 +1,6 @@
 # Phase 0 · 0.5 Art direction and asset plan
 
-**Audience:** the project owner and coding agents. **Status:** approved 2026-09-25 (decisions in §9). Builds on [0.2](phase0-0.2-game-design.md) (the look is the payoff) and [0.3](phase0-0.3-technical-architecture.md) (terrain, cover, forest, snow, lighting). Questions are in §9.
+**Audience:** the project owner and coding agents. **Status:** approved 2026-09-25 (decisions in §9). **Since 2026-11-27** the look is set by the [base art style](art-style-base.md), which replaces A5 and "stylized surface"; the rest stands. Builds on [0.2](phase0-0.2-game-design.md) (the look is the payoff) and [0.3](phase0-0.3-technical-architecture.md) (terrain, cover, forest, snow, lighting). Questions are in §9.
 
 ## 1. The look in one sentence
 
@@ -46,7 +46,7 @@ Only deciduous trees get seasonal versions; conifers stay as they are.
 
 ## 3. Forest
 
-**A species library, not generic types (TR1).** Trees are real species, placed where they actually grow (from BIGMAP, 0.3 §4.5), with recognizable silhouettes, bark and foliage colours. They are rendered in the stylized diorama look (A5): simplified materials, no photoreal detail.
+**A species library, not generic types (TR1).** Trees are real species, placed where they actually grow (from BIGMAP, 0.3 §4.5), with recognizable silhouettes, bark and foliage colours. They were rendered in the stylized diorama look (A5, superseded 2026-11-27): simplified materials, no photoreal detail. The [base art style](art-style-base.md) now governs them; they keep their approved look until its audit (§4 there) reaches the trees.
 
 **Phase 1 set** (Jackson Hole, Crystal Mountain and the style tile; D3, from BIGMAP's biomass shares at each 5 km site, corrected 2026-09-26):
 
@@ -147,4 +147,4 @@ The style tile is one Unity scene that locks the look before scaling up:
 | A2 | Very steep faces (over about 55°) show **bare rock** as a visual touch; the snow depth texture stays a flat 12 in |
 | A3 | Superseded by TR3: **BIGMAP species data** places deciduous trees along with every other species |
 | A4 | Include a readable, **moonlit night** in the time scrubber |
-| A5 | Target: a **model-railway / Parkitect-style diorama**, not photoreal |
+| A5 | **Superseded 2026-11-27** by the [base art style](art-style-base.md) (AS1–AS9: grounded realism from a tycoon camera, bold tycoon colour and shape since 2026-11-28). Was: a model-railway / Parkitect-style diorama, not photoreal |

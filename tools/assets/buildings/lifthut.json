@@ -1,13 +1,16 @@
 {
   "_about": "Factory lift operator huts (task 4.50 phase 3), to the maker's op houses (measured on the owner's 1:50 terminal drawings and on photos of the built stations, kept locally, never in the repo): a flat-roofed panel box on four pipe posts, its glazed front and a deep canopy facing the chairs at the load or unload point, a tall-lite door and a tall window on the wall round the corner, a window in the other end wall too (so the operator sees up and down the line), a steel landing and stair. Three bands: a fascia (the top `fascia` of the walls, and the canopy) and a wainscot (floor frame to the window sill) in the lift's livery, light ribbed panels between. Millimetres. Frame: origin at the hut's centre in plan, on the load or unload level; u along the front (`footprint.length`), v from back to front (`footprint.width`) with +v toward the chairs, w up. Heights are from the floor, which stands `floor` above the origin. The door is in an end wall (`doorSide`, -u unless given: the hut's hand), `fromFront` back from the front corner; seen from behind, a -u door is at the right end and a +u door at the left. The hut follows the drive, not top or bottom: `large` (wider than deep: the operator along the glazed front, the drive's cabinets along the back wall) at a detachable's or gondola's drive station; `small` (2,870 wide, as drawn) at a detachable's return station and a fixed grip's drive station; `mini` (no drawing: photos) at a fixed grip's return station. Posts, stair and landing legs run on below the origin (`below`), so the hut stands on ground that falls away, as at a top station; the stair keeps its pitch all the way down, so the ground clips it at the right step wherever it stands. Placement (phase 6): a hut stands on the side of the lift where the chairs go up, its front toward them, with its door, landing and stair at the end away from the line; seen from the chairs, a bottom station's door is on the right and a top station's on the left. As built, the large hut is a top-station hand and the small and mini bottom-station ones; the game mirrors a hut where a station needs the other hand. Surface lifts use the T-bar's own hut and carpets theirs (lift kit). `common` holds what every hut shares; each entry of `variants` overrides it.",
   "common": {
+    "style": "base",
+    "look": {"grimeK": 0.0, "fadeK": 0.0, "spareColour": true, "bevelMm": 40, "snowCap": 1.0},
+    "trimScale": 1.5,
     "floor": 220,
     "height": 3050,
     "fascia": 533,
-    "canopy": 920,
+    "canopy": 1380,
     "base": 220,
     "wainscot": 914,
-    "parapet": {"wide": 80, "deep": 100},
+    "parapet": {"wide": 120, "deep": 130},
     "reveal": 90,
     "front": {"width": 2680, "sill": 915, "head": 2440},
     "sideWindow": {"fromFront": 100, "width": 832, "sill": 960, "head": 2400},
@@ -29,10 +32,12 @@
     "large": {
       "id": "bldg_hut_large",
       "_about": "As built at a drive station (photos, kept locally): wider than deep, its long glazed side to the chairs. The whole front is three big panes; each end wall has a tall window at its front corner, so the operator sees the chairs coming and going; the drive's cabinets stand along the blank back wall; the door is in the end that faces the load or unload area, under a small awning; a steel landing at the door and a stair down along that wall; the back wall blank, the cabinets' conduits dropping under it. The depth is measured from photos (about 13 ft).",
-      "review": {"livery": "#B3261E", "photoFigure": [-3.6, 3.4, -0.88], "figureIn": ["hero", "snow"],
+      "review": {"livery": "#B3261E", "grade": "bluebird", "deepSnow": {"depth": 600, "cornice": 300, "above": 1500},
+                 "photoFigure": [-3.6, 3.4, -0.88], "figureIn": ["hero", "snow"],
                  "pad": {"ground": -0.88, "gravel": [-7.0, 8.0, -6.0, 8.0]},
                  "photos": [
                    ["hero", [0.3, 0.6, 1.2], 38, 8, 13, 35, "day"],
+                   ["hero_deep", [0.3, 0.6, 1.2], 38, 8, 13, 35, "deep_snow"],
                    ["door", {"mean": ["door", "light_sconce"], "plus": [0.0, 0.3, -0.2]}, 12, 4, 6.8, 35, "day"],
                    ["dusk", [0.3, 0.6, 1.2], 50, 7, 13, 35, "dusk_snow"],
                    ["snow", [-0.3, 0.3, 1.2], 140, 14, 15, 35, "snow"]],
@@ -54,10 +59,12 @@
     },
     "small": {
       "id": "bldg_hut_small",
-      "review": {"livery": "#B3261E", "photoFigure": [2.5, 2.6, 0.0], "figureIn": ["hero"],
+      "review": {"livery": "#B3261E", "grade": "bluebird", "deepSnow": {"depth": 600, "cornice": 300, "above": 1500},
+                 "photoFigure": [2.5, 2.6, 0.0], "figureIn": ["hero"],
                  "pad": {"ground": 0.0, "gravel": [-7.0, 6.0, -5.0, 6.0]},
                  "photos": [
                    ["hero", [-0.2, 0.4, 1.7], 135, 9, 10, 35, "day"],
+                   ["hero_deep", [-0.2, 0.4, 1.7], 135, 9, 10, 35, "deep_snow"],
                    ["dusk", [-0.2, 0.4, 1.7], 125, 7, 10, 35, "dusk_snow"],
                    ["snow", [0.0, 0.3, 1.7], 55, 14, 11, 35, "snow"]],
                  "figure": [-3.3, 2.4, 0.0], "ground": 0.0,
@@ -72,10 +79,12 @@
     },
     "mini": {
       "id": "bldg_hut_mini",
-      "review": {"livery": "#B3261E", "photoFigure": [2.2, 2.1, 0.0], "figureIn": ["hero"],
+      "review": {"livery": "#B3261E", "grade": "bluebird", "deepSnow": {"depth": 600, "cornice": 300, "above": 1500},
+                 "photoFigure": [2.2, 2.1, 0.0], "figureIn": ["hero"],
                  "pad": {"ground": 0.0, "gravel": [-6.0, 6.0, -5.0, 6.0]},
                  "photos": [
                    ["hero", [-0.2, 0.3, 1.4], 140, 9, 9, 35, "day"],
+                   ["hero_deep", [-0.2, 0.3, 1.4], 140, 9, 9, 35, "deep_snow"],
                    ["snow", [0.0, 0.3, 1.4], 60, 14, 9, 35, "snow", "#2F5D3A"]],
                  "figure": [-2.6, 2.0, 0.0], "ground": 0.0,
                  "detail": {"front": [[0.0, 1.22, 1.7], [2.2, 5.0, 0.2], 30], "door": [[-1.219, -0.1, 1.4], [-4.5, 2.2, 0.5], 30]}},

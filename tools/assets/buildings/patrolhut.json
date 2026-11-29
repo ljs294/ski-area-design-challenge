@@ -1,0 +1,901 @@
+{
+  "_about": "The ski patrol hut (task 4.50; owner 2026-11-27): a summit patrol cabin designed after two summit patrol shacks in New England that the owner picked from a photo survey. From the first: the long low body with the eave side to the view, a red ribbed-metal roof, dark brown lap siding, a row of four white windows along the view side with the patrol badge between them, a raised deck the full length on posts with a two-rail railing, propane cylinders and a weather mast at the far gable. From the second: the entry in the gable end under the roof carried forward on two timber posts as a porch, a closed pediment over the porch beam carrying a SKI PATROL board with crossed red skis and a white cross, a white nine-lite door between two white windows, a stovepipe chimney on the back slope, a lean-to for the rescue toboggans and a lattice radio tower behind. Millimetres, in the buildings' frame: u along the ridge (+u the far gable, -u the entry gable), v toward the view side (+v, downhill, the deck), z up from the finished floor; the origin is the centre of the enclosed footprint at the finished floor. Gate 1 is drawn from this file (lift-reference tools/patrol_drawings.py) and the model will be built from it, so the drawings and the model cannot disagree. `id`s become part, socket and light names. Posts and stair stringers run down to `floor.postDepth` so the terrain clips them on a slope (the owner's platform-stair rule).",
+  "catalog": {
+    "name": "Ski patrol hut",
+    "kind": "patrol",
+    "id": "bldg_patrol_hut"
+  },
+  "style": "base",
+  "wear": {
+    "_about": "the base art style's wear (art-style-base.md AS1, bldgkit/wear.py): `sun` is the sunny side as a lift-frame direction, here the deck and view side (+v)",
+    "sun": [
+      0,
+      1,
+      0
+    ]
+  },
+  "look": {
+    "_about": "the base art style, level T3 'bold tycoon' (owner 2026-11-28, art-style-base.md AS8): review renders; materials.make(look=): no wear on the colours (tone per board only), function colours kept clean, 4 cm light-catching edges, a full pillowy snow cap",
+    "grimeK": 0.0,
+    "fadeK": 0.0,
+    "spareColour": true,
+    "bevelMm": 40,
+    "snowCap": 1.0
+  },
+  "footprint": {
+    "length": 7315,
+    "width": 4267
+  },
+  "wall": {
+    "thick": 150,
+    "sidingBottom": -200
+  },
+  "plate": 2438,
+  "pitch": [
+    8,
+    12
+  ],
+  "roof": {
+    "thick": 175,
+    "eave": 549,
+    "rake": 549,
+    "fascia": 273,
+    "ribs": 305,
+    "ridgeCap": [
+      200,
+      60
+    ],
+    "ridgeCapStyle": "white",
+    "_ridgeCapStyle": "a white ridge cap (trim_white) over the red roof (AS8)"
+  },
+  "floor": {
+    "grade": -610,
+    "rim": 260,
+    "postDepth": -1800,
+    "post": 152,
+    "skirt": {
+      "top": -200,
+      "board": 25
+    }
+  },
+  "siding": {
+    "kind": "lap",
+    "exposure": 152
+  },
+  "trim": {
+    "casing": 134,
+    "sash": 50,
+    "sillNose": 38,
+    "proud": 20
+  },
+  "porch": {
+    "depth": 1829,
+    "post": 152,
+    "posts": [
+      {
+        "id": "P1",
+        "v": -1981
+      },
+      {
+        "id": "P2",
+        "v": 1981
+      }
+    ],
+    "beam": [
+      152,
+      191
+    ],
+    "pediment": 100
+  },
+  "deck": {
+    "depth": 2438,
+    "board": 38,
+    "rim": 241,
+    "boardWidth": 140,
+    "posts": [
+      [
+        -5410,
+        4496
+      ],
+      [
+        -3505,
+        4496
+      ],
+      [
+        -1219,
+        4496
+      ],
+      [
+        1219,
+        4496
+      ],
+      [
+        3505,
+        4496
+      ]
+    ]
+  },
+  "railing": {
+    "height": 1067,
+    "post": 89,
+    "postSpacing": 1829,
+    "cap": [
+      196,
+      53
+    ],
+    "midRail": [
+      89,
+      38
+    ],
+    "midAt": 533,
+    "inset": 45
+  },
+  "stairs": [
+    {
+      "id": "S1",
+      "edge": "+u",
+      "at": 3353,
+      "width": 1067,
+      "risers": 4,
+      "tread": 279,
+      "stringer": 280
+    },
+    {
+      "id": "S2",
+      "edge": "-u",
+      "at": 0,
+      "width": 1219,
+      "risers": 4,
+      "tread": 279,
+      "stringer": 280
+    }
+  ],
+  "openings": [
+    {
+      "id": "D1",
+      "kind": "door",
+      "wall": "-u",
+      "at": 0,
+      "width": 914,
+      "height": 2032,
+      "lites": [
+        3,
+        3
+      ],
+      "lite": [
+        660,
+        813
+      ],
+      "liteSill": 1067,
+      "swing": "in",
+      "hinge": "-v"
+    },
+    {
+      "id": "W1",
+      "kind": "doubleHung",
+      "wall": "+v",
+      "at": -2743,
+      "width": 914,
+      "sill": 914,
+      "height": 1219
+    },
+    {
+      "id": "W2",
+      "kind": "doubleHung",
+      "wall": "+v",
+      "at": -914,
+      "width": 914,
+      "sill": 914,
+      "height": 1219
+    },
+    {
+      "id": "W3",
+      "kind": "doubleHung",
+      "wall": "+v",
+      "at": 914,
+      "width": 914,
+      "sill": 914,
+      "height": 1219
+    },
+    {
+      "id": "W4",
+      "kind": "doubleHung",
+      "wall": "+v",
+      "at": 2743,
+      "width": 914,
+      "sill": 914,
+      "height": 1219
+    },
+    {
+      "id": "W5",
+      "kind": "doubleHung",
+      "wall": "-u",
+      "at": -1372,
+      "width": 762,
+      "sill": 1067,
+      "height": 1067
+    },
+    {
+      "id": "W6",
+      "kind": "doubleHung",
+      "wall": "-u",
+      "at": 1372,
+      "width": 762,
+      "sill": 1067,
+      "height": 1067
+    },
+    {
+      "id": "W7",
+      "kind": "doubleHung",
+      "wall": "-v",
+      "at": -914,
+      "width": 762,
+      "sill": 1067,
+      "height": 1067
+    },
+    {
+      "id": "V1",
+      "kind": "vent",
+      "wall": "+u",
+      "at": 0,
+      "width": 457,
+      "sill": 2800,
+      "height": 457
+    }
+  ],
+  "signs": [
+    {
+      "id": "SG1",
+      "kind": "board",
+      "on": "pediment",
+      "at": 0,
+      "bottom": 2489,
+      "width": 2286,
+      "height": 534,
+      "text": "SKI PATROL"
+    },
+    {
+      "id": "SG2",
+      "kind": "emblem",
+      "on": "pediment",
+      "at": 0,
+      "centre": 3288,
+      "ski": [
+        1500,
+        120
+      ],
+      "skiAngle": 20,
+      "cross": [
+        381,
+        120
+      ]
+    },
+    {
+      "id": "SG3",
+      "kind": "badge",
+      "on": "+v",
+      "at": 0,
+      "centre": 1676,
+      "dia": 610
+    },
+    {
+      "id": "SG4",
+      "kind": "board",
+      "on": "+v",
+      "at": 1829,
+      "bottom": 1549,
+      "width": 610,
+      "height": 254,
+      "text": "FIRST AID"
+    }
+  ],
+  "leanTo": {
+    "id": "LT",
+    "depth": 1524,
+    "v": [
+      -1829,
+      1219
+    ],
+    "high": 2286,
+    "low": 1829,
+    "thick": 100,
+    "overhang": 152,
+    "wall": 76,
+    "post": 102,
+    "open": "+v",
+    "toboggans": [
+      {
+        "u": [
+          3733,
+          4343
+        ]
+      },
+      {
+        "u": [
+          4419,
+          5029
+        ]
+      }
+    ],
+    "toboggan": {
+      "v": [
+        -1753,
+        685
+      ],
+      "height": 300
+    }
+  },
+  "chimney": {
+    "_about": "a wood-stove style chimney (owner 2026-11-27): an 8 in insulated pipe painted matte black, a flashing boot on the slope, a storm collar, a peaked rain cap on three legs, one brace to the ridge; the wood stove vents through it (the close-up level's firewood is its fuel). `top` is the pipe's top; the cap rises `cap[1]` over it",
+    "id": "C1",
+    "u": 914,
+    "v": -1219,
+    "dia": 203,
+    "top": 4500,
+    "cap": [
+      356,
+      130
+    ],
+    "capGap": 60,
+    "collar": [
+      305,
+      76
+    ],
+    "boot": 457,
+    "brace": {
+      "at": 3900,
+      "toV": -300
+    }
+  },
+  "propane": [
+    {
+      "id": "LP1",
+      "u": 2743,
+      "v": -2380
+    }
+  ],
+  "propaneSize": {
+    "_about": "one 40 lb exchange cylinder feeding a vented propane wall heater, the backup heat when the stove is out",
+    "lb": 40,
+    "dia": 318,
+    "height": 762
+  },
+  "mast": {
+    "id": "M1",
+    "u": 4115,
+    "v": 1900,
+    "dia": 48,
+    "from": 1219,
+    "top": 4877,
+    "brackets": [
+      1300,
+      2300
+    ]
+  },
+  "tower": {
+    "id": "T1",
+    "u": -2438,
+    "v": -3124,
+    "face": 450,
+    "leg": 40,
+    "height": 9144,
+    "bay": 600,
+    "whip": 1524
+  },
+  "rack": {
+    "id": "R1",
+    "u": [
+      -6705,
+      -4267
+    ],
+    "v": 5334,
+    "height": 1219,
+    "base": 914
+  },
+  "lights": [
+    {
+      "id": "L1",
+      "kind": "lantern",
+      "wall": "-u",
+      "at": 724,
+      "z": 1800,
+      "kelvin": 2700,
+      "lumens": 800,
+      "coneDeg": 360,
+      "schedule": "dusk",
+      "rangeM": 6,
+      "body": [
+        180,
+        300
+      ],
+      "roof": 110,
+      "out": 170
+    },
+    {
+      "id": "L2",
+      "kind": "barnShade",
+      "wall": "+v",
+      "at": -1829,
+      "z": 2050,
+      "aim": [
+        0,
+        0.5,
+        -0.87
+      ],
+      "kelvin": 2700,
+      "lumens": 1800,
+      "coneDeg": 110,
+      "schedule": "dusk",
+      "rangeM": 9,
+      "shade": [
+        300,
+        130
+      ],
+      "reach": 300
+    },
+    {
+      "id": "L3",
+      "kind": "barnShade",
+      "wall": "+v",
+      "at": 1829,
+      "z": 2050,
+      "aim": [
+        0,
+        0.5,
+        -0.87
+      ],
+      "kelvin": 2700,
+      "lumens": 1800,
+      "coneDeg": 110,
+      "schedule": "dusk",
+      "rangeM": 9,
+      "shade": [
+        300,
+        130
+      ],
+      "reach": 300
+    },
+    {
+      "id": "L4",
+      "kind": "sconce",
+      "wall": "+u",
+      "at": -300,
+      "z": 1219,
+      "kelvin": 2700,
+      "lumens": 600,
+      "coneDeg": 360,
+      "schedule": "dusk",
+      "rangeM": 4
+    }
+  ],
+  "glow": {
+    "kelvin": 2700,
+    "schedule": "lift_open"
+  },
+  "colours": {
+    "walls": "#7A4E30",
+    "trim": "#F6F4EE",
+    "roof": "#C8342A",
+    "fascia": "#553826",
+    "deck": "#B39572",
+    "posts": "#8E7457",
+    "sign": "#2F2219",
+    "signText": "#F4F1EA",
+    "skis": "#C23B2E",
+    "badge": "#B8302A",
+    "glass": "#3B4A56",
+    "propane": "#E6E6E2",
+    "steel": "#9AA0A4",
+    "toboggan": "#D9532B",
+    "lamp": "#2E2E2E",
+    "stove": "#232323",
+    "lantern": "#1C1C1C",
+    "ceiling": "#A88E6C"
+  },
+  "interior": {
+    "_about": "furniture for the plan and the door-swing check",
+    "stove": {
+      "fuel": "wood",
+      "backup": "propane",
+      "btu": 10000,
+      "at": [
+        914,
+        -1219
+      ],
+      "size": [
+        508,
+        508,
+        762
+      ]
+    },
+    "cot": {
+      "u": [
+        2745,
+        3507
+      ],
+      "v": [
+        -990,
+        990
+      ]
+    },
+    "counter": {
+      "u": [
+        -3507,
+        -1524
+      ],
+      "v": [
+        -1983,
+        -1373
+      ],
+      "height": 914
+    },
+    "desk": {
+      "u": [
+        -3200,
+        -2286
+      ],
+      "v": [
+        1373,
+        1983
+      ],
+      "height": 762
+    }
+  },
+  "furniture": {
+    "_about": "lived-in parts (owner 2026-11-27: picnic tables and built-in benches, the space should feel used)",
+    "picnicTables": [
+      {
+        "id": "PT1",
+        "u": -1900,
+        "v": 3400,
+        "yaw": -3
+      },
+      {
+        "id": "PT2",
+        "u": 1050,
+        "v": 3380,
+        "yaw": 4
+      }
+    ],
+    "table": {
+      "length": 1829,
+      "top": 762,
+      "width": 711,
+      "board": [
+        140,
+        38
+      ],
+      "bench": [
+        457,
+        254
+      ],
+      "benchOff": 559,
+      "legSpread": 1200
+    },
+    "benches": [
+      {
+        "id": "B1",
+        "kind": "wall",
+        "wall": "-u",
+        "from": -2030,
+        "to": -660,
+        "depth": 406,
+        "seat": 457
+      },
+      {
+        "id": "B2",
+        "kind": "rail",
+        "from": -5250,
+        "to": -3950,
+        "depth": 381,
+        "seat": 457
+      }
+    ],
+    "mat": {
+      "at": [
+        -3657,
+        0
+      ],
+      "size": [
+        900,
+        600
+      ]
+    },
+    "shovel": {
+      "v": -1150,
+      "lean": 17,
+      "_about": "rests on the porch front railing's cap; its blade's edge on the floor"
+    },
+    "broom": {
+      "v": 620,
+      "lean": 9,
+      "top": 1250,
+      "_about": "against the entry wall beside the door, its top at `top`"
+    },
+    "rackSkis": 7
+  },
+  "close": {
+    "_about": "the close-up level, LOD0 within 20 m (owner 2026-11-27: more detail, only up close; bldgkit/patrol_close.py). Modelled lap boards (`butt` thick at the bottom edge) over the flat walls, casings and corner boards that much prouder, drip caps; deck and porch boards (deck.boardWidth, deckGap apart, deck.board thick); balusters between the rail posts on a bottom rail; stair risers set back `riserNose`; trapezoid roof ribs with two minor ribs a bay, a drip edge; the chimney's spark screen and roof straps; round tower bracing and an antenna cable to the back wall; the propane valve's handwheel and the regulator's bell; the lived-in props below",
+    "board": {
+      "butt": 16
+    },
+    "dripCap": [
+      22,
+      12
+    ],
+    "deckGap": 6,
+    "baluster": {
+      "size": 38,
+      "spacing": 140,
+      "bottomRail": [
+        89,
+        38
+      ],
+      "bottomAt": 102
+    },
+    "riserNose": 25,
+    "rib": {
+      "base": 48,
+      "top": 16,
+      "height": 25,
+      "minor": 6
+    },
+    "firewood": {
+      "_about": "split logs stacked against the entry wall under W6, on two sleepers: wood for the stove (the propane stays as its backup heat)",
+      "wall": "-u",
+      "v": [
+        860,
+        1960
+      ],
+      "depth": 406,
+      "height": 838,
+      "log": 125
+    },
+    "bamboo": {
+      "_about": "orange closure poles (safety orange, AS3/AS4) leaning on the +u wall in the lean-to's mouth",
+      "v": 960,
+      "count": 9,
+      "length": 2350,
+      "dia": 25,
+      "foot": 650
+    },
+    "rope": {
+      "_about": "a coil of rope line hung on the lean-to's end wall",
+      "v": 950,
+      "z": 900,
+      "dia": 340
+    },
+    "blankets": {
+      "_about": "two rolled wool blankets strapped on each toboggan's tarp",
+      "dia": 140,
+      "from": [
+        280,
+        470
+      ]
+    },
+    "conditions": {
+      "_about": "a snow and trail report board on two posts by the foot of S1, facing `facing` (azimuth from +u toward +v)",
+      "u": 4420,
+      "v": 4300,
+      "facing": 45,
+      "width": 900,
+      "height": 620,
+      "bottom": 950,
+      "post": 89,
+      "text": "SNOW REPORT"
+    },
+    "cable": {
+      "_about": "the radio's antenna cable from the tower's near leg to the back wall, sagging",
+      "fromZ": 2500,
+      "toZ": 2000,
+      "sag": 120
+    },
+    "fence": {
+      "_about": "a roll of orange safety fence standing on grade between the lean-to's mouth and stair S1 (AS4)",
+      "u": 4700,
+      "v": 1700,
+      "dia": 330,
+      "height": 1220
+    }
+  },
+  "review": {
+    "_about": "review units as the other buildings: metres, except mmPerPx",
+    "ground": -0.61,
+    "mmPerPx": 5,
+    "figure": [
+      -4.2,
+      3.2,
+      0.0
+    ],
+    "detail": {},
+    "_photos": "Gate 2 (owner 2026-11-27): the hero at dusk in snow with the windows lit, the rest by day; level gravel at grade round the hut; [shot, target, azimuth (0 from +u, the lean-to gable; 90 from the deck), elevation, distance, lens, mode]; hero_snow (base art style pilot): the hero by day in snow, for the soft snow edge; hero_deep, high_deep: midwinter, 600 mm on the roof",
+    "photoSkier": {
+      "_about": "the game's skier as the scale figure (render_photos._skier_figure), boots only, on the deck",
+      "at": [
+        -4.0,
+        3.6,
+        0.0
+      ],
+      "facing": 120
+    },
+    "figureIn": [
+      "view_side",
+      "entry",
+      "deck"
+    ],
+    "pad": {
+      "ground": -0.61,
+      "gravel": [
+        -10.0,
+        9.0,
+        -6.5,
+        9.0
+      ]
+    },
+    "photos": [
+      [
+        "hero",
+        [
+          -1.0,
+          1.0,
+          2.0
+        ],
+        135,
+        8,
+        20,
+        35,
+        "dusk_snow"
+      ],
+      [
+        "view_side",
+        [
+          0.0,
+          2.0,
+          2.0
+        ],
+        90,
+        5,
+        21,
+        35,
+        "day"
+      ],
+      [
+        "entry",
+        [
+          -4.6,
+          0.0,
+          2.0
+        ],
+        180,
+        5,
+        15,
+        35,
+        "day"
+      ],
+      [
+        "back",
+        [
+          0.0,
+          -1.5,
+          3.0
+        ],
+        240,
+        10,
+        24,
+        35,
+        "day"
+      ],
+      [
+        "leanto",
+        [
+          4.6,
+          0.0,
+          1.4
+        ],
+        20,
+        6,
+        14,
+        35,
+        "day"
+      ],
+      [
+        "porch",
+        [
+          -4.7,
+          0.3,
+          1.3
+        ],
+        160,
+        4,
+        7,
+        40,
+        "day"
+      ],
+      [
+        "deck",
+        [
+          -1.0,
+          3.3,
+          0.8
+        ],
+        65,
+        16,
+        9,
+        35,
+        "day"
+      ],
+      [
+        "high",
+        [
+          0.0,
+          0.0,
+          2.0
+        ],
+        135,
+        35,
+        27,
+        35,
+        "day"
+      ],
+      [
+        "hero_day",
+        [
+          -1.0,
+          1.0,
+          2.0
+        ],
+        135,
+        8,
+        20,
+        35,
+        "day"
+      ],
+      [
+        "hero_snow",
+        [
+          -1.0,
+          1.0,
+          2.0
+        ],
+        135,
+        8,
+        20,
+        35,
+        "snow"
+      ],
+      [
+        "hero_deep",
+        [
+          -1.0,
+          1.0,
+          2.0
+        ],
+        135,
+        8,
+        20,
+        35,
+        "deep_snow"
+      ],
+      [
+        "high_deep",
+        [
+          0.0,
+          0.0,
+          2.0
+        ],
+        135,
+        35,
+        27,
+        35,
+        "deep_snow"
+      ]
+    ],
+    "grade": "bluebird",
+    "_grade": "the game's Bluebird look (Presentation/LookStyle.cs) on the stills: render_photos._grade_scene/_grade_file",
+    "deepSnow": {
+      "_about": "midwinter roof snow for the deep_snow shots (render_photos._roof_snow): depth on the slopes, cornice past the eaves, mm",
+      "depth": 600,
+      "cornice": 300
+    }
+  }
+}

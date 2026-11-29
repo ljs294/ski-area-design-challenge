@@ -456,6 +456,12 @@ def photos(built, out_dir, mats):
     shoot("springbox", (36.8, 1.75, 4.75), 55, 4, 3.4, lens=50)
     shoot("rider", (21.0, 1.7, 1.2), 160, 6, 4.5, lens=40)
     shoot("jbar", (15.5, 16.0, 2.5), 140, 8, 7.0, lens=40)
+    shoot.wants = _shoot.wants   # midwinter (review-only DEEP): the hill's grade under each blanket
+    materials.set_snow(mats, 1.0)
+    rr.deep_shots(objs, shoot, [("deep", (45.0, 0.0, 3.0), 205, 10, 40.0, 35), ("deep_drive", (1.5, 0.0, 3.0), 35, 16, 12.0, 50),
+                                ("deep_return", (U_TOP - 1.5, 0.0, 4.0), 215, 16, 12.0, 50)],
+                  ground_w=lambda x, y: grade(frame.lift(Vector((x, y, 0.0)))[0]))
+    materials.set_snow(mats, 0.0)
     rr._photo_end(sc, [snow] + figs)
     for o in objs + figs:
         bpy.data.objects.remove(o)

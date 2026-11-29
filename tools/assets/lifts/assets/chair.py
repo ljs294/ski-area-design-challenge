@@ -22,7 +22,7 @@ import math
 
 from mathutils import Vector
 
-from liftkit import parts, prims
+from liftkit import cushion, parts, prims
 from liftkit.export import Asset
 from liftkit.mesh import MeshBuilder, Style
 
@@ -142,6 +142,8 @@ def build(spec, lod, stage):
 
     near = lod == 0
     n_hanger, n_frame, n_thin = (6, 5, 4) if near else (4, 4, 3)
+    if near and "cushions" in ch:   # T3 (owner 2026-11-28): rounder tubes up close with the cushions
+        n_hanger, n_frame, n_thin = ch["cushions"]["sides"]
 
     # Posable (contract P3-07 M3, the owner's call: no new geometry): the grip clamps along the rope and the hanger
     # swings plumb from it about the grip's stack axis, the axis of the arm reaching across to the rope (hinge_point).
@@ -202,18 +204,39 @@ def body(mb, ch, near, n_frame, n_thin, tube, steel, seat, grip_st):
         if near:
             prims.tube_path(mb, [sym(u, hw, w, s) for u, hw, w in edge], tube["edge"], n_thin, steel, smooth=True)
 
-    # bench (thin, tilted back), bottom cross member and the low slatted backrest
+    # bench (thin, tilted back), bottom cross member and the low slatted backrest; or (T3) rounded cushions on a pan
     hwb = m(bench["halfWidth"])
-    prims.prism(mb, [(m(u), m(w)) for u, w in bench["profile"]], (0, ax - hwb, 0), Vector((1, 0, 0)), Vector((0, 0, 1)), Vector((0, 1, 0)),
-                2 * hwb, seat)
+    if "cushions" in ch:
+        cushions(mb, ch, ax, near, seat, steel)
+    else:
+        prims.prism(mb, [(m(u), m(w)) for u, w in bench["profile"]], (0, ax - hwb, 0), Vector((1, 0, 0)), Vector((0, 0, 1)), Vector((0, 1, 0)),
+                    2 * hwb, seat)
     bm = ch["bottomMember"]
     if near:
         half = m(bm["size"]) / 2
         prims.box(mb, (m(bm["u"]) - half, ax - m(bm["halfWidth"]), m(bm["w"]) - half), (m(bm["u"]) + half, ax + m(bm["halfWidth"]), m(bm["w"]) + half), steel, skip=("-1", "+1"))
-    backrest(mb, ch, ax, seat, ch["backrest"]["slats"] if near else 1, 0.4 if near else 0.0)
+    if "cushions" not in ch:
+        backrest(mb, ch, ax, seat, ch["backrest"]["slats"] if near else 1, 0.4 if near else 0.0)
 
     # safety bar, raised behind the seat: arms from the front sleeves, rail, legs, footrest stubs, rod, handles
     parts.restraint_bar(mb, ch["bar"], tube, sym, near, n_thin, steel, grip_st)
+
+
+def cushions(mb, ch, ax, near, seat, steel):
+    """The T3 seat and back (ch["cushions"]): the seat cushions' tops on the bench profile's top edge (the seat height the
+    ramps and the riders use), growing down; the back cushions' backs on the backrest board's back face, growing
+    forward (one per rider or one across the bench: liftkit/cushion.py)."""
+    bench, br = ch["bench"], ch["backrest"]
+    prof = bench["profile"]
+    (tu, tw), (bu, bw) = br["top"], br["bottom"]
+    lean = Vector((m(tu - bu), 0.0, m(tw - bw))).normalized()
+    behind = lean.cross(Vector((0.0, 1.0, 0.0))).normalized()   # the board's normal, toward its back
+    half = m(br["thick"]) / 2
+    rear = ((m(bu), m(bw)), (m(tu), m(tw)))
+    rear = tuple((u + behind.x * half, w + behind.z * half) for u, w in rear)
+    hw = m(bench["halfWidth"])
+    cushion.seat_and_back(mb, ch["cushions"], ch["seats"], ax - hw, ax + hw, ((m(prof[0][0]), m(prof[0][1])), (m(prof[1][0]), m(prof[1][1]))),
+                          rear, near, seat, steel)
 
 
 def backrest(mb, ch, ax, seat, slats, gap):

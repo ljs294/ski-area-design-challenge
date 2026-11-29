@@ -82,7 +82,7 @@ Details in [0.5](phase0-0.5-art-direction.md#9-decisions-owner-approval-2026-09-
 | A2 | Bare rock on faces steeper than about 55° (visual only) |
 | A3 | Superseded by TR3 (BIGMAP species data places deciduous trees) |
 | A4 | Moonlit night included |
-| A5 | Model-railway / Parkitect diorama look, not photoreal |
+| A5 | Superseded by AS1–AS7, the [base art style](art-style-base.md) (2026-11-27). Was: model-railway / Parkitect diorama look, not photoreal |
 
 ## Trees: decided 2026-09-25
 
@@ -707,3 +707,49 @@ three guesses. These replace two of task 07's style-tile decisions.
 |---|---|
 | SK3 v2 | **No groomer lanes are drawn** (owner, on the G1 stills: "remove the line entirely", then "make them the same"): every pass looks the same and no line marks where two meet; replaces SK3's 15 ft seams. The ridges are 1¼ in (32 mm) apart and 10 mm deep (owner: "a tad bigger" than 1 in; photos show about 2–3 cm) |
 | SK20 v2 | **Corduroy has the real amount of contrast, from its light:** the grooves shade the direct sun (strong toward the sun and in a raking sun, faint with the sun behind the eye); every pass is the same, with no line where two meet (SK3 v2). Under a closed deck it is faint. Replaces SK20's "faint groomer lanes" and the flat brightening |
+
+## Base art style: decided 2026-11-27
+
+**Context:** the owner found the patrol hut's close-up "a little kitschy" and asked for a base art style that is
+"realistic while also being fit for a tycoon game". All seven proposed rules were agreed ("Agreed on all your points").
+Details in [art-style-base.md](art-style-base.md); they replace A5.
+
+| # | Decision |
+|---|---|
+| AS1 | **Real materials, really used:** a few seasons old (faded, grime at the base, drip streaks, worn edges); never new-clean, never a wreck; ageing over the seasons is a later idea |
+| AS2 | **Read from the tycoon camera:** close detail under 20 m only; colour blocks to 120 m; silhouette and a telling roof colour beyond |
+| AS3 | **Muted world, meaningful colour:** about 90% muted natural material; strong colour only for function; trim a weathered off-white |
+| AS4 | **Gear, not décor:** working gear in, cozy props out; a snowmobile later as its own asset |
+| AS5 | **Weather sits on everything:** soft snow edges, eave lips, snow on rails and sills, less on metal roofs, following the simulation's snow |
+| AS6 | **Light does the mood:** 0.5 §4 stands |
+| AS7 | **Judged in a real render:** Workbench for shape only; style in Cycles with the game's textures beside photos; the final say in game |
+
+### Round 2: the tycoon level, decided 2026-11-28
+
+**Context:** the weathered pilot looked "better", but the owner wanted it to "pop a bit more": it was "missing the
+tycoon friendliness". The owner asked for three versions at rising tycoon levels (T1 grounded, T2 friendly, T3 bold),
+saw them beside T4 (T3's colours on T1's build) and picked T3: "I think T3 in the latest build is my favorite".
+Details in [art-style-base.md](art-style-base.md) §5.
+
+| # | Decision |
+|---|---|
+| AS1 v2 | **Real materials, kept up:** real boards, grain and tone, but no baked grime or fade on the colours (wear strength 0); never a wreck. Replaces AS1's "a few seasons old" |
+| AS3 v2 | **Warm, clear colour; function colour strongest:** chestnut walls, honey wood, a strong red roof, bright white trim; patrol red, safety orange, signs and lights stay strongest. Replaces "90% muted" and the weathered off-white trim |
+| AS5 v2 | **Pillowy snow:** full, rounded caps on roofs, rails, sills, treads and tables. Replaces AS5's line of snow |
+| AS8 | **Tycoon shape, a touch bolder than real:** eaves 1.8×, roof 8:12, fascia 1.3×, casings and corner boards 1.5×, rail caps 1.4×, a white ridge cap, signs 1.5× where the wall allows, 4 cm light-catching edges |
+| AS9 | **Reviewed in the game's grade:** review stills carry the Bluebird look (`Presentation/LookStyle.cs`) |
+
+### Round 3: T3 everywhere, decided 2026-11-28
+
+**Context:** before the PR the owner asked for T3 on every 4.50 building and on the lifts, with heavy roof snow in the
+stills. On the colours: "Let's do Default A, but then we will add a color chooser section to the building card". On the
+stills: "Buildings and what you have shown me so far look good". On the lifts: "lifts colors definitely can be chosen
+by user, but the pads and such can be tweaked", then L1 of three options. Details in
+[art-style-base.md](art-style-base.md) §6.
+
+| # | Decision |
+|---|---|
+| AS10 | **Infrastructure scheme A:** the pump house, booster and garage share cream walls (#E2D5B4), a forest green metal roof (#2E6A46), white trim and dark green doors; the lift huts take the same roof. Ramps and their parts take the patrol hut's honey wood. AS8's shape on all of them, except the huts' fascia |
+| AS11 | **Players choose building colours** (later, the Unity carry-over): a colour section in the building card, A as the default; the roof is livery 1 and the walls livery 2, as the lifts' livery |
+| AS12 | **Lifts keep their colours (L1):** the fixed colours stay; T3 comes from edges, snow caps and the grade. The livery stays the player's; player-set tower colours are a later feature. Extra LOD0 triangles are allowed where real edges make a model look nicer |
+| AS13 | **Chairs: one rounded black pad** across the seat and one across a thicker, 110 mm taller back, on a steel pan; frame tubes 1.25×, rounder tubes up close; the seat line unchanged. Both chair designs, with their doubles, triples and the D4's. Chair budget LOD0 1,600 → 2,200 and LOD1 250 → 350, measured in the carry-over. The owner: "Rounder chunkier cushions please. Also permission to increase tris count…", then "make it one single pad for the entire chair", "I want black. Also may need to beef up the back rest a bit" |

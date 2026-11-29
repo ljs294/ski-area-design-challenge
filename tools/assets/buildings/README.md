@@ -68,7 +68,13 @@ the column the stop gate's laser is clamped to, what stands through the deck and
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python tools/assets/buildings/build_buildings.py -- --out tools/assets/buildings/out
 # review renders: --render DIR   ramp sites: --cases DIR   diagnostics: --assets pumphouse   --ao off
+# look studies (review only, own --out): --variant FILE   ({palette, specs: {building or spec name: overlay}})
 ```
+
+**Base art style** ([art-style-base.md](../../../docs/plans/art-style-base.md), T3): a spec's `style: "base"` bakes
+the wear channels and renders with its `look` (wear strength, edges, snow cap); `trimScale` widens door and window
+frames; `review.grade` puts the game's Bluebird grade on the stills and `review.deepSnow` with a `deep_snow` shot lays
+the midwinter blanket (`liftkit/deep_snow.py`) on the roofs.
 
 This needs **Blender 5.2 LTS** (free). `out/` isn't committed. The build and its renders take about 30 s.
 

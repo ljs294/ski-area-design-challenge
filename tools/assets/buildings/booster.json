@@ -1,13 +1,16 @@
 {
   "_about": "The booster (task 4.50 phase 2; the game's Inline pump, PumpSpec.Booster: 250 hp, adds 300 psi): a small insulated-metal-panel pump building on a concrete stem wall, 30 x 20 ft, 12 ft eave, 4:12 gable along its long axis, holding one 250 hp split-case pump fed by the main. No compressors and no water side: the main enters the west gable (inlet, buried) and leaves the east gable (discharge). Same frame and keys as pumphouse.json (the shared builder, bldgkit/metal_building.py): millimetres, origin at the footprint's centre on the finished floor, u along the long axis, v across, w up; +v is the yard side with the doors. The skirt runs deep so the building sits on a bench cut into a slope. Gate 0 refs: short overhangs (12 in eaves, 8 in rakes), a low intake louvre on the inlet gable and a high exhaust louvre on the other, a 300 kVA pad-mount transformer about 3 ft off the back wall, between the windows.",
   "catalog": {"name": "Booster", "kind": "booster"},
+  "style": "base",
+  "look": {"grimeK": 0.0, "fadeK": 0.0, "spareColour": true, "bevelMm": 40, "snowCap": 1.0},
+  "trimScale": 1.5,
   "footprint": {"length": 9144, "width": 6096},
   "eave": 3658,
   "pitch": [4, 12],
-  "roof": {"thick": 150, "overhang": 300, "rake": 200, "ridgeCap": [400, 90]},
+  "roof": {"thick": 195, "overhang": 540, "rake": 360, "ridgeCap": [520, 117]},
   "base": {"top": 457, "skirt": -2500, "flashing": 60},
   "reveal": 120,
-  "cornerTrim": 120,
+  "cornerTrim": 180,
   "doors": [
     {"name": "door_main", "kind": "rollup", "side": "+v", "u": 1500, "width": 3048, "height": 3048, "slats": 7},
     {"name": "door_man", "kind": "man", "side": "+v", "u": -2700, "width": 914, "height": 2134, "halfLight": true}
@@ -38,6 +41,7 @@
               "discharge": {"side": "+u", "at": 0, "w": -1524},
               "label": {"w": 6000}},
   "review": {
+    "grade": "bluebird", "deepSnow": {"depth": 600, "cornice": 300},
     "figure": [4.4, 5.0, 0.0],
     "detail": {"doors": [[0.0, 3.05, 1.8], [-3.0, 6.0, 0.4], 30],
                "window": [[-2.2, -3.05, 2.7], [-1.0, -3.0, -0.8], 40],
@@ -47,6 +51,7 @@
       "_about": "metres; the hill climbs 20 % toward +u; a level bench to 10 m each side of the centre, a 1:1.5 cut face uphill, a 1:2 fill slope downhill"},
     "photos": [
       ["hero", [0.3, 0.3, 2.2], 55, 8, 18, 35, "day"],
+      ["hero_deep", [0.3, 0.3, 2.2], 55, 8, 18, 35, "deep_snow"],
       ["back", [0.0, -1.5, 1.8], 215, 9, 17, 35, "day"],
       ["inlet", [-4.8, 0.0, 1.6], 172, 10, 15, 35, "day"],
       ["high", [2.0, 0.0, 2.0], 128, 30, 30, 35, "day"],

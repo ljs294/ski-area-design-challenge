@@ -1,0 +1,6 @@
+{
+  "_about": "The base art style on the lifts' review renders (docs/plans/art-style-base.md AS8; owner 2026-11-28 picked L1, the T3 finish): the fixed colours stay as palette.py has them and the livery stays the player's; materials.make's look gives every colour its clean tone, 4 cm light-catching edges and a full pillowy snow cap; the photos get the game's Bluebird grade. build_lifts.py uses it unless --look plain; --deep on adds the midwinter shots (deepSnow, mm). Renders only: the exports never change with it.",
+  "look": {"grimeK": 0.0, "fadeK": 0.0, "spareColour": true, "bevelMm": 40, "snowCap": 1.0},
+  "grade": "bluebird",
+  "deepSnow": {"depth": 600, "cornice": 300, "above": 1900}
+}

@@ -34,8 +34,22 @@ def linear(rgb):
     return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
 
 
-def make(name, palette_img, livery_rgb=(0.72, 0.12, 0.09), snow=0.0, glass=False, detail_img=None, glass_alpha=GLASS_ALPHA):
-    """glass_alpha: a glass's face-on opacity (rising to 0.97 at grazing angles, as the shader's _GlassAlpha)."""
+GRIME_RGB = (0.50, 0.46, 0.40)   # what grime multiplies a colour by at full strength (a warm brown-grey dirt)
+GRIME_K = 0.75                    # how far full grime goes toward that
+FADE_K = 0.45                     # how far full fade goes toward the colour's own bleached grey
+FADE_LIFT = 1.3                   # the bleached grey's brightness against the colour's luminance
+
+
+def make(name, palette_img, livery_rgb=(0.72, 0.12, 0.09), snow=0.0, glass=False, detail_img=None, glass_alpha=GLASS_ALPHA,
+         wear=False, soft_snow=False, look=None):
+    """glass_alpha: a glass's face-on opacity (rising to 0.97 at grazing angles, as the shader's _GlassAlpha).
+    wear (base art style, AS1): read the AO attribute's R as the occlusion and its G (grime) and B (fade) as wear
+    (bldgkit/wear.py); off, the whole attribute colour multiplies in as before. soft_snow (AS5): a world-space noise
+    breaks the snow's edge and lets it thin out unevenly. Both off leave the node graph as it always was.
+    look (base art style round 2, review renders only): {"grimeK", "fadeK"} how strong full wear is (defaults GRIME_K,
+    FADE_K), "spareColour" true keeps wear off saturated (function) swatches, "bevelMm" rounds edges so they catch the
+    light, "snowCap" 0-1 lets the snow cover more of a face and read as a thicker cap."""
+    look = look or {}
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     m["glassAlpha"] = glass_alpha
     nt = _nodes(m)
@@ -119,7 +133,15 @@ def make(name, palette_img, livery_rgb=(0.72, 0.12, 0.09), snow=0.0, glass=False
         nmap = N("ShaderNodeNormalMap")
         nmap.uv_map = "UVMap"
         L(ncol.outputs["Color"], nmap.inputs["Color"])
-        L(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+        normal = nmap.outputs["Normal"]
+        if look.get("bevelMm"):   # rounded edges catch the sun (Cycles only; Unity would need a baked edge mask)
+            bev = N("ShaderNodeBevel")
+            bev.name = "LookBevel"
+            bev.samples = 8
+            bev.inputs["Radius"].default_value = look["bevelMm"] / 1000.0
+            L(normal, bev.inputs["Normal"])
+            normal = bev.outputs["Normal"]
+        L(normal, bsdf.inputs["Normal"])
     L(base, _sock(livery.inputs, "A"))
 
     ao = N("ShaderNodeVertexColor")
@@ -137,15 +159,53 @@ def make(name, palette_img, livery_rgb=(0.72, 0.12, 0.09), snow=0.0, glass=False
     ac.name = "Accent"
     ac.outputs[0].default_value = (*linear(ACCENT_RGB), 1.0)
     L(ac.outputs[0], _sock(accent.inputs, "B"))
-    L(_sock(accent.outputs, "Result"), ao_mix.inputs["A"])
+    coloured = _sock(accent.outputs, "Result")
+    ao_rgb = ao.outputs["Color"]
+    if wear:
+        ch = N("ShaderNodeSeparateColor")
+        L(ao.outputs["Color"], ch.inputs["Color"])
+        ao_grey = N("ShaderNodeCombineColor")
+        for k in ("Red", "Green", "Blue"):
+            L(ch.outputs["Red"], ao_grey.inputs[k])
+        ao_rgb = ao_grey.outputs["Color"]
+        grime_g, fade_b = ch.outputs["Green"], ch.outputs["Blue"]
+        if look.get("spareColour"):   # function colours (safety orange, patrol red) stay clean: wear x (1 - 2 x saturation)
+            hsv = N("ShaderNodeSeparateColor")
+            hsv.mode = "HSV"
+            L(coloured, hsv.inputs["Color"])
+            keep = math("SUBTRACT", 1.0, math("MULTIPLY", hsv.outputs["Green"], 2.0), clamp=True)
+            grime_g, fade_b = math("MULTIPLY", grime_g, keep), math("MULTIPLY", fade_b, keep)
+        # fade: toward the colour's own bleached grey
+        bw = N("ShaderNodeRGBToBW")
+        L(coloured, bw.inputs["Color"])
+        grey = N("ShaderNodeCombineColor")
+        lifted = math("MINIMUM", math("MULTIPLY", bw.outputs["Val"], FADE_LIFT), 1.0)
+        for k in ("Red", "Green", "Blue"):
+            L(lifted, grey.inputs[k])
+        fade = N("ShaderNodeMix")
+        fade.data_type = "RGBA"
+        fade.name = "WearFade"
+        L(math("MULTIPLY", fade_b, look.get("fadeK", FADE_K)), fade.inputs["Factor"])
+        L(coloured, _sock(fade.inputs, "A"))
+        L(grey.outputs["Color"], _sock(fade.inputs, "B"))
+        # grime: multiply toward the dirt colour
+        grime = N("ShaderNodeMix")
+        grime.data_type = "RGBA"
+        grime.blend_type = "MULTIPLY"
+        grime.name = "WearGrime"
+        L(math("MULTIPLY", grime_g, look.get("grimeK", GRIME_K)), grime.inputs["Factor"])
+        L(_sock(fade.outputs, "Result"), _sock(grime.inputs, "A"))
+        _sock(grime.inputs, "B").default_value = (*GRIME_RGB, 1.0)
+        coloured = _sock(grime.outputs, "Result")
+    L(coloured, ao_mix.inputs["A"])
     if cavity is None:
-        L(ao.outputs["Color"], ao_mix.inputs["B"])
+        L(ao_rgb, ao_mix.inputs["B"])
     else:
         occl = N("ShaderNodeMix")
         occl.data_type = "RGBA"
         occl.blend_type = "MULTIPLY"
         occl.inputs["Factor"].default_value = 1.0
-        L(ao.outputs["Color"], _sock(occl.inputs, "A"))
+        L(ao_rgb, _sock(occl.inputs, "A"))
         L(cavity, _sock(occl.inputs, "B"))
         L(_sock(occl.outputs, "Result"), _sock(ao_mix.inputs, "B"))
 
@@ -162,6 +222,21 @@ def make(name, palette_img, livery_rgb=(0.72, 0.12, 0.09), snow=0.0, glass=False
     load.name = "SnowLoad"
     load.outputs[0].default_value = snow
     snow_amt = math("MULTIPLY", math("MULTIPLY", sep.outputs["X"], load.outputs[0]), up.outputs["Result"], clamp=True)
+    if soft_snow:   # break the edge: a world-space noise (about 0.3 m blotches) pushes the amount up or down near it
+        co = N("ShaderNodeTexCoord")
+        nz = N("ShaderNodeTexNoise")
+        nz.inputs["Scale"].default_value = 3.0
+        nz.inputs["Detail"].default_value = 4.0
+        L(co.outputs["Object"], nz.inputs["Vector"])
+        wob = math("MULTIPLY", math("SUBTRACT", nz.outputs["Fac"], 0.5), 1.4)
+        soft = N("ShaderNodeMapRange")
+        soft.interpolation_type = "SMOOTHSTEP"
+        cap = look.get("snowCap", 0.0)   # a thicker-reading cap: the edge moves out and sharpens a little
+        soft.inputs["From Min"].default_value = 0.15 - 0.13 * cap
+        soft.inputs["From Max"].default_value = 0.55 - 0.30 * cap
+        L(math("ADD", snow_amt, wob), soft.inputs["Value"])
+        # only where snow could lie at all: faces with no capacity, or facing sideways, stay bare
+        snow_amt = math("MULTIPLY", soft.outputs["Result"], math("MINIMUM", math("MULTIPLY", snow_amt, 8.0), 1.0))
     col = N("ShaderNodeMix")
     col.data_type = "RGBA"
     col.inputs["B"].default_value = (*SNOW_RGB, 1.0)
@@ -294,11 +369,12 @@ def palette_image(pixels, path):
     return img
 
 
-def detail_image(pixels, path):
-    """The detail atlas as a non-colour image, saved beside the palette."""
+def detail_image(pixels, path, name="lift_trim"):
+    """The detail atlas as a non-colour image, saved beside the palette (name: its image datablock; the buildings'
+    weathered atlas is bldg_trim)."""
     import numpy as np
     size = pixels.shape[0]
-    img = bpy.data.images.get("lift_trim") or bpy.data.images.new("lift_trim", size, size, alpha=True)
+    img = bpy.data.images.get(name) or bpy.data.images.new(name, size, size, alpha=True)
     img.colorspace_settings.name = "Non-Color"
     img.alpha_mode = "STRAIGHT"
     img.pixels.foreach_set(np.ascontiguousarray(pixels, dtype=np.float32).ravel())

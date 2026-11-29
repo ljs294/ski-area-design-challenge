@@ -1,13 +1,16 @@
 {
   "_about": "The groomer garage (task 4.50 phase 5; owner 2026-11-24): a two-bay maintenance shop, the smallest garage, from the shared metal-panel builder (bldgkit/metal_building.py), a sibling of the pump house: the same 60 x 40 ft footprint and 4:12 gable along u, the same panel and colours, a 20 ft eave (the pump house's 16 ft plus room over the 16 ft doors). It is a service shop, not parking: groomers park outside (as at big resorts) and each bay serves one machine (a groomer, a truck) at a time, so the bays are the bottleneck for servicing. Two 24 x 40 ft bays from the -u end, each behind a 20 x 16 ft overhead door on the +v (yard) side; the last 12 ft at the +u end is the shop end (office and parts room): a man door with its hood and lights and a window on the yard side, a second man door and two windows on the +u gable beside the fuel pad. The -u bay doubles as the wash bay (a high louvre on its gable). Styled like the pump house (round 7, owner: \"make both options match the style of the pump house\"; round 2: the first, a 48 ft box with a 22 ft eave and a 2:12 roof, looked ugly beside it; the round 1-6 flair, amber doors, a MAINTENANCE board and a light band, is gone): dark doors, a row of small high windows along the back and on the wash-bay gable at the pump house's 3 x 2 ft and its distance under the eave (eye-level windows only in the shop end's office), its roof and ridge vents. Round 8: the owner chose this gable over a single-slope version (round 6). The fuel pad (bldgkit/fuel_pad.py, owner: a tank with a little dispenser) lies along the shop end, the tank 5 ft off the wall and the lane beyond it (round 3), its own part. Same frame and keys as pumphouse.json and booster.json; gable doors give `at` (along v) instead of `u`. `fit`: the machines that must pass the doors and fit a bay with `spare` all round (Gate 0: a 400/600-class groomer is 9.1 m long with blade and tiller, 4.6 m wide with the blade folded, 2.9 m tall and 3.55 m with the cab tilted; the maker's space per machine is 11 x 6 x 3.5 m).",
   "catalog": {"name": "Groomer garage", "kind": "garage"},
+  "style": "base",
+  "look": {"grimeK": 0.0, "fadeK": 0.0, "spareColour": true, "bevelMm": 40, "snowCap": 1.0},
+  "trimScale": 1.5,
   "footprint": {"length": 18288, "width": 12192},
   "eave": 6096,
   "pitch": [4, 12],
-  "roof": {"thick": 150, "overhang": 450, "rake": 300, "ridgeCap": [400, 90]},
+  "roof": {"thick": 195, "overhang": 810, "rake": 540, "ridgeCap": [520, 117]},
   "base": {"top": 457, "skirt": -1200, "flashing": 60},
   "reveal": 120,
-  "cornerTrim": 120,
+  "cornerTrim": 180,
   "doors": [
     {"name": "door_1", "kind": "rollup", "side": "+v", "u": -5486, "width": 6096, "height": 4877, "slats": 8, "part": true},
     {"name": "door_2", "kind": "rollup", "side": "+v", "u": 1829, "width": 6096, "height": 4877, "slats": 8, "part": true},
@@ -63,6 +66,7 @@
     "laneGap": 1000
   },
   "review": {
+    "grade": "bluebird", "deepSnow": {"depth": 600, "cornice": 300},
     "mmPerPx": {"plan": 20, "*": 12},
     "orthoHide": {"yard": ["fuel"], "water": ["fuel"], "gable_east": ["fuel"], "gable_west": ["fuel"]},
     "figure": [9.6, 7.6, 0.0],
@@ -82,6 +86,7 @@
     "pad": {"ground": 0.0, "gravel": [-16.0, 22.0, -10.0, 18.0]},
     "photos": [
       ["hero", [1.0, 1.0, 3.5], 55, 8, 30, 35, "day"],
+      ["hero_deep", [1.0, 1.0, 3.5], 55, 8, 30, 35, "deep_snow"],
       ["yard", [0.0, 6.1, 3.0], 90, 6, 30, 35, "day"],
       ["back", [0.0, -1.0, 3.2], 235, 10, 34, 35, "day"],
       ["fuel", [13.5, -2.0, 1.6], 15, 10, 18, 35, "day"],

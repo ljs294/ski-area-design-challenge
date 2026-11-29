@@ -35,7 +35,14 @@ which carry the Sessellift chair; and the **Chairworks quad chair** with either 
 blender -b --factory-startup --python-exit-code 1 --python tools/assets/lifts/build_lifts.py -- --out tools/assets/lifts/out
 # review renders: --render DIR --shots gate1,lods,data,photos   (LIFT_PHOTOS=hero,back renders only those photos)
 # diagnostics: --assets drive,chair   --ao off   --detail off   (LIFT_PICK="x,y;x,y" names what the photo camera sees)
+# look: --look plain (renders as before T3)   --deep on (midwinter stills)   --variant FILE (a look study, own --out)
+#       LIFT_SETS=drive,chair renders only those assets' photos
 ```
+
+The review renders use the base art style (`look_t3.json`, [art-style-base.md](../../../docs/plans/art-style-base.md)
+AS12): clean colours, 4 cm light-catching edges, full snow caps and the game's Bluebird grade on the photos. It
+changes renders only, never the exports. The chairs are the one export change (AS13): a `cushions` block in a chair
+spec builds one rounded seat pad and one back pad (`liftkit/cushion.py`) with rounder tubes up close.
 
 This needs **Blender 5.2 LTS** (free). `out/` isn't committed. The build takes about 10 s; the photo set takes
 about 6 minutes. Then `demo.bat` 22 imports into Unity (`MountainPlanner.Editor.LiftImport.Import`) and builds

@@ -2,6 +2,7 @@
 
     blender -b --factory-startup --python-exit-code 1 --python tools/assets/lifts/build_lifts.py -- \
         [--out DIR] [--assets drive,return,chair] [--stage blockout|detail] [--render DIR] [--shots a,b] [--ao off] [--detail off]
+        [--look plain] [--deep on] [--variant FILE]
 
 Each asset is written in the lift frame (liftkit/frame.py) from the dimensions in sessellift_fgq4.json and
 exported as one FBX: <id>_LOD0..N bodies, moving parts <id>_<part>_LODn under <id>_pivot_<part> empties
@@ -230,13 +231,39 @@ def main():
     tex_dir = os.path.join(out_dir, "textures")
     os.makedirs(tex_dir, exist_ok=True)
     stage = opts.get("stage", "detail")
+    # The base art style on the review renders (look_t3.json, art-style-base.md AS8: the owner's L1, 2026-11-28): its
+    # edges, snow cap and Bluebird grade, unless --look plain; --deep on adds its midwinter photos. Renders only.
+    # --variant FILE: a review-only look study over it: {"palette": {class: sRGB hex} for the fixed colours (never the
+    # livery's), "look": materials.make's look (edges, snow cap), "grade": "bluebird" or "none" on the photos,
+    # "deepSnow": {"depth", "cornice", "above"} mm for midwinter photos}. It needs its own --out.
+    import render_review
+    base = {} if opts.get("look") == "plain" else json.load(open(os.path.join(HERE, "look_t3.json"), encoding="utf-8"))
+    variant = json.load(open(opts["variant"], encoding="utf-8")) if "variant" in opts else None
+    if variant and "out" not in opts:
+        raise SystemExit("build_lifts: --variant needs its own --out")
+    if variant:
+        unknown = set(variant.get("palette", {})) - set(palette.INDEX)
+        if unknown:
+            raise SystemExit(f"build_lifts: the variant's palette names no class: {', '.join(sorted(unknown))}")
+        palette.CLASSES[:] = [(n, variant.get("palette", {}).get(n, h), m, sm) for n, h, m, sm in palette.CLASSES]
+    study = {**base, **(variant or {})}
+    look = {"soft_snow": True, "look": study["look"]} if "look" in study else {}
+    render_review.GRADE = study.get("grade") == "bluebird"
+    render_review.DEEP = (variant or {}).get("deepSnow") or (base.get("deepSnow") if opts.get("deep") == "on" else None)
     # the overlays' Sessellift assets go by their short names (fgd2_chair, d4_chair) or their ids (sessellift_fgd2_chair)
     names = [n[len("sessellift_"):] if n.startswith("sessellift_") and n[len("sessellift_"):] in OVERLAY else n
              for n in opts.get("assets", ALL).split(",")]
     unknown = [n for n in names if n not in TOWER and n not in OVERLAY and n not in MODULES]
     if unknown:
         raise SystemExit(f"build_lifts: no asset named {', '.join(unknown)}")
-    spec = json.load(open(os.path.join(HERE, "sessellift_fgq4.json"), encoding="utf-8"))
+    shapes = (variant or {}).get("specs", {})
+
+    def study(name, s):   # a look study's shape overlay ("specs": {spec file: overlay}, deep-merged; lists replace)
+        def merge(a, b):
+            return {**a, **{k: merge(a[k], v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
+                            for k, v in b.items()}}
+        return merge(s, shapes.get(name, {}))
+    spec = study("sessellift_fgq4.json", json.load(open(os.path.join(HERE, "sessellift_fgq4.json"), encoding="utf-8")))
     specs = {"sessellift_fgq4.json": spec}
 
     def spec_for(mod, name=None):
@@ -245,7 +272,8 @@ def main():
         overlay = name is not None
         name = name or getattr(mod, "SPEC", "sessellift_fgq4.json")
         if name not in specs:
-            specs[name] = gauge.load(HERE, name) if overlay else json.load(open(os.path.join(HERE, name), encoding="utf-8"))
+            specs[name] = study(name, gauge.load(HERE, name) if overlay
+                                else json.load(open(os.path.join(HERE, name), encoding="utf-8")))
             specs[name].setdefault("tower", spec["tower"])
         return specs[name]
     budgets = json.load(open(os.path.join(HERE, "budgets.json"), encoding="utf-8"))
@@ -256,11 +284,11 @@ def main():
     trim = materials.detail_image(textures.image(), os.path.join(tex_dir, "lift_trim.png"))
     if opts.get("detail", "on") == "off":   # diagnostic: preview materials without the detail atlas
         trim = None
-    structure = materials.make("LiftStructure", pal, detail_img=trim)
-    glass = materials.make("LiftGlass", pal, glass=True, detail_img=trim)
+    structure = materials.make("LiftStructure", pal, detail_img=trim, **look)
+    glass = materials.make("LiftGlass", pal, glass=True, detail_img=trim, **look)
     glass_clear = materials.make(materials.GLASS_CLEAR, pal, glass=True, detail_img=trim,
                                  glass_alpha=materials.GLASS_CLEAR_ALPHA)   # owner C17: only assets that use it
-    chair_mat = materials.make("LiftChair", pal, detail_img=trim)
+    chair_mat = materials.make("LiftChair", pal, detail_img=trim, **look)
 
     result, failures, built = {"stage": stage, "budgets": budgets, "assets": {}}, [], {}
     for name in names:
