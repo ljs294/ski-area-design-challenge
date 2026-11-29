@@ -48,6 +48,8 @@ namespace MountainPlanner.Presentation.Weather
         public const float GlintReach = 2500;
         /// <summary>The sparkle's strength in plain direct sun; a bluebird day (or 0.7 of a cold snap) brings it to 1.</summary>
         public const float GlintPlainSun = 0.55f;
+        /// <summary>The twinkle fades out by 1 ÷ this of the night weight (SceneLighting.NightWeight), before the night bloom.</summary>
+        public const float GlintNightFade = 4;
         /// <summary>The front (B7): a cover change this big crosses the map over <see cref="FrontSeconds"/> of real time, <see cref="FrontWidth"/> wide, from <see cref="FrontReach"/> upwind to as far downwind.
         /// Task 4.06: never longer than <see cref="FrontHourShare"/> of the face hour's real length (at least <see cref="FrontLeastSeconds"/>),
         /// and a front still crossing finishes before another starts, so a fast clock never sends it back upwind.</summary>
@@ -450,7 +452,9 @@ namespace MountainPlanner.Presentation.Weather
             // The snow's sparkle (task 4.08 PR B; owner, 2026-11-24: a twinkle across the snow) in any direct sun, strongest on
             // a bluebird day and in a cold snap's dry snow; none under a closed deck or at night. Each type of snow takes its
             // own share (SnowLooks), dulled by its age. Not at Low: its code compiled into the terrain costs even when idle.
-            float glint = (GlintPlainSun + (1 - GlintPlainSun) * Mathf.Max(_bluebird, 0.7f * _coldSnap)) * (1 - grade.Overcast) * day;
+            // Task 4.08 B2a (0.0, 2026-11-26, for 4.50's night bloom): the twinkle is gone by a quarter of the night weight, so
+            // no crystal is still lit when the bloom comes up and none gets a halo.
+            float glint = (GlintPlainSun + (1 - GlintPlainSun) * Mathf.Max(_bluebird, 0.7f * _coldSnap)) * (1 - grade.Overcast) * Mathf.Clamp01(1 - GlintNightFade * night);
             bool glints = glint > 0.01f && !noGlint && cameraDistance < GlintCameraReach && QualityPresets.Current != QualityPreset.Low;
             Shader.SetKeyword(Keywords.Glint, warming || glints);
             Shader.SetGlobalVector(GlintId, new Vector4(glints ? glint : 0, GlintReach, pixel, 0));

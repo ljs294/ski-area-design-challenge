@@ -86,6 +86,10 @@ namespace MountainPlanner.Tests
                 new[] { "_SNOW_SHELL", "INSTANCING_ON" },
                 new[] { "_SNOW_SHELL", "INSTANCING_ON", "_MAIN_LIGHT_SHADOWS_CASCADE", "WX_AIR", "SNOW_SPARKLE" },
                 new[] { "INSTANCING_ON" },
+                // Task 4.08 B2a (plan v12): the moguls' variant, which only a resort with moguls compiles otherwise.
+                new[] { "_SNOW_SHELL", "SNOW_MOGULS" },
+                new[] { "_SNOW_SHELL", "INSTANCING_ON", "_MAIN_LIGHT_SHADOWS_CASCADE", "_SHADOWS_SOFT", "SNOW_SPARKLE", "SNOW_MOGULS" },
+                new[] { "INSTANCING_ON", "SNOW_MOGULS" },
             };
             var failures = new System.Collections.Generic.List<string>();
             for (int p = 0; p < sub.PassCount; p++)
@@ -130,8 +134,18 @@ namespace MountainPlanner.Tests
         {
             var surface = _map.Surface;
             Assert.That(_map.PageCount, Is.EqualTo(surface.Chunks.Count), when + ": a page a tile");
+            // Plan v12 (findings W2, W8): the trails' own points are 12 bytes, as before the moguls; the mogul ribbon is its
+            // own table of 16-byte points on the 2 m lattice, a page of 33 × 33 at each tile's slot.
+            Assert.That(System.Runtime.InteropServices.Marshal.SizeOf<TrailSurfaceMap.Point>(), Is.EqualTo(12));
+            Assert.That(System.Runtime.InteropServices.Marshal.SizeOf<TrailSurfaceMap.RibbonPoint>(), Is.EqualTo(16));
+            Assert.That(_map.PointsBuffer.stride, Is.EqualTo(12));
+            Assert.That(_map.RibbonBuffer.stride, Is.EqualTo(16));
             var points = new TrailSurfaceMap.Point[_map.PointsBuffer.count];
             _map.PointsBuffer.GetData(points);
+            var ribbon = new TrailSurfaceMap.RibbonPoint[_map.RibbonBuffer.count];
+            _map.RibbonBuffer.GetData(ribbon);
+            const int ribbonSide = TrailSurfaceMap.RibbonPageSide;
+            int laid = 0;
             var box = _map.TableBox;
             var table = new int[box.Width * box.Height];
             _map.PagesBuffer.GetData(table, 0, 0, table.Length);
@@ -155,7 +169,24 @@ namespace MountainPlanner.Tests
                         if (p.FootChange != want.FootChange || p.GradedAcross != want.GradedAcross || p.Offset != want.Offset)
                             Assert.Fail($"{when}: tile {key} point ({i}, {j}) on the GPU isn't the field");
                     }
+                for (int j = 0; j < ribbonSide; j++)
+                    for (int i = 0; i < ribbonSide; i++)
+                    {
+                        var p = ribbon[slot * ribbonSide * ribbonSide + j * ribbonSide + i];
+                        var want = new TrailSurfaceMap.RibbonPoint();
+                        if (surface.TryRibbon(key.FirstColumn + i * TrailSurface.RibbonStep, key.FirstRow + j * TrailSurface.RibbonStep, out var chunk, out int at))
+                        {
+                            want.Rows = chunk.Rows[at];
+                            want.Lanes = chunk.Lanes[at];
+                            want.Packed = chunk.Packed[at];
+                            want.Seed = chunk.Seed[at];
+                        }
+                        if (p.Rows != want.Rows || p.Lanes != want.Lanes || p.Packed != want.Packed || p.Seed != want.Seed)
+                            Assert.Fail($"{when}: tile {key} ribbon point ({i}, {j}) on the GPU isn't the field");
+                        if (p.Seed != 0) laid++;
+                    }
             }
+            Assert.That(laid, Is.GreaterThan(1000), when + ": the ribbon is laid");
             for (int k = 0; k < table.Length; k++)
             {
                 if (table[k] >= 0) continue;

@@ -88,10 +88,14 @@ namespace MountainPlanner.App
         internal static SimGrooming GroomingFor(DesignDocument doc, TrailSections sections, ITrailGeometry geometry)
         {
             var runs = new List<KeyValuePair<ulong, TrailGrooming>>();
+            var never = DevGroomNever;
             foreach (var t in doc.Trails)
             {
                 if (t.Stage != WorkStage.Built) continue;
-                runs.Add(new KeyValuePair<ulong, TrailGrooming>(t.Id.Value, GroomingOn(doc, sections, geometry, t)));
+                var grooming = GroomingOn(doc, sections, geometry, t);
+                // Task 4.08 B2a, dev only (-groomnever): a run left to grow moguls for the stills; never saved.
+                if (never.Count > 0 && t.Name != null && never.Contains(t.Name)) grooming = new TrailGrooming(GroomSetting.Never, grooming.Priority);
+                runs.Add(new KeyValuePair<ulong, TrailGrooming>(t.Id.Value, grooming));
             }
             var fleet = doc.Grooming ?? GroomFleet.Empty;
             var dev = DevGroomers;
@@ -162,6 +166,23 @@ namespace MountainPlanner.App
 
         /// <summary>The dev tool's groomers (<c>-groomers N[:model]</c>), numbered from 9001; none without the flag.</summary>
         internal static List<Groomer> DevGroomers => _devGroomers ??= ParseDevGroomers(Environment.GetCommandLineArgs());
+
+        /// <summary>Task 4.08 B2a, dev only: the runs <c>-groomnever "Name[,Name]"</c> leaves ungroomed (names as the
+        /// trails carry them, any case), so a capture shows moguls the simulation grew itself. Not in the design, not saved,
+        /// not in the release UI.</summary>
+        internal static HashSet<string> DevGroomNever => _devGroomNever ??= ParseDevGroomNever(Environment.GetCommandLineArgs());
+        static HashSet<string> _devGroomNever;
+
+        internal static HashSet<string> ParseDevGroomNever(string[] args)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int at = Array.IndexOf(args, "-groomnever");
+            if (at < 0 || at + 1 >= args.Length) return set;
+            foreach (var name in args[at + 1].Split(','))
+                if (name.Trim().Length > 0) set.Add(name.Trim());
+            if (set.Count > 0) Debug.Log($"[Grooming] dev tool: never groomed: {string.Join(", ", set)} (not saved)");
+            return set;
+        }
 
         internal static List<Groomer> ParseDevGroomers(string[] args)
         {

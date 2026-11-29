@@ -245,28 +245,102 @@ namespace MountainPlanner.Simulation
                 long factor = Math.Max(Pacing.WearFactorMin, Math.Min(Pacing.WearFactorMax, (long)grade * 1000 / Pacing.WearGradeRef));
                 long worn = Math.Min(fine.Swe[f], (long)n * Pacing.WearPerPassUm * factor / 1000);
                 fine.Swe[f] -= (int)worn;
-                // SN-17 v2 (task 4.08 PR B): moguls grow by the hour's passes where the groomed finish has gone (SN-14 v4: a
-                // groomed cell is PP or MG until skied hard), so they outlast a powder reset, which zeroes the passes. The growth
-                // telescopes (floor of the new total less the floor of the old), so no fraction of a mogul is lost hour to hour.
-                bool groomedFinish = (fine.Flags[f] & FineSnow.GroomMask) != 0 && (SnowType)fine.Type[f] != SnowType.HP;
-                if (grade >= Pacing.MogulGrade && !groomedFinish)
+                // SN-17 v3 (task 4.08 B2a, owner 2026-11-26): moguls grow by the hour's passes, faster as it steepens, on soft
+                // snow and off a groomed finish (SN-14 v4: a groomed cell is PP or MG until skied hard), so they outlast a powder
+                // reset, which zeroes the passes; grooming clears them (GroomTrail). At one rate the growth telescopes (floor of
+                // the new total less the floor of the old), so no fraction of a mogul is lost while the rate holds.
+                long rate = MogulRate(SkiedGrade(cell, L, f), fine.Type[f], fine.Flags[f]);
+                if (rate > 0) rate = rate * MogulWidthPermille(L, L.Owner[f]) / 1000;
+                if (rate > 0)
                 {
-                    long grow = (long)fine.Passes[f] * Pacing.MogulsPerKPasses / 1000 - (long)before * Pacing.MogulsPerKPasses / 1000;
+                    long grow = fine.Passes[f] * rate / MogulRateOne - before * rate / MogulRateOne;
                     fine.Moguls[f] = (byte)Math.Min(255, fine.Moguls[f] + grow);
                 }
                 var type = (SnowType)fine.Type[f];
                 int count = fine.Passes[f];
                 if ((type == SnowType.P || type == SnowType.MM) && count >= Pacing.PackedPasses) type = SnowType.PP;
                 else if ((type == SnowType.PP || type == SnowType.MG) && count >= Pacing.HardPasses) type = SnowType.HP;
-                else if ((type == SnowType.FG || type == SnowType.IS) && count >= Pacing.CrustPasses) type = SnowType.LG;
+                // SN-14 v4 (owner 2026-11-26): hard pack skied IcePasses more is scraped to ice, and ice stays ice under skis;
+                // only a frozen crust breaks up to loose granular.
+                else if (type == SnowType.HP && count >= Pacing.HardPasses + Pacing.IcePasses) type = SnowType.IS;
+                else if (type == SnowType.FG && count >= Pacing.CrustPasses) type = SnowType.LG;
                 fine.Type[f] = (byte)type;
                 if (fine.Swe[f] == 0) ClearFine(f);
                 _blockTouched[f / bc] = true;
             }
         }
 
+        /// <summary>
+        /// SN-17 v3 (owner 2026-11-26: "more space for same amount of skiers means less skiers per cell"): the share of a
+        /// lane's cells one skier's turns work, ‰: a skier in the bumps works a track MogulTrackMm wide, so a lane (an eighth of
+        /// the trail's width) wider than that takes that share of each pass, and a narrower one takes it all.
+        /// </summary>
+        internal int MogulWidthPermille(TrailSnowLayout L, int trail)
+        {
+            var widths = L.TrailWidthMm;
+            return widths == null || trail < 0 || trail >= widths.Length ? 1000 : MogulWidthPermille(Pacing, widths[trail]);
+        }
+
+        /// <summary>The same for a trail <paramref name="widthMm"/> wide (1000 for no width).</summary>
+        internal static int MogulWidthPermille(Pacing P, int widthMm)
+        {
+            if (widthMm <= 0) return 1000;
+            long lane = Math.Max(1, (long)widthMm / P.WearBands);
+            return (int)Math.Min(1000, (long)P.MogulTrackMm * 1000 / lane);
+        }
+
+        /// <summary>The unit of <see cref="MogulRate"/>: moguls (of 255) a pass at the rate.</summary>
+        internal const long MogulRateOne = 1_000_000_000_000L;
+
+        /// <summary>
+        /// SN-17 v3: moguls (of 255) per pass, in <see cref="MogulRateOne"/>ths, on a cell at <paramref name="grade"/> (%) with
+        /// this type and these flags: MogulsPerKPasses ÷ 1000, × the grade's share (0 under MogulGradeMin, a ramp to 1 at
+        /// MogulGradeFull and on to MogulSteepPermille at MogulGradeSteep), × the snow's (soft, hard or neither), × the finish's.
+        /// </summary>
+        internal long MogulRate(int grade, byte type, byte flags)
+        {
+            var P = Pacing;
+            if (grade < P.MogulGradeMin) return 0;
+            long steep = grade >= P.MogulGradeSteep ? P.MogulSteepPermille
+                : grade >= P.MogulGradeFull ? 1000 + (long)(P.MogulSteepPermille - 1000) * (grade - P.MogulGradeFull) / (P.MogulGradeSteep - P.MogulGradeFull)
+                : grade >= P.MogulGradeSlow ? P.MogulSlowPermille + (long)(1000 - P.MogulSlowPermille) * (grade - P.MogulGradeSlow) / (P.MogulGradeFull - P.MogulGradeSlow)
+                : (long)P.MogulSlowPermille * (grade - P.MogulGradeMin) / (P.MogulGradeSlow - P.MogulGradeMin);
+            var t = (SnowType)type;
+            long snow = MogulHardness(P, t);
+            bool groomedFinish = (flags & FineSnow.GroomMask) != 0 && t != SnowType.HP;
+            long finish = groomedFinish ? P.MogulGroomedPermille : 1000;
+            return P.MogulsPerKPasses * steep * snow * finish;
+        }
+
+        /// <summary>SN-17 v4 (owner 2026-11-26: "the harder the snow, the slower the moguls to form"): a type's share of the
+        /// mogul rate, ‰.</summary>
+        internal static long MogulHardness(Pacing P, SnowType t) => t switch
+        {
+            SnowType.P or SnowType.WP or SnowType.CO => P.MogulPowderPermille,
+            SnowType.LG or SnowType.WG => P.MogulGranularPermille,
+            SnowType.MG => P.MogulMachineGroomedPermille,
+            SnowType.HP => P.MogulHardPackPermille,
+            SnowType.FG => P.MogulFrozenPermille,
+            SnowType.IS => P.MogulIcyPermille,
+            _ => P.MogulPackedPermille,
+        };
+
+        /// <summary>SN-17 v4 (task 4.08 plan v9): the pitch along the trail (%) at fine cell <paramref name="f"/> on 8 m cell
+        /// <paramref name="cell"/>: the cell's slope projected on the owner's direction there, so a traverse across a steep
+        /// face (where skiers don't turn) grows few moguls. The fall-line grade where the layout has no direction.</summary>
+        internal int SkiedGrade(int cell, TrailSnowLayout L, int f)
+        {
+            var t = _snowTerrain;
+            if (t == null || cell >= t.NormalX.Length) return 0;
+            var dx = L.DirX; var dy = L.DirY;
+            if (dx == null || f >= dx.Length || (dx[f] == 0 && dy[f] == 0)) return GradeAt(cell);
+            long nx = SnowTerrain.Micro(t.NormalX[cell]), ny = SnowTerrain.Micro(t.NormalY[cell]), nz = Math.Max(1, t.NormalZMicro(cell));
+            long along = Math.Abs(nx * dx[f] + ny * dy[f]) / 1000;
+            return (int)Math.Min(1000, along * 100 / nz);
+        }
+
         /// <summary>The 8 m cell's grade (%), from the snow's terrain normals (0 without them).</summary>
-        int GradeAt(int cell)
+        internal int GradeAt(int cell)
         {
             var t = _snowTerrain;
             if (t == null || cell >= t.NormalX.Length) return 0;

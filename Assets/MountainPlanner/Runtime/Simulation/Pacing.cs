@@ -14,7 +14,7 @@ namespace MountainPlanner.Simulation
     public sealed class Pacing
     {
         /// <summary>The table's layout version: a new or renamed entry bumps it.</summary>
-        public const int Version = 17;   // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
+        public const int Version = 18;   // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
                                         // 4: task 4.13's confidence speed (GU-10 v2)
                                         // 5: task 4.05's weather (WX-17 v2, WX-28 v2, WX-29, WX-34 v2, WX-35, WX-36 v2, WX-39)
                                         // 6: task 4.05 PR B2's weather over the map (WX-35, WX-39) and PR C's forecast (WX-05 v3, WX-41)
@@ -29,6 +29,7 @@ namespace MountainPlanner.Simulation
                                         // 17: task 4.08's machine made snow (SN-13 v2, QualityBase's eleventh) and the groomed finish (SN-14 v4, GroomsToMachine); provisional after 4.29 PR A's 16 (0.0 2026-11-23)
                                         // 15: task 4.25 PR B's transit and report at opening (GO-15, GO-16 v2, GroomTransitKmh, GroomPassMm, GroomWinchSharePermille, SkipLandsBeforeOpenMinutes 0, GO-03 v2's equal shifts with GroomSwingEndHour retired; cleared by 0.0 2026-11-21)
                                         // 16: task 4.29's trail grass and mowing (SN-35, SN-36, SN-37; CoverNaturalMm became CoverNaturalBaseMm + GrassCoverMm)
+                                        // 18: task 4.08 B2a's moguls (SN-17 v4: by the pitch along the trail, the snow's hardness and finish, filled by new snow's depth; MogulGrade, MogulSoftPermille and MogulHardPermille retired) and SN-14 v4's IcePasses (0.0 2026-11-26)
 
         public static Pacing Default => _default ??= new Pacing(null);
         static Pacing _default;
@@ -365,10 +366,23 @@ namespace MountainPlanner.Simulation
         /// <summary>SN-24 v3: water a skier's pass wears off a fine cell (µm), × the grade over the reference (%), clamped to
         /// these bounds (‰).</summary>
         public readonly int WearPerPassUm, WearGradeRef, WearFactorMin, WearFactorMax;
-        /// <summary>SN-17: moguls grow on ungroomed cells from this grade (%), by this much (of 255) per 1000 passes.</summary>
-        public readonly int MogulGrade, MogulsPerKPasses;
-        /// <summary>SN-14 v3: passes that pack powder, harden packed or groomed snow, and break a crust or ice to loose granular.</summary>
-        public readonly int PackedPasses, HardPasses, CrustPasses;
+        /// <summary>SN-17 v4 (task 4.08 plan v9): moguls grow by this much (of 255) per 1000 passes at full rate, by the pitch
+        /// along the trail (%): none under MogulGradeMin, rising to MogulSlowPermille (‰) at MogulGradeSlow, to full at
+        /// MogulGradeFull and to MogulSteepPermille at MogulGradeSteep and over; a groomed finish counts MogulGroomedPermille more;
+        /// each MogulBuryMm of new snow fills a whole field (a full field's 255).</summary>
+        public readonly int MogulsPerKPasses, MogulGradeMin, MogulGradeSlow, MogulSlowPermille, MogulGradeFull, MogulGradeSteep, MogulSteepPermille;
+        public readonly int MogulGroomedPermille, MogulBuryMm;
+        /// <summary>SN-17 v4 (owner 2026-11-26: "the harder the snow, the slower the moguls to form"): each type's share of the
+        /// rate (‰): powder, wet powder and corn; loose and wet granular; machine made and packed powder; machine groomed; hard
+        /// pack; frozen granular; icy.</summary>
+        public readonly int MogulPowderPermille, MogulGranularPermille, MogulPackedPermille, MogulMachineGroomedPermille;
+        public readonly int MogulHardPackPermille, MogulFrozenPermille, MogulIcyPermille;
+        /// <summary>SN-17 v3 (owner 2026-11-26): the track one skier's turns work in the bumps (mm); a lane wider than this takes
+        /// only this share of each pass, so a wide run moguls up slower than a narrow one with the same skiers.</summary>
+        public readonly int MogulTrackMm;
+        /// <summary>SN-14 v4: passes that pack powder, harden packed or groomed snow, and break a frozen crust to loose granular;
+        /// IcePasses more on hard pack scrape it to ice (owner 2026-11-26: hard-pack traffic leads to icy conditions).</summary>
+        public readonly int PackedPasses, HardPasses, CrustPasses, IcePasses;
         /// <summary>SN-23 v3: a pass evens depth within this reach along the centreline (mm), by this share (‰), and packs toward
         /// this density (kg/m³) by this share of the gap (‰); not where the snow is under this depth or a strip narrower than
         /// this (mm: the groomer would tear it to mud, owner 2026-11-18), nor over this depth; this many groomings in a row
@@ -699,11 +713,28 @@ namespace MountainPlanner.Simulation
             WearFactorMin = Int(map, nameof(WearFactorMin), 0, 10_000);
             WearFactorMax = Int(map, nameof(WearFactorMax), 0, 10_000);
             if (WearFactorMax < WearFactorMin) throw new FormatException("WearFactorMax is under WearFactorMin.");
-            MogulGrade = Int(map, nameof(MogulGrade), 0, 400);
-            MogulsPerKPasses = Int(map, nameof(MogulsPerKPasses), 0, 255);
+            MogulsPerKPasses = Int(map, nameof(MogulsPerKPasses), 0, 20_000);
+            MogulGradeMin = Int(map, nameof(MogulGradeMin), 0, 400);
+            MogulGradeSlow = Int(map, nameof(MogulGradeSlow), 1, 400);
+            MogulSlowPermille = Int(map, nameof(MogulSlowPermille), 0, 1000);
+            MogulGradeFull = Int(map, nameof(MogulGradeFull), 1, 400);
+            MogulGradeSteep = Int(map, nameof(MogulGradeSteep), 1, 400);
+            if (MogulGradeSlow <= MogulGradeMin || MogulGradeFull <= MogulGradeSlow || MogulGradeSteep <= MogulGradeFull) throw new FormatException("The mogul grades must rise.");
+            MogulSteepPermille = Int(map, nameof(MogulSteepPermille), 0, 4000);
+            MogulPowderPermille = Int(map, nameof(MogulPowderPermille), 0, 4000);
+            MogulGranularPermille = Int(map, nameof(MogulGranularPermille), 0, 4000);
+            MogulPackedPermille = Int(map, nameof(MogulPackedPermille), 0, 4000);
+            MogulMachineGroomedPermille = Int(map, nameof(MogulMachineGroomedPermille), 0, 4000);
+            MogulHardPackPermille = Int(map, nameof(MogulHardPackPermille), 0, 4000);
+            MogulFrozenPermille = Int(map, nameof(MogulFrozenPermille), 0, 4000);
+            MogulIcyPermille = Int(map, nameof(MogulIcyPermille), 0, 4000);
+            MogulGroomedPermille = Int(map, nameof(MogulGroomedPermille), 0, 1000);
+            MogulBuryMm = Int(map, nameof(MogulBuryMm), 1, 10_000);
+            MogulTrackMm = Int(map, nameof(MogulTrackMm), 100, 100_000);
             PackedPasses = Int(map, nameof(PackedPasses), 1, 65_535);
             HardPasses = Int(map, nameof(HardPasses), 1, 65_535);
             CrustPasses = Int(map, nameof(CrustPasses), 1, 65_535);
+            IcePasses = Int(map, nameof(IcePasses), 1, 65_535);
             GroomReachMm = Int(map, nameof(GroomReachMm), 1000, 1_000_000);
             GroomBlend = Int(map, nameof(GroomBlend), 0, 1000);
             GroomedDensity = Int(map, nameof(GroomedDensity), 50, 917);
@@ -1030,11 +1061,27 @@ namespace MountainPlanner.Simulation
             E(nameof(WearGradeRef), "20"),
             E(nameof(WearFactorMin), "500"),
             E(nameof(WearFactorMax), "2000"),
-            E(nameof(MogulGrade), "40"),
-            E(nameof(MogulsPerKPasses), "128"),
+            E(nameof(MogulsPerKPasses), "6500"),
+            E(nameof(MogulGradeMin), "20"),
+            E(nameof(MogulGradeSlow), "30"),
+            E(nameof(MogulSlowPermille), "250"),
+            E(nameof(MogulGradeFull), "50"),
+            E(nameof(MogulGradeSteep), "80"),
+            E(nameof(MogulSteepPermille), "1500"),
+            E(nameof(MogulPowderPermille), "2000"),
+            E(nameof(MogulGranularPermille), "1500"),
+            E(nameof(MogulPackedPermille), "1000"),
+            E(nameof(MogulMachineGroomedPermille), "700"),
+            E(nameof(MogulHardPackPermille), "250"),
+            E(nameof(MogulFrozenPermille), "150"),
+            E(nameof(MogulIcyPermille), "50"),
+            E(nameof(MogulGroomedPermille), "250"),
+            E(nameof(MogulBuryMm), "300"),
+            E(nameof(MogulTrackMm), "4000"),
             E(nameof(PackedPasses), "200"),
             E(nameof(HardPasses), "800"),
             E(nameof(CrustPasses), "200"),
+            E(nameof(IcePasses), "800"),
             E(nameof(GroomReachMm), "15240"),
             E(nameof(GroomBlend), "700"),
             E(nameof(GroomedDensity), "400"),

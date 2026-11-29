@@ -121,6 +121,7 @@ namespace MountainPlanner.Presentation
             FramePacing.Reapply();   // a level switch resets V-Sync to the level's own
             Options = options;
             Current = options.Preset ?? level;
+            MogulRelief.SetParallax(level >= QualityPreset.High);   // task 4.08 B2a: parallax on the moguls near the camera
             foreach (var camera in Camera.allCameras) ApplyTo(camera);
             foreach (var terrain in UnityEngine.Terrain.activeTerrains) TerrainDetailSettings.Apply(terrain, options.Terrain);
             Applied?.Invoke();

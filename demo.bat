@@ -474,6 +474,9 @@ echo        the game.
 echo     120 The snow look tests (.NET, then Unity's EditMode; close Unity first), then the drawn resort on
 echo        January 13 with six groomers: the snow's colour by family and corduroy that reads from far away.
 echo        Rebuilds the game.
+echo   4.08 snow look B2a: moguls the season grows (rebuilds the game; close the editor first)
+echo     164 The mogul tests (.NET, then Unity's EditMode), then the drawn resort to March 14 with two runs
+echo        never groomed: Easy Street a full field, Hidden Bowl a young one, the groomed runs smooth.
 echo   4.26 bug bash PR E: trail hover and a groomer's path (builds the game if there is none)
 echo     145 The hover and map tests, then the drawn resort on January 15 with two groomers: hover trails, then
 echo        Analysis, Grooming, Equipment and a groomer's card (only its path lit).
@@ -695,6 +698,7 @@ if /i "%CHOICE%"=="150" goto trees427
 if /i "%CHOICE%"=="154" goto grass428
 if /i "%CHOICE%"=="119" goto snowlook408a
 if /i "%CHOICE%"=="120" goto snowlook408b
+if /i "%CHOICE%"=="164" goto moguls408
 if /i "%CHOICE%"=="155" goto grass429
 if /i "%CHOICE%"=="156" goto grassb429
 if /i "%CHOICE%"=="157" goto cardb429
@@ -1586,6 +1590,48 @@ echo     - Close up: ridges 1 1/4 in apart, the same across the whole run, no li
 echo     - The snow types (packed, hard pack, icy, spring) differ by a faint colour and their shine, not textures.
 pause
 start "" "%GAME%" -data "%SL408B%" -notitle -offline -drawnresort -groomers 6 -simto 01-13
+pause
+goto menu
+
+:moguls408
+rem 4.08 B2a: moguls grown by the season (SN-17 v3) and drawn on the snow.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): moguls grow faster on steeper, softer and busier snow, slower on a groomed
+echo   finish and on a wide run, fresh snow fills them (6 in halves, 12 in buries) and grooming clears every cell
+echo   it works; the trail ribbon's rows run on round a bend and stay square across a traverse, and past the
+echo   painted edge, each point knowing how far the edge is; the ribbon is a small table of its own (every second
+echo   metre), and the moguls' directions come from its four points round a spot.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~SnowLookSimTests|FullyQualifiedName~TrailSurfaceTests" --logger "console;verbosity=normal" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+echo   Part 2 (Unity's EditMode, a few minutes; close Unity first): the mogul tile wraps, holds 128 round moguls
+echo   staggered by the skiers' turns with soft saddles, its shadows match a brute-force march, the C# twin matches
+echo   the shader, each texel knows its mogul's centre, a mogul is kept whole only where it fits, and the ribbon's
+echo   points reach the GPU.
+"%UNITY%" -batchmode -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "MogulReliefTests|TrailSurfaceMapTests" -testResults "%~dp0test-results\moguls408.xml" -logFile "%~dp0test-results\moguls408.log"
+findstr /r /c:"testcasecount=.* result=" "%~dp0test-results\moguls408.xml"
+echo.
+echo   Part 3: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "MG408=%LOCALAPPDATA%\SkiAreaDesignChallenge-moguls408"
+if exist "%MG408%" rmdir /s /q "%MG408%"
+echo.
+echo   The drawn resort from a new game to March 14 with the mountain open and six groomers, in a scratch folder
+echo   (your saves aren't touched). Easy Street and Hidden Bowl are never groomed (a dev switch, not saved). The run
+echo   takes about ten minutes before the view opens. Try:
+echo     - Easy Street (its trail card says Moguls): your prototype look at real size, round soft moguls about
+echo       5.75 m apart on a 45 %% pitch (closer and taller where steeper), staggered by the skiers' turns, each a
+echo       little its own size, the rows bending gently; no trough shade. Fly up to a lift's height and out to 400 m.
+echo     - Easy Street's edges, ends and its junctions: whole moguls, the last ones lower, then about a metre of
+echo       smooth snow into the ground beside it; no mogul cut part-way and no square pattern in the field.
+echo     - Pan and orbit over the field, close and from a lift's height: the moguls stay put with the snow, their
+echo       shine breaks over each one, and crests and troughs move against each other as real ones do.
+echo     - Hidden Bowl beside it: a younger, softer field. The groomed runs: smooth corduroy.
+echo     - Wait for tonight's grooming on a run you set to Nightly: its moguls are gone in the morning.
+echo     - Under a storm deck the field goes flat, as in life.
+pause
+start "" "%GAME%" -data "%MG408%" -notitle -offline -drawnresort -groomers 6 -groomnever "Easy Street,Hidden Bowl" -simopen -simto 03-14
 pause
 goto menu
 

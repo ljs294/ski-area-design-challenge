@@ -71,7 +71,7 @@ namespace MountainPlanner.Editor
 
         /// <summary>
         /// Turns Picker Lab tour recordings into MP4s (H.264) with Unity's own encoder, no other tools:
-        /// every folder of f_&lt;ms&gt;.jpg frames under <c>-movies root</c> becomes root/&lt;folder&gt;.mp4 at 15 fps,
+        /// every folder of f_&lt;ms&gt;.jpg (or .png) frames under <c>-movies root</c> becomes root/&lt;folder&gt;.mp4 at 15 fps,
         /// each frame held until the next one's time, so the movie runs at the recorded speed.
         ///   Unity -batchmode -executeMethod MountainPlanner.Editor.PickerLabSetup.EncodeMovies -movies folder -quit
         /// </summary>
@@ -83,6 +83,8 @@ namespace MountainPlanner.Editor
             foreach (string dir in Directory.GetDirectories(root))
             {
                 var frames = Directory.GetFiles(dir, "f_*.jpg").OrderBy(f => f, StringComparer.Ordinal).ToArray();
+                // Task 4.08 plan v11 M4: or lossless frames (-moviepng), so the movie is the only compression.
+                if (frames.Length == 0) frames = Directory.GetFiles(dir, "f_*.png").OrderBy(f => f, StringComparer.Ordinal).ToArray();
                 if (frames.Length == 0) continue;
                 var times = frames.Select(f => int.Parse(Path.GetFileNameWithoutExtension(f).Substring(2), CultureInfo.InvariantCulture)).ToArray();
                 Encode(frames, times, Path.Combine(root, Path.GetFileName(dir) + ".mp4"));

@@ -84,6 +84,16 @@ namespace MountainPlanner.Domain.Snow
         public ulong[] TrailId { get; private set; }
         /// <summary>Per trail: graded (<see cref="TrailSnowInput.Graded"/>).</summary>
         public bool[] TrailGraded { get; private set; }
+        /// <summary>Per trail: its mean width, mm (<see cref="TrailSnowInput.WidthMm"/>; task 4.08 B2a, SN-17 v3's width share).
+        /// Not in <see cref="Hash"/>: the lanes it sets already are.</summary>
+        public int[] TrailWidthMm { get; private set; }
+        /// <summary>Per fine cell: the owner's downhill direction there (its centreline from DirectionReachMm before to as far
+        /// after), a unit vector in thousandths (task 4.08 plan v9, SN-17 v4: moguls grow by the pitch along the trail, so a
+        /// traverse stays smooth; 0, 0 off-trail). Not in <see cref="Hash"/>: the centreline it comes from already is.</summary>
+        public short[] DirX { get; private set; }
+        public short[] DirY { get; private set; }
+        /// <summary>How far before and after a cell its direction is read along the centreline, mm.</summary>
+        public const int DirectionReachMm = 10_000;
 
         public int Blocks => BlockCell.Length;
         public int FineCells => Owner.Length;
@@ -186,11 +196,17 @@ namespace MountainPlanner.Domain.Snow
             int per = L.PerSide, bc = per * per, total = blocks.Count * bc;
             L.Owner = new short[total]; L.AlongMm = new int[total]; L.Lane = new byte[total]; L.Edge = new int[total];
             L.LateralMm = new int[total];
+            L.DirX = new short[total]; L.DirY = new short[total];
             L.TrailCells = new int[n];
             L.TrailGroomed = new bool[n];
             L.TrailId = new ulong[n];
             L.TrailGraded = new bool[n];
-            for (int t = 0; t < n; t++) { L.TrailGroomed[t] = !trails[t].NeverGroom; L.TrailId[t] = trails[t].Id; L.TrailGraded[t] = trails[t].Graded; }
+            L.TrailWidthMm = new int[n];
+            for (int t = 0; t < n; t++)
+            {
+                L.TrailGroomed[t] = !trails[t].NeverGroom; L.TrailId[t] = trails[t].Id; L.TrailGraded[t] = trails[t].Graded;
+                L.TrailWidthMm[t] = trails[t].WidthMm;
+            }
             for (int i = 0; i < total; i++) { L.Owner[i] = -1; L.Edge[i] = -1; }
 
             // 3. Each trail's segments: lengths and where each starts along the line.
@@ -236,6 +252,8 @@ namespace MountainPlanner.Domain.Snow
                     L.Lane[f] = LaneOf(bestLat, trails[best].WidthMm);
                     L.LateralMm[f] = (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, bestLat));
                     L.Edge[f] = lines[best].EdgeAt(bestAlong);
+                    lines[best].DirectionAt(bestAlong, out short dx, out short dy);
+                    L.DirX[f] = dx; L.DirY[f] = dy;
                     L.TrailCells[best]++;
                 }
             }
@@ -324,6 +342,29 @@ namespace MountainPlanner.Domain.Snow
             }
 
             /// <summary>The network edge of the segment at this distance along the line (the first before its start), or −1.</summary>
+            /// <summary>The point <paramref name="along"/> mm from the head (clamped to the line), mm.</summary>
+            void PointAt(long along, out long x, out long y)
+            {
+                long total = _start[_count - 1] + _len[_count - 1];
+                along = Math.Max(0, Math.Min(total, along));
+                int lo = 0, hi = _count - 1;
+                while (lo < hi) { int mid = (lo + hi + 1) / 2; if (_start[mid] <= along) lo = mid; else hi = mid - 1; }
+                long l = _len[lo], t = along - _start[lo];
+                x = l > 0 ? _x[lo] + (_x[lo + 1] - _x[lo]) * t / l : _x[lo];
+                y = l > 0 ? _y[lo] + (_y[lo + 1] - _y[lo]) * t / l : _y[lo];
+            }
+
+            /// <summary>The line's direction at <paramref name="along"/>: from DirectionReachMm before to as far after, a unit
+            /// vector in thousandths (0, 0 for a line of no length).</summary>
+            public void DirectionAt(long along, out short dx, out short dy)
+            {
+                PointAt(along - DirectionReachMm, out long x0, out long y0);
+                PointAt(along + DirectionReachMm, out long x1, out long y1);
+                long vx = x1 - x0, vy = y1 - y0, len = ISqrt(vx * vx + vy * vy);
+                if (len <= 0) { dx = 0; dy = 0; return; }
+                dx = (short)(vx * 1000 / len); dy = (short)(vy * 1000 / len);
+            }
+
             public int EdgeAt(long along)
             {
                 int n = Math.Min(_segStart.Length, _segEdge.Length);

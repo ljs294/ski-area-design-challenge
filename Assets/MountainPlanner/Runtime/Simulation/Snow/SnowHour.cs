@@ -67,6 +67,17 @@ namespace MountainPlanner.Simulation
 
         internal SnowHour(SimSnow snow) { _snow = snow; }
 
+        /// <summary>
+        /// SN-17 v4 (task 4.08 plan v9, MR7): new snow <paramref name="newUm"/> deep (µm) fills moguls by its depth:
+        /// <paramref name="buryMm"/> fills a full field (255), half of it half a field, so it's the same whether the snow falls
+        /// in one hour or twelve (at 300 mm, 6 in halves a full field and buries a half one). Rounded to the nearest.
+        /// </summary>
+        internal static byte MogulsAfterSnow(byte moguls, long newUm, int buryMm)
+        {
+            long bury = buryMm * 1000L, fill = (255 * newUm + bury / 2) / bury;
+            return (byte)Math.Max(0, moguls - fill);
+        }
+
         /// <summary>The roll: takes the hour's inputs and starts the job.</summary>
         internal void Launch(WeatherFields fields, WeatherTerrain wx, SnowTerrain terrain, byte[] water, in SnowRules rules,
                              in SunVector sun, int clearness, int cloud, int seconds, int faceDay, int threads)
@@ -646,7 +657,7 @@ namespace MountainPlanner.Simulation
             // tracks too (task 4.08 PR B, p4-08-findings R18).
             bool powder = type1 == (byte)SnowType.P || type1 == (byte)SnowType.WP;
             bool fresh = powder && (type1 != type0 || (snow > 0 && age1 == 0));
-            bool deep = snow > 0 && snowDensity > 0 && (long)snow * 1000 / snowDensity >= 152_400;
+            long newUm = snow > 0 && snowDensity > 0 ? (long)snow * 1000 / snowDensity : 0;   // the hour's new snow's depth (SN-17 v3)
             for (int q = f0; q < f0 + bc; q++)
             {
                 if (fine.Swe[q] <= 0) continue;
@@ -657,7 +668,7 @@ namespace MountainPlanner.Simulation
                     fine.Passes[q] = 0;
                     fine.Type[q] = type1;
                 }
-                if (deep) fine.Moguls[q] = (byte)(fine.Moguls[q] / 2);
+                if (newUm > 0 && fine.Moguls[q] > 0) fine.Moguls[q] = MogulsAfterSnow(fine.Moguls[q], newUm, _rules.MogulBuryMm);
                 if (age1 < age0) fine.Age[q] = age1;
                 else if (age1 > age0) fine.Age[q] = (byte)Math.Min(255, fine.Age[q] + (age1 - age0));
             }

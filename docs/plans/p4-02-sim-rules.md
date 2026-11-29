@@ -515,7 +515,16 @@ density, so water and snow balance (SI-10).
   machine groomed, **HP** hard packed, **IS** icy surface, **CO** corn, **FG** frozen granular, **LG** loose granular,
   **WG** wet granular, **WP** wet powder. **SC** spring conditions is a **trail-level label** (SN-21) when no type
   covers ≥ 50 % of the trail, never a cell type. The snow doc's *crud* and *wind-board* fold into quality and HP.
-- **SN-14 v3, transitions (task 4.07 PR B1, owner 2026-11-17), Q4).** v2's four natural rules first, unchanged, then on the fine cells:
+- **SN-14 v4, transitions (task 4.08 B2a, owner 2026-11-26, plan v9 decision 9; Pacing v18).** v3 with rule 6 changed
+  (owner: "hard pack traffic should lead more to icy conditions ... hard pack revert to scraped off ice rather than mature
+  mogul fields"):
+  6. **Traffic**: passes ≥ `Pacing.PackedPasses = 200` on powder → **packed powder** (PP); passes ≥
+     `Pacing.HardPasses = 800` on PP or MG → **hard packed** (HP); passes ≥ `HardPasses + IcePasses` (800 + 800) on HP →
+     **icy** (IS), scraped by skis; 200 passes on frozen granular → LG (a spring crust breaks up). **Icy stays icy
+     under traffic**: only new snow, grooming (rule 5) and the spring cycle change it.
+  So a busy hard run polishes to scraped ice and its moguls stay small (SN-17 v4's hardness). It reaches hard pack only
+  with traffic: at the game's light traffic HP takes weeks (M-F3), which the guests' tuning may change.
+- **SN-14 v3 (superseded by v4, its rules kept but 6), transitions (task 4.07 PR B1, owner 2026-11-17), Q4).** v2's four natural rules first, unchanged, then on the fine cells:
   5. **Groomed** this night (SN-23 v3) → **machine groomed** (MG), age, passes and moguls 0. Frozen granular and icy
      go to **loose granular** (LG) first; the next grooming makes them MG.
   6. **Traffic**: passes ≥ `Pacing.PackedPasses = 200` on powder → **packed powder** (PP); passes ≥
@@ -564,7 +573,44 @@ density, so water and snow balance (SI-10).
   HP .68, IS .16, CO .84, FG .42, LG .64, WG .50, WP .78** (MapLibre's table, kept); × (1 − 0.004 per face hour of
   age, floor 0.6); × (1 − 0.0003 per pass, floor 0.5); moguls ×(1 − 0.3 × moguls) for the under-advanced bands only
   (GU-07 reads it by band).
-- **SN-17 v1, moguls.** On an ungroomed trail cell with grade ≥ `Pacing.MogulGrade = 40 %`, moguls += passes ×
+- **SN-17 v4, moguls** (task 4.08 B2a, owner 2026-11-26, plan v9 decisions 1, 3, 6 and 8 after the realism review,
+  p4-08-findings round 6; Pacing v18). v3 with four changes:
+  - **the slope along the trail** (MR2): steepness reads the 8 m cell's natural grade in the direction the trail runs
+    there (its centreline ±10 m, `TrailSnowLayout.DirX/DirY`), not the fall line, so a traverse or cat track across a
+    steep face stays nearly smooth: skiers don't turn there. Wear still reads the fall line (SN-24).
+  - **from 20 %, slowly** (decision 3): 0 under `MogulGradeMin` 20 %, rising to `MogulSlowPermille` 250 at
+    `MogulGradeSlow` 30 %, to 1000 at `MogulGradeFull` 50 %, to `MogulSteepPermille` 1500 at `MogulGradeSteep` 80 % and
+    held. Real fields do form on blue runs, rarely on greens; what's drawn there is small (0.2 m at 25 %).
+  - **the harder the snow, the slower** (decision 8, owner: "the harder the snow, the slower the moguls to form"), per
+    mille: powder, wet powder, corn `MogulPowderPermille` 2000; loose and wet granular `MogulGranularPermille` 1500;
+    machine made and packed powder `MogulPackedPermille` 1000; machine groomed `MogulMachineGroomedPermille` 700; hard
+    packed `MogulHardPackPermille` 250; frozen granular `MogulFrozenPermille` 150; icy `MogulIcyPermille` 50.
+  - **new snow fills by depth** (decision 6, MR7): each hour takes 255 × the hour's new snow ÷ `MogulBuryMm` 300 mm off,
+    rounded, at least 0, so 6 in halves a full field and 12 in buries it, the same in one hour or twelve (v3's
+    proportional fill compounded hour by hour: 12 in at an inch an hour left a third).
+  The finish (a quarter on the corduroy), the width share, grooming and `MogulsPerKPasses` 6500 stay v3's. How big a
+  field is drawn (spacing and height by the pitch, a natural tile) is the look's: snow-rendering-design §4.2.
+- **SN-17 v3 (superseded by v4), moguls** (task 4.08 B2a, owner 2026-11-26, plan v8 decisions 1-5). A fine cell's moguls (a
+  byte, 255 a full field) grow with each hour's passes (SN-24 v3) × `MogulsPerKPasses` ÷ 1000 × three factors, each per
+  mille, the growth telescoping over the cell's pass count so no fraction is lost:
+  - **steepness** of the natural ground: 0 under `MogulGradeMin` 30 %, rising to 1000 at `MogulGradeFull` 50 %, then
+    to `MogulSteepPermille` 1500 at `MogulGradeSteep` 80 % and held there;
+  - **snow**: soft snow (powder, wet powder, corn, wet granular) `MogulSoftPermille` 2000; hard snow (hard packed,
+    icy, frozen granular) `MogulHardPermille` 500; the rest 1000;
+  - **finish**: a cell still carrying the groomer's finish (groomed and not yet skied to hard pack)
+    `MogulGroomedPermille` 250, else 1000. This answers R19: passes made while groomed now count, at a quarter.
+
+  New snow fills them in proportion: moguls × (1 − new depth ÷ `MogulBuryMm` 300 mm), rounded, so 6 in halves them
+  and 12 in buries them. Grooming sets every cell the groomer works to 0; cells it can't reach (too steep for its
+  winch, too thin, too deep, or past where a short night stopped) keep theirs.
+
+  `MogulsPerKPasses` is **6500** (owner 2026-11-26, option A): tuned to the game's own traffic, which is light (the drawn
+  resort's busiest run takes about 17 passes a cell a day, most runs 0–4), so a busy run left ungroomed is a full field after
+  about 3 dry days and quiet runs stay smooth. **Width** (owner 2026-11-26: "more space for same amount of skiers means less
+  skiers per cell"): a skier in the bumps works a `MogulTrackMm` 4 m track, so each pass counts 4 m ÷ the lane's width (an
+  eighth of the trail's), at most 1: every pass up to about 105 ft wide, three quarters at 140 ft, half at 200 ft. The owner's note: guests will in time avoid runs in bad shape (moguls) and
+  take other routes, which spreads the traffic.
+- **SN-17 v1 (superseded by v3), moguls.** On an ungroomed trail cell with grade ≥ `Pacing.MogulGrade = 40 %`, moguls += passes ×
   0.0005 per face hour (so about 800 passes make a full field); grooming resets to 0; new snow ≥ 6 in halves them.
 - **SN-18 v2, age** (task 4.07 PR A2, owner 2026-11-14): face hours since the last powder reset (0.1 in of water of new snow, SN-14 v2 rule 1) or
   grooming (PR B), to 255.
@@ -729,7 +775,7 @@ density, so water and snow balance (SI-10).
   trail melts out at the same pace; with them the groomed base is the last snow standing. (Tuned at 4.07.)
 - **SN-24 v3, wear (task 4.07 PR B1, owner 2026-11-17)).** As v2, on SN-03 v3's lanes: every fine cell in a lane gains that lane's count for
   the hour (each skier in the lane crosses each of its cells; no area share, SN-19 is retired) and loses its SWE
-  wear; on an ungroomed cell with grade ≥ 40 % moguls grow by SN-17. The counters start each hour at zero.
+  wear; moguls grow by SN-17 v4 (from 20 % along the trail, by the snow's hardness, at a quarter on a groomed finish). The counters start each hour at zero.
 - **SN-24 v2 (superseded by v3), wear.** A skier finishing a segment increments that **segment's hourly pass counter per lateral band**
   (`Pacing.WearBands = 8` across the width; the band is GU-16's lateral offset), O(1) per tick. At the face-hour step
   the snow system applies the hour's counts to the segment's cells in one banded pass: each cell gains passes by its
