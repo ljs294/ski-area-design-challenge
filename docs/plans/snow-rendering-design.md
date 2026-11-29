@@ -96,6 +96,15 @@ The terrain's vertex shader lifts each vertex by the total depth there: natural 
   directions and sizes on the ground are the slopes of the blend of its four points round the pixel, with no screen
   derivatives (MG19, plan v12). The tile and its textures' bytes bake on a
   worker thread at start (about 0.6 s); the main thread only uploads them, and the moguls switch on at the frame after. No displacement yet (B3, only if the close stills look flat).
+- **Ski tracks** (task 4.08 B2b, TK1-TK4): `Tracks.hlsl` (C# twin `Presentation/TrackLight.cs`) inside the trail branch,
+  on the ribbon's rows down the trail and the offset across it, so lines follow bends and traverses. The passes are the
+  fine cells' (`_FineStateAtlas.B`, ÷ 4); three families of skier each cut the trail across into slots of their own width
+  (3, 4.4 and 9 m), wide enough for their swing that a pixel asks only the three slots round it (nine lines at most); a
+  slot holds a line by its hash against the chance from the passes, smoothed over 14 m down the trail and 2.5 m across by
+  four single reads (`FinePassesNear`). Close up each groove tilts the normal and shades its floor; further off it widens
+  to a pixel with its strength cut to match; past 0.7-1.4 m a pixel only the mean cover's shade on the sun and sky, and
+  fewer crystals. Strength by type (`SnowLookTracks`), a fifth where moguls stand; past 100 passes a chop of value noise
+  1.6 m across takes over. Dev switch `-tracks off`.
 - **Whales:** displacement alone shows them. A lighter tone in fresh machine snow fades as it ages.
 - **Run edges:** where managed depth meets natural depth, a soft berm forms by itself from the 1 m field.
 

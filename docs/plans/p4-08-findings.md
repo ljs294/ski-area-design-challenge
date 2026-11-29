@@ -545,6 +545,25 @@ v11 against v12. Pictures from one render run (lift clip, debug view 1, seven st
 | R9-8 | **The dotted line at the junction is gone**: v11 drew a row of dots beside the crossing (seen in the old "before" crops); v12 draws none. It was a mogul blended across two trails, which the ribbon's breaks now stop | Junction still | Fixed |
 | R9-9 | **The stills came out at 8:30, not 11:00**: flat light, moguls faint; fine for new against old, weak as review pictures | Stills | Recorded |
 
+## Round 10: ski tracks (step B2b, plan t1, 2026-11-28 to 2026-11-29)
+
+Five prototype rounds (t1-t5), the drawn resort on March 14, a type gallery stamped with a set number of passes and the
+simulation's own passes (at 08:30, then run on to 15:00 with `-simhour 15`), tracks on against `-tracks off` in one build.
+The look between rounds was iterated on a CPU sketch (a numpy twin of `TrackLinesAt`, top-down, side sun) before each GPU
+run. Recorded only.
+
+| # | Finding | Seen | Status |
+|---|---|---|---|
+| T1-1 | **The lines were too regular**: one neat wave each, slots 1.4 m apart, like fabric (t1); t2's drift and wobble didn't cure it | t1, t2 stills | Fixed in t3: three families of skier (owner 2026-11-29: "fewer but more varied lines, they need much bigger s turns across the trail sometimes") |
+| T1-2 | **A straight edge where two segments' passes differ** (the simulation's passes are per segment and lane, so a line switched on along a cell's edge); soft activation alone (t2) left it | t1, t2 bend | Fixed in t3: the lines' passes smoothed over 14 m down the trail and a lane across (four more reads, near only), so line ends straggle over a band |
+| T1-3 | **300 passes looked like 30**: the lines saturate and the chop was too weak | t1 gallery | Fixed in t5: a bold chop (lumps 1-2 m across) past about 100 passes, the lines at half strength over it (owner 2026-11-29: "Keep as is") |
+| T1-4 | **The tracks were thin scratches** (grooves 9 cm wide, 5 cm deep): barely seen at 70 m, gone at 110 m | t3 stills | Fixed in t4 (owner: "very subtle, let's make it much bolder"): a ski pair 36 cm across, 12 cm deep, floors darker on sun and sky |
+| T1-5 | **The far tone was about twice the lines' average** (the mean width counted a groove's full width, but its floor shades 8/15 of it) | `TrackLightTests` | Fixed: the near lines average within 7 % of the far tone at 3, 12 and 40 passes (R11) |
+| T1-6 | **By type** (SnowLookTracks): powder full, wet powder and machine made 80 %, corn and granular 50 %, packed powder 35 %, groomed 30 %, hard pack 15 %, frozen granular 5 %, icy 3 %; fewer where moguls stand (they are the tracks there) | Gallery stripes | As designed |
+| T1-7 | **A real trail at 3 pm is lightly tracked**: the drawn resort's guests (51 skiers on 9 open trails) leave a few lines a lane, not a skied-off run; the gallery shows what a busy run would | r-bend, r-easy | Recorded |
+| T1-8 | **Speed, first build**: skied views at 3 pm, tracks on against off, frame p50 +0.86 ms at 22 m, +0.65 ms at 110 m (nine lines a pixel, nine hashes and eight sines a line) | Measure #2638 | Over the 0.15 ms target |
+| T1-9 | **Speed after t7** (two hashes a line, a line out of reach dropped before its turns are worked out, four sines a line): skied views p50 +0.52 ms at 22 m, -0.09 at 60 m, +0.50 at 110 m, -0.03 at 400 m (GPU p50 +0.46, -0.11, +0.48, +0.18); demo 41 with no passes anywhere, total p95 +0.13 and +0.09 ms, views -0.12 to +0.27 ms (the code's size, not its work: no line is drawn there) | Measure #2639, two pairs | Over target; for the owner (0.25 ms was accepted for moguls) |
+
 ## Speed (plan v10 L4, 2026-11-27)
 
 Measured in the release game, 1920 × 1080, High (measure lane): demo 41's drawn-resort benchmark against "main #209"

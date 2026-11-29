@@ -204,6 +204,7 @@ Shader "MountainPlanner/Terrain"
         // moguls are drawn.
         struct TrailRibbonPoint { float rows; float lanes; uint packed; uint seed; };
         StructuredBuffer<TrailRibbonPoint> _TrailRibbon;
+        float _TrackOff;   // task 4.08 B2b, dev only (-tracks off): the A/B pictures
 
         // The north-west of the four ribbon points round xz and the weights towards the others; false where no trail reaches.
         bool TrailRibbonCell(float2 xz, out int at, out float2 f)
@@ -334,6 +335,7 @@ Shader "MountainPlanner/Terrain"
             #include "SnowLighting.hlsl"
             #include "Moguls.hlsl"
             #include "LampLight.hlsl"
+            #include "Tracks.hlsl"
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings
@@ -1094,6 +1096,59 @@ Shader "MountainPlanner/Terrain"
                     }
                 }
                 #endif
+                // Task 4.08 B2b (plan t1, owner 2026-11-28): ski tracks from the simulation's passes (Tracks.hlsl), on a trail's
+                // soft snow: deepest in powder, faint on hard pack, none on ice (SnowLookTracks), fewer where moguls stand
+                // (they are the tracks there). Near, the grooves tilt the snow's normal; further off their shade on the sun
+                // and sky, and the crystals they crushed; past a slot a pixel only the mean. A busy run is skied off: a
+                // chopped surface past about a hundred passes.
+                float trackSun = 1, trackSky = 1;
+                [branch] if (onTrail > 0.01 && weights[0] > 0.004 && snowLook.owned > 0.01 && snowLook.tracks > 0.01 && _TrackOff < 0.5)
+                {
+                    float own = max(snowLook.owned, 1e-3);
+                    float passes = snowLook.passes / own;
+                    float mogulShare = saturate(snowLook.moguls / own * 2);
+                    float k = saturate(snowLook.tracks) * (1 - 0.8 * mogulShare) * onTrail;
+                    [branch] if (passes > 0.5 && k > 0.01)
+                    {
+                        TrailRibbon tr;
+                        bool laid = TrailRibbonAt(i.positionWS.xz, tr);
+                        uint seed = (uint)(tr.tileShift.x * 256) | ((uint)(tr.tileShift.y * 256) << 8);
+                        bool lines = laid && tr.whole > 0.5 && tr.edge > 0.3;
+                        // t3 (gate finding T1-2, a straight edge where two segments' passes meet): the lines' passes are
+                        // smoothed over about 14 m down the trail and a lane across, so their ends straggle over that band.
+                        float linePasses = passes;
+                        [branch] if (lines && footprint < 1.4)
+                        {
+                            float2 down = tr.gradRows / max(length(tr.gradRows), 1e-6) * 7;
+                            float2 side = gradU / max(length(gradU), 1e-6) * 2.5;
+                            float2 p0 = i.positionWS.xz;
+                            linePasses = (passes + FinePassesNear(p0 + down, passes) + FinePassesNear(p0 - down, passes)
+                                + FinePassesNear(p0 + side, passes) + FinePassesNear(p0 - side, passes)) * 0.2;
+                        }
+                        TrackLook look = TrackLinesAt(trailU, tr.rows, length(tr.gradRows), passes, linePasses, footprint, seed, lines);
+                        // Skied off (t2, gate finding T1-3: 300 passes looked as 30): past about a hundred passes the lines
+                        // give way to the chop of a busy run, lumps a metre or so across, no crystals left standing.
+                        float chop = smoothstep(60, 300, passes) * k;
+                        float lineK = k * (1 - 0.5 * chop);
+                        float3 acrossT = normalize(float3(gradU.x, 0, gradU.y) + float3(1e-5, 0, 0));
+                        normals[0] = normalize(normals[0] - acrossT * clamp(look.slope * lineK, -1.2, 1.2));
+                        trackSun = 1 - lineK * look.shade;
+                        trackSky = 1 - 0.6 * lineK * look.shade;
+                        snowLook.sparkle *= 1 - 0.6 * k * look.cover;
+                        [branch] if (chop > 0.01 && footprint < 0.8)
+                        {
+                            float2 cp = i.positionWS.xz / 1.6;
+                            float c0 = ValueNoise(cp) + 0.5 * ValueNoise(cp * 2.3 + 7);
+                            float cx = ValueNoise(cp + float2(0.05, 0)) + 0.5 * ValueNoise((cp + float2(0.05, 0)) * 2.3 + 7);
+                            float cz = ValueNoise(cp + float2(0, 0.05)) + 0.5 * ValueNoise((cp + float2(0, 0.05)) * 2.3 + 7);
+                            float2 cg = float2(cx - c0, cz - c0) / (0.05 * 1.6);
+                            normals[0] = normalize(normals[0] - float3(cg.x, 0, cg.y) * (0.55 * chop * (1 - smoothstep(0.2, 0.8, footprint))));
+                        }
+                        trackSun *= 1 - 0.18 * chop;
+                        trackSky *= 1 - 0.08 * chop;
+                        snowLook.sparkle *= 1 - 0.7 * chop;
+                    }
+                }
                 // Summer: the bench is seeded and mown, a fresher, more even green; the faces fresh earth, stonier in cut.
                 // Task 4.29 PR B, by the trail's grass (SN-35): mown (to about 15 %) the even, fresher stripe; left to grow it
                 // fades into the meadow beside it, and from about 75 % (long to brush) it is that meadow, the same grass as the
@@ -1152,13 +1207,14 @@ Shader "MountainPlanner/Terrain"
                 Light sun = MainLightWithFarShadow(i.positionWS);
                 // the grooves shade only the direct sun: under a closing deck it goes, as the sun disc does (snowIn.sunDisc)
                 cordSun = CorduroyUnderCloud(cordSun, _WxCloud.x * saturate(_WxParams.x));
+                trackSun = CorduroyUnderCloud(trackSun, _WxCloud.x * saturate(_WxParams.x));   // B2b: flat light too
                 if (_CordLightOff > 0.5) { cordSun = 1; cordSky = 1; }   // dev only: the A/B pictures
                 #if defined(SNOW_MOGULS)
                 // Task 4.08 B2a: the moguls' own shade goes under a closing deck as the corduroy's does (flat light)
                 mogulSun = CorduroyUnderCloud(mogulSun, _WxCloud.x * saturate(_WxParams.x));
-                sun.shadowAttenuation *= lerp(1, cordSun * mogulSun, snowShare);   // Task 4.08 G1, B2a: the corduroy's and moguls' own shade (above)
+                sun.shadowAttenuation *= lerp(1, cordSun * mogulSun * trackSun, snowShare);   // Task 4.08 G1, B2a: the corduroy's and moguls' own shade (above)
                 #else
-                sun.shadowAttenuation *= lerp(1, cordSun, snowShare);   // Task 4.08 G1: the corduroy's own shade (above)
+                sun.shadowAttenuation *= lerp(1, cordSun * trackSun, snowShare);   // Task 4.08 G1, B2b: the corduroy's and tracks' own shade (above)
                 #endif
                 float3 view = normalize(GetWorldSpaceViewDir(i.positionWS));
                 float ndl = saturate(dot(normal, sun.direction));
@@ -1168,7 +1224,7 @@ Shader "MountainPlanner/Terrain"
                 // (1 m heightmap); creases also take a little off the sun.
                 half crease = 1 - 0.45 * saturate(fineBelow / 1.5);
                 half skyLight = TerrainSkyVisibility(i.positionWS) * crease;
-                skyLight *= lerp(1, cordSky, snowShare);   // Task 4.08 G1: the sky the corduroy's grooves don't see
+                skyLight *= lerp(1, cordSky * trackSky, snowShare);   // Task 4.08 G1: the sky the corduroy's grooves don't see
                 // The crowns hide most of the sky from the ground below them (P2-09), and past the shadow cascades,
                 // where trees cast no shadows of their own, some of the sun too.
                 float under = saturate(crown);

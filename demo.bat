@@ -482,6 +482,9 @@ echo        Rebuilds the game.
 echo   4.08 snow look B2a: moguls the season grows (rebuilds the game; close the editor first)
 echo     164 The mogul tests (.NET, then Unity's EditMode), then the drawn resort to March 14 with two runs
 echo        never groomed: Easy Street a full field, Hidden Bowl a young one, the groomed runs smooth.
+echo   4.08 snow look B2b: ski tracks from the guests' passes (rebuilds the game; close the editor first)
+echo     167 The track tests (Unity's EditMode), then the drawn resort to 3 pm on March 14: bold ski lines,
+echo        short, medium and big round turns, deepest in powder, a lumpy skied-off look on the busiest snow.
 echo   4.26 bug bash PR E: trail hover and a groomer's path (builds the game if there is none)
 echo     145 The hover and map tests, then the drawn resort on January 15 with two groomers: hover trails, then
 echo        Analysis, Grooming, Equipment and a groomer's card (only its path lit).
@@ -704,6 +707,7 @@ if /i "%CHOICE%"=="154" goto grass428
 if /i "%CHOICE%"=="119" goto snowlook408a
 if /i "%CHOICE%"=="120" goto snowlook408b
 if /i "%CHOICE%"=="164" goto moguls408
+if /i "%CHOICE%"=="167" goto tracks408
 if /i "%CHOICE%"=="155" goto grass429
 if /i "%CHOICE%"=="156" goto grassb429
 if /i "%CHOICE%"=="157" goto cardb429
@@ -1638,6 +1642,42 @@ echo     - Wait for tonight's grooming on a run you set to Nightly: its moguls a
 echo     - Under a storm deck the field goes flat, as in life.
 pause
 start "" "%GAME%" -data "%MG408%" -notitle -offline -drawnresort -groomers 6 -groomnever "Easy Street,Hidden Bowl" -simopen -simto 03-14
+pause
+goto menu
+
+:tracks408
+rem 4.08 B2b: ski tracks from the simulation's passes (TK1-TK4).
+chcp 65001 >nul
+echo.
+echo   Part 1 (Unity's EditMode, a few minutes; close Unity first): the C# twin matches the shader, more passes
+echo   draw more lines (the big round turners fewest, about 3 lines across 40 m at 3 passes), every turn fits the
+echo   slots a pixel reads, and the lines close up average to the tone from far away.
+"%UNITY%" -batchmode -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "TrackLightTests|TrailSurfaceMapTests" -testResults "%~dp0test-results\tracks408.xml" -logFile "%~dp0test-results\tracks408.log"
+findstr /r /c:"testcasecount=.* result=" "%~dp0test-results\tracks408.xml"
+echo.
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "TK408=%LOCALAPPDATA%\SkiAreaDesignChallenge-tracks408"
+if exist "%TK408%" rmdir /s /q "%TK408%"
+echo.
+echo   The drawn resort from a new game to March 14, the mountain open, six groomers, then the day run on to 3 pm,
+echo   in a scratch folder (your saves aren't touched). Easy Street and Hidden Bowl are never groomed (a dev switch,
+echo   not saved). The run takes about fifteen minutes before the view opens. Try:
+echo     - Any open trail close up and from a lift's height: pairs of ski grooves (a board's single wider one), short,
+echo       medium and now and then big round S-turns across the trail, each turn a little its own, following bends.
+echo     - Powder against packed and groomed snow: deepest lines in powder, fainter on packed, nearly none on ice.
+echo     - Easy Street: fewer lines where the moguls stand (the moguls are the tracks there).
+echo     - Where two trails meet or a segment gets busier: the lines end at different places, no straight edge.
+echo     - Fly out past 400 m: the lines become a slightly greyer, less sparkly tone that matches them close up.
+echo     - Play on: more lines through the day; tonight's grooming clears them; new snow clears them too.
+echo   The guests are few at 3 pm on the drawn resort, so its trails are lightly tracked; the second launch after
+echo   this one is the same with the tracks off, to compare.
+pause
+start "" "%GAME%" -data "%TK408%" -notitle -offline -drawnresort -groomers 6 -groomnever "Easy Street,Hidden Bowl" -simopen -simto 03-14 -simhour 15
+pause
+if exist "%TK408%" rmdir /s /q "%TK408%"
+start "" "%GAME%" -data "%TK408%" -notitle -offline -drawnresort -groomers 6 -groomnever "Easy Street,Hidden Bowl" -simopen -simto 03-14 -simhour 15 -tracks off
 pause
 goto menu
 

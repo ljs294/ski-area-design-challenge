@@ -86,6 +86,10 @@ namespace MountainPlanner.Presentation
         {
             _ring = ring; _keep = keep; _gridWidth = gridWidth; _gridHeight = gridHeight;
             Shader.SetGlobalVector(ParamsId, Vector4.zero);
+            // Task 4.08 B2b, dev only: -tracks off leaves the ski tracks out (the A/B pictures).
+            var args = System.Environment.GetCommandLineArgs();
+            int t = System.Array.IndexOf(args, "-tracks");
+            Shader.SetGlobalFloat("_TrackOff", t >= 0 && t + 1 < args.Length && args[t + 1] == "off" ? 1 : 0);
         }
 
         /// <summary>

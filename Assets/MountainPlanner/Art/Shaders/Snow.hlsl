@@ -489,6 +489,18 @@ float FineMogulsAt(float2 xz, float fallback)
     return owned > 1e-3 ? sum / owned : fallback;
 }
 
+// Task 4.08 B2b: the passes of the fine cell nearest a point (one read), or the fallback off the fine tiles or where the
+// trail owns no cell. The tracks smooth a few of these round a pixel, so their lines end along a ragged band where two
+// segments' passes differ.
+float FinePassesNear(float2 xz, float fallback)
+{
+    float2 fst, origin;
+    UNITY_BRANCH
+    if (!FineSlot(xz, fst, origin)) return fallback;
+    float4 fs = LOAD_TEXTURE2D(_FineStateAtlas, int2(origin + floor(fst + 0.5)));
+    return ((int)round(fs.r * 255) & 128) != 0 ? fs.b * 255 * 4 : fallback;
+}
+
 // The plain blend (the 8 m cells' bilinear), as the probes read it.
 SnowSurface SnowSurfaceAt(float3 positionWS) { return SnowSurfaceAt(positionWS, 1e4); }
 
