@@ -73,6 +73,29 @@ The terrain's vertex shader lifts each vertex by the total depth there: natural 
   - spring: wetter and darker, with sun cups;
   - wind-board: flat with sastrugi ridges.
 - **Moguls:** a procedural bump field (moguls about 3–5 m apart, offset by the fall line) adds both normal and a little displacement, scaled by the conditions map's mogul value.
+  As built (task 4.08 B2a, owner 2026-11-26; plan v9 after the realism review, then plan v10's prototype batches, each
+  chosen by the owner, MG9-MG16): one baked, wrapping tile (`MogulRelief`) made by skiers' turns: 16 lanes, a mogul every
+  second turn of each, staggered lane by lane; each a round dome 1.1 × wider across, its downhill face a little steeper,
+  the saddles between from the domes alone (never carved), heights and widths a little their own, the rows bending
+  gently; laid on each trail's ribbon (`TrailSurface`: rows a turn apart, 0.743 × the slope table's nearest-mogul
+  distance, 8 m at 25 % closing to 4.25 m at 100 %, the pitch along a smoothed, mitred centreline over ±5 m; lanes across
+  0.9 × the rows, both smoothed over ±10 m; each trail starts the tile at its own place). Each mogul is kept or dropped
+  whole by the distance to the painted edge at its own centre (its footprint and a 1 m strip must fit; the last ones 60 %
+  high, MG17) and faded at junctions, tight bends and the ends by the ribbon's hold there. No shade of their own on the troughs (MG15); near the camera each mogul's slopes and its own
+  shade (the shade edge softening with distance, the caster's birth checked toward the sun), parallax wherever it moves the
+  picture more than about half a pixel, in 4-10 steps (plan v11); past a few pixels a mogul, the tile's mean light, a far pixel reading only that table. A full field's
+  height (its median crest) follows the pitch along the trail (0 at 20 %, 0.2 m at 25 % to 1.25 m at 100 %) × √ the
+  simulation's amount at the mogul's own centre (smoothed for the screen over about two moguls, so no snow cell or wear
+  lane cuts one: MG18; each texel of the tile holds the step to its mogul's centre), and each mogul grows in from its own birth, so a young field is scattered low piles. Near the
+  camera each mogul bends the snow's normal and casts its own shade from 8 baked horizon directions on the ground (the
+  direct sun only, gone under a closed deck), with parallax at High; past a few pixels a mogul, a baked mean-light table
+  takes over for the share grown, so a field still reads from far away. The moguls' frame and light come from the
+  heightmap's slope (the same at any level of detail), and the snow's shine takes their slopes, so nothing of them follows
+  the camera (MG18). The ribbon is a table of its own on a 2 m lattice (`_TrailRibbon`, 16 bytes a point, a page of
+  33 × 33 a 64 m tile at the trail pages' slots), read only where moguls are drawn; the down-trail and across-trail
+  directions and sizes on the ground are the slopes of the blend of its four points round the pixel, with no screen
+  derivatives (MG19, plan v12). The tile and its textures' bytes bake on a
+  worker thread at start (about 0.6 s); the main thread only uploads them, and the moguls switch on at the frame after. No displacement yet (B3, only if the close stills look flat).
 - **Whales:** displacement alone shows them. A lighter tone in fresh machine snow fades as it ages.
 - **Run edges:** where managed depth meets natural depth, a soft berm forms by itself from the 1 m field.
 

@@ -466,6 +466,29 @@ SnowSurface SnowSurfaceAt(float3 positionWS, float edgeMetres)
     return s;
 }
 
+// Task 4.08 plan v11 M2 (review R1): the fine cells' mogul amount at a point, the owned cells' own (their share divided out,
+// so a field's edge isn't darkened toward the cells without a block), or `fallback` where no owned cell is near. The terrain
+// reads it at each mogul's centre, so a mogul grows as a whole and no cell line runs through it.
+float FineMogulsAt(float2 xz, float fallback)
+{
+    float2 fst, origin;
+    UNITY_BRANCH
+    if (!FineSlot(xz, fst, origin)) return fallback;
+    float2 fi = floor(fst), ff = fst - fi;
+    int2 t = int2(origin + fi);
+    float wq[4] = { (1 - ff.x) * (1 - ff.y), ff.x * (1 - ff.y), (1 - ff.x) * ff.y, ff.x * ff.y };
+    int2 dq[4] = { int2(0, 0), int2(1, 0), int2(0, 1), int2(1, 1) };
+    float sum = 0, owned = 0;
+    [unroll] for (int q = 0; q < 4; q++)
+    {
+        float4 fs = LOAD_TEXTURE2D(_FineStateAtlas, t + dq[q]);
+        if (((int)round(fs.r * 255) & 128) == 0) continue;
+        sum += wq[q] * fs.g;
+        owned += wq[q];
+    }
+    return owned > 1e-3 ? sum / owned : fallback;
+}
+
 // The plain blend (the 8 m cells' bilinear), as the probes read it.
 SnowSurface SnowSurfaceAt(float3 positionWS) { return SnowSurfaceAt(positionWS, 1e4); }
 

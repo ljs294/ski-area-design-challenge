@@ -66,6 +66,13 @@ namespace MountainPlanner.App
 
         System.Collections.IEnumerator RunLookShots(string list, string folder)
         {
+            // Task 4.08 plan v10 L4 (review P2: the benchmark path never draws a mogul), dev only: -lookbench <out.json> holds
+            // each view 600 frames before its picture and writes their frame and GPU times, so a mogul field's cost is measured
+            // where it's on screen (moguls off: the same run without -groomnever).
+            string[] args = Environment.GetCommandLineArgs();
+            int benchAt = Array.IndexOf(args, "-lookbench");
+            string benchPath = benchAt >= 0 && benchAt + 1 < args.Length ? args[benchAt + 1] : null;
+            var bench = benchPath != null ? new System.Text.StringBuilder() : null;
             yield return WaitForCaptureReady();
             // Task 4.08 G1: with -simto, the pictures wait for the date and are taken on the paused world (the groomed night's
             // corduroy, without a save and reopen between).
@@ -133,8 +140,28 @@ namespace MountainPlanner.App
                     Application.Quit(1);
                     yield break;
                 }
+                if (bench != null)
+                {
+                    QualitySettings.vSyncCount = 0;
+                    Application.targetFrameRate = -1;
+                    if (Camera != null) Camera.InputEnabled = false;
+                    for (int i = 0; i < 120; i++) yield return null;   // settle at the open frame rate
+                    using var stats = new FrameStats();
+                    stats.Reset();
+                    for (int f = 0; f < 600; f++)
+                    {
+                        yield return null;
+                        stats.Record(Time.unscaledDeltaTime, FrameStats.SampleGpuMs());
+                    }
+                    stats.Stop();
+                    var s = stats.Summarise();
+                    bench.Append(bench.Length == 0 ? "" : ",\n").Append("    {\"name\": \"").Append(shot.Name).Append("\", \"frames\": ")
+                         .Append(JsonUtility.ToJson(s, false)).Append('}');
+                    Debug.Log(FormattableString.Invariant($"[LookBench] {shot.Name}: frame p50 {s.p50Ms:F2} p95 {s.p95Ms:F2} ms, gpu p50 {s.gpuP50Ms:F2} p95 {s.gpuP95Ms:F2} ms"));
+                }
                 LogSnowTypesOnScreen(shot.Name);
                 LogCorduroyOnScreen(shot.Name);
+                LogMogulsOnScreen(shot.Name);
                 string path = Path.Combine(folder, shot.Name + ".png");
                 ScreenCapture.CaptureScreenshot(path);
                 yield return null;
@@ -143,6 +170,9 @@ namespace MountainPlanner.App
                 taken++;
             }
             Debug.Log($"[SnowTypes] {taken} pictures in {folder}");
+            if (bench != null)
+                File.WriteAllText(benchPath, "{\n  \"screen\": [" + Screen.width + ", " + Screen.height + "],\n  \"quality\": \"" +
+                                             QualitySettings.names[QualitySettings.GetQualityLevel()] + "\",\n  \"views\": [\n" + bench + "\n  ]\n}\n");
             Shader.SetGlobalFloat(CordLightOffId, 0);
             Application.Quit();
         }
@@ -236,6 +266,41 @@ namespace MountainPlanner.App
                     if (listedOn < 24 && (i + j) % 2 == 0) { on.Append(at); listedOn++; }
                 }
             Debug.Log(FormattableString.Invariant($"[SnowTypes] {tag} corduroy: {groomed} of {ground} ground points groomed ({trail} on trail snow), mean wear {(groomed > 0 ? wear / groomed : 0):F2}; groomed at:{on}; off the trails at:{off}"));
+        }
+
+        /// <summary>
+        /// Task 4.08 B2a (V3: a still must show what its caption says): the simulation's moguls under a 32 × 18 grid of the
+        /// screen: the share of the ground points on mogul snow (an amount over 1 %, the shader's floor), their mean and
+        /// largest amount (0-1), and a few of the points (screen fractions) where they are, so a mogul still with none on
+        /// screen can't go out.
+        /// </summary>
+        void LogMogulsOnScreen(string tag)
+        {
+            var cam = Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null;
+            var fine = _resort?.States?.Fine;
+            if (cam == null || fine == null) { Debug.Log($"[SnowTypes] {tag} moguls: no fine snow to read"); return; }
+            int ground = 0, trail = 0, mogul = 0, listed = 0, top = 0;
+            float sum = 0;
+            var at = new System.Text.StringBuilder();
+            for (int j = 0; j < 18; j++)
+                for (int i = 0; i < 32; i++)
+                {
+                    float fx = (i + 0.5f) / 32, fy = (j + 0.5f) / 18;
+                    var ray = cam.ScreenPointToRay(new Vector3(fx * Screen.width, (1 - fy) * Screen.height, 0));
+                    float along = Camera.GroundAlong(ray, 30000);
+                    if (float.IsNaN(along)) continue;
+                    var g = ray.GetPoint(along);
+                    ground++;
+                    var st = fine.StateAt(g.x, g.z);
+                    if (st.Type < 0) continue;
+                    trail++;
+                    if (st.Moguls < 3) continue;   // 1 % of 255: the shader draws from 0.004 (of 1), a byte of 1
+                    mogul++;
+                    sum += st.Moguls / 255f;
+                    top = Math.Max(top, st.Moguls);
+                    if (listed < 24 && (i + j) % 2 == 0) { at.Append(FormattableString.Invariant($" ({fx:F3}, {fy:F3})")); listed++; }
+                }
+            Debug.Log(FormattableString.Invariant($"[SnowTypes] {tag} moguls: {mogul} of {ground} ground points ({(ground > 0 ? 100f * mogul / ground : 0):F0} %; {trail} on trail snow), mean amount {(mogul > 0 ? sum / mogul : 0):F2}, largest {top / 255f:F2}; at:{at}"));
         }
 
         /// <summary>Each stripe on the picture (fractions from the top left), logged right before the capture so the camera has

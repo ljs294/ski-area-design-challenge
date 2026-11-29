@@ -158,6 +158,7 @@ namespace MountainPlanner.App.Flow
             "-linecheck",    // task 4.26 BB4
             "-paintwhale",   // task 4.08 PR A
             "-snowtypes", "-lookshots",    // task 4.08 PR B
+            "-groomnever",   // task 4.08 B2a: a dev run with a run left ungroomed never saves it
         };
 
         void UpdateSaves(Keyboard keys)

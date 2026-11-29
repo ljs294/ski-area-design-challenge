@@ -194,6 +194,96 @@ Shader "MountainPlanner/Terrain"
             return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
         }
 
+        // Task 4.08 B2a (plan v12, findings W2, W3): the mogul ribbon (TrailSurface's, TrailSurfaceMap's _TrailRibbon), a table
+        // of its own on the lattice's even points (2 m apart), 33 × 33 a page (a tile's and its east and south neighbours'
+        // first) at the trail pages' slots. Per point: the moguls counted down the trail and the lanes counted across it (full
+        // floats, continuous round bends: the moguls' places), then a byte each (TrailSurface.PackRibbon) the ribbon's hold
+        // (0 where two trails meet, in tight bends, past the ends and wherever the ribbon isn't carried on over the cells
+        // round), the distance to the painted edge (eighths of a metre), the rows' spacing (from 2 m, 32nds) and the trail's
+        // smoothed pitch (200ths); then the trail's seed for the mogul tile (0 where no ribbon is laid). Read only where
+        // moguls are drawn.
+        struct TrailRibbonPoint { float rows; float lanes; uint packed; uint seed; };
+        StructuredBuffer<TrailRibbonPoint> _TrailRibbon;
+
+        // The north-west of the four ribbon points round xz and the weights towards the others; false where no trail reaches.
+        bool TrailRibbonCell(float2 xz, out int at, out float2 f)
+        {
+            at = 0;
+            f = 0;
+            UNITY_BRANCH
+            if (_TrailParams.x < 0.5) return false;
+            float2 p = float2(xz.x - _TrailRect.x, _TrailRect.y - xz.y);   // lattice columns east, rows south
+            float2 tile = floor(p / 64);
+            int2 cell = int2(tile) - int2(_TrailRect.zw);
+            int2 size = int2(_TrailParams.yz);
+            if (any(cell < 0) || any(cell >= size)) return false;
+            int slot = _TrailPages[cell.y * size.x + cell.x];
+            if (slot < 0) return false;
+            float2 q = (p - tile * 64) * 0.5;
+            int2 i = clamp(int2(q), 0, 31);
+            f = q - i;
+            at = slot * 1089 + i.y * 33 + i.x;
+            return true;
+        }
+
+        // x the hold, y the edge distance (m), z the rows' spacing (m), w the pitch. C# twin: TrailSurface.RibbonHold, ...
+        float4 TrailRibbonUnpack(uint v)
+        {
+            return float4((v & 255u) / 255.0, ((v >> 8) & 255u) * 0.125, 2 + ((v >> 16) & 255u) / 32.0, (v >> 24) / 200.0);
+        }
+
+        // The ribbon at a point: the blend of its cell's four points; the rows' and lanes' slopes over the cell, a metre of
+        // local x and z (the blend's own, so the moguls' directions and sizes on the ground need no screen derivatives:
+        // owner 2026-11-28, "grab slope about the centerline"); the tile's start for the trail, from the seed of the corner
+        // the ribbon holds most at (the nearest on a tie; review R4); and whether the cell is one ribbon carried on (the same
+        // trail's at all four points, its rows and lanes no more than TrailSurface.RibbonBreak from the first's). Where it
+        // isn't, the blend means nothing and no mogul is drawn (the hold is 0 there). C# twin: TrailSurface.RibbonAt.
+        struct TrailRibbon { float rows; float lanes; float hold; float edge; float spacing; float pitch; float2 gradRows; float2 gradLanes; float2 tileShift; float whole; };
+
+        bool TrailRibbonAt(float2 xz, out TrailRibbon r)
+        {
+            r = (TrailRibbon)0;
+            r.spacing = 4;
+            int at;
+            float2 f;
+            if (!TrailRibbonCell(xz, at, f)) return false;
+            TrailRibbonPoint pa = _TrailRibbon[at], pb = _TrailRibbon[at + 1], pc = _TrailRibbon[at + 33], pd = _TrailRibbon[at + 34];
+            r.rows = lerp(lerp(pa.rows, pb.rows, f.x), lerp(pc.rows, pd.rows, f.x), f.y);
+            r.lanes = lerp(lerp(pa.lanes, pb.lanes, f.x), lerp(pc.lanes, pd.lanes, f.x), f.y);
+            // Columns run east (local +x) and rows south (local -z), 2 m a step.
+            r.gradRows = float2(lerp(pb.rows - pa.rows, pd.rows - pc.rows, f.y), -lerp(pc.rows - pa.rows, pd.rows - pb.rows, f.x)) * 0.5;
+            r.gradLanes = float2(lerp(pb.lanes - pa.lanes, pd.lanes - pc.lanes, f.y), -lerp(pc.lanes - pa.lanes, pd.lanes - pb.lanes, f.x)) * 0.5;
+            float4 ua = TrailRibbonUnpack(pa.packed), ub = TrailRibbonUnpack(pb.packed), uc = TrailRibbonUnpack(pc.packed), ud = TrailRibbonUnpack(pd.packed);
+            float4 u = lerp(lerp(ua, ub, f.x), lerp(uc, ud, f.x), f.y);
+            r.hold = u.x;
+            r.edge = u.y;
+            r.spacing = u.z;
+            r.pitch = u.w;
+            float4 wq = float4((1 - f.x) * (1 - f.y), f.x * (1 - f.y), (1 - f.x) * f.y, f.x * f.y);
+            float4 hq = float4(ua.x, ub.x, uc.x, ud.x) + 1e-3 * wq;
+            uint seed = hq.x >= max(hq.y, max(hq.z, hq.w)) ? pa.seed : hq.y >= max(hq.z, hq.w) ? pb.seed : hq.z >= hq.w ? pc.seed : pd.seed;
+            r.tileShift = float2(seed & 255u, (seed >> 8) & 255u) / 256.0;
+            float3 rowsOff = abs(float3(pb.rows, pc.rows, pd.rows) - pa.rows), lanesOff = abs(float3(pb.lanes, pc.lanes, pd.lanes) - pa.lanes);
+            bool one = pa.seed != 0u && pb.seed == pa.seed && pc.seed == pa.seed && pd.seed == pa.seed
+                       && max(max(rowsOff.x, rowsOff.y), rowsOff.z) <= 1.75 && max(max(lanesOff.x, lanesOff.y), lanesOff.z) <= 1.75;
+            r.whole = one ? 1 : 0;
+            return true;
+        }
+
+        // Plan v11 (owner 2026-11-27, "clip every mogul that isn't able to fully fit"): the ribbon's hold (x) and the distance
+        // to the painted edge (y, m) at a mogul's centre, read there (not taken from the pixel's own cell), so every pixel of
+        // a mogul keeps or drops it alike. One packed word a point (findings W4).
+        float2 TrailRibbonHoldEdgeAt(float2 xz)
+        {
+            int at;
+            float2 f;
+            if (!TrailRibbonCell(xz, at, f)) return 0;
+            uint a = _TrailRibbon[at].packed, b = _TrailRibbon[at + 1].packed, c = _TrailRibbon[at + 33].packed, d = _TrailRibbon[at + 34].packed;
+            float2 ha = float2((a & 255u) / 255.0, ((a >> 8) & 255u) * 0.125), hb = float2((b & 255u) / 255.0, ((b >> 8) & 255u) * 0.125);
+            float2 hc = float2((c & 255u) / 255.0, ((c >> 8) & 255u) * 0.125), hd = float2((d & 255u) / 255.0, ((d >> 8) & 255u) * 0.125);
+            return lerp(lerp(ha, hb, f.x), lerp(hc, hd, f.x), f.y);
+        }
+
         // The crown map (P2-09, ForestRenderer.BuildCrownMap): the share of the ground under tree crowns, 2 m over the
         // core and 6 m over the ring. -1 when there's no forest yet, which keeps the cover map's stand look.
         TEXTURE2D(_CrownMapCore); SAMPLER(sampler_CrownMapCore);
@@ -229,6 +319,7 @@ Shader "MountainPlanner/Terrain"
             #pragma fragment Frag
             #pragma multi_compile_fragment _ WX_AIR WX_VEIL   // task 4.06: the weather's fog while something's in the air; only its snow-line veil while the screen pass draws the air (WeatherView)
             #pragma multi_compile_fragment _ SNOW_SPARKLE   // task 4.08 PR B: the snow's twinkle in direct sun (WeatherView; was 4.06's WX_GLINT)
+            #pragma multi_compile_fragment _ SNOW_MOGULS   // task 4.08 B2a: the moguls, only while the fine snow holds any (FineSnowAtlas); off, the code is as it was before them
             #pragma multi_compile_local _ _SNOW_SHELL   // task 4.07 PR A3 round 3: the snow shell over the ground (TerrainTiles)
             #pragma target 4.5
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
@@ -241,6 +332,7 @@ Shader "MountainPlanner/Terrain"
             #include "FarShadow.hlsl"
             #include "InfoLayers.hlsl"
             #include "SnowLighting.hlsl"
+            #include "Moguls.hlsl"
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings
@@ -682,6 +774,11 @@ Shader "MountainPlanner/Terrain"
                     gradU = abs(det) > 1e-8 ? float2(du_x * dy.y - du_y * dx.y, du_y * dx.x - du_x * dy.x) / det : float2(1, 0);
                     trailUPerPixel = abs(du_x) + abs(du_y);
                 }
+                #if defined(SNOW_MOGULS)
+                // Task 4.08 B2a (plan v12, findings W3): the ground's size on screen, for the mogul tile's blur: the one thing of
+                // the moguls' taken outside the branches. Their directions come from the ribbon's own points (TrailRibbonAt).
+                float2 mogulPosDx = ddx(i.positionWS.xz), mogulPosDy = ddy(i.positionWS.xz);
+                #endif
                 float onTrail = saturate(trail.r);
                 float earth = onTrail * smoothstep(0.08, 0.4, abs(trail.g));
                 float earthFace = earth * smoothstep(0.35, 0.7, trail.a);
@@ -876,6 +973,126 @@ Shader "MountainPlanner/Terrain"
                     cordSky = 1 - CordSkyLoss * ridges;
                     }
                 }
+                // Task 4.08 B2a (SN-17 v4; owner 2026-11-26, plan v9; plan v11 after the owner's findings 2026-11-27; plan v12,
+                // owner 2026-11-28: "can we not just grab slope about the centerline rather than complex derivatives?"): the
+                // simulation's moguls on the trail's ribbon, each a whole mogul of the snow map. Everything is inside the branch:
+                // a pixel with no moguls pays for the test alone. The ribbon's four points round the pixel (TrailRibbonAt) give
+                // its rows and lanes, their directions and rates on the ground (the blend's own slopes, no screen derivatives),
+                // the spacing, the pitch and the trail's place in the tile. Each pixel finds its mogul's centre (the tile's step
+                // to it, through the inverse of those rates) and reads there the simulation's amount (R1: a mogul grows as a
+                // whole, no cell line through it), the ribbon's hold (junctions, bends, ends) and the distance to the painted
+                // edge, which keeps or drops the mogul whole and lowers the ones nearest the edge (MogulFit, owner: "clip every
+                // mogul that isn't able to fully fit"). Its height by the ribbon's smoothed pitch, its frame and the sun's angle
+                // from the heightmap's wide slope (R5: nothing follows the mesh's level of detail); near, its slopes on the
+                // snow's normal and its own shade on the sun, with parallax wherever it shows (R7); past a few pixels a mogul,
+                // the tile's mean light. No other shade on the troughs (owner 2026-11-27, plan v10 batch 5).
+                #if defined(SNOW_MOGULS)
+                float mogulSun = 1;
+                float3 mogulDebug = 0;      // -mogulsdebug (dev): the field's height ÷ 1 m, the growth, the amount
+                float3 mogulTilt = 0;       // plan v11 M3 (R6): the moguls' tilt, which the snow's mirror takes too
+                float2 mogulWide = 0;       // the heightmap's wide slope, kept for the shine below (findings W7)
+                bool mogulHasWide = false;
+                float mogulAmount = snowLook.moguls / max(snowLook.owned, 1e-3);   // R1: the owned cells' own, not darkened at an edge
+                [branch] if (onTrail > 0.01 && weights[0] > 0.004 && mogulAmount > 0.004 && _MogulParams.x > 0.5)
+                {
+                    TrailRibbon ribbon;
+                    bool laid = TrailRibbonAt(i.positionWS.xz, ribbon);
+                    [branch] if (laid && ribbon.whole > 0.5)
+                    {
+                        float S = ribbon.spacing;
+                        // The tile's down (rows) and across (lanes) rates on the ground, a metre, held to the ribbon's own (a row
+                        // a spacing, a lane MogulAspect of one): squeezed or stretched round a bend by no more than 2.5 (R9).
+                        float2 gradRows = ribbon.gradRows + float2(0, 1e-7), gradA = ribbon.gradLanes + float2(1e-7, 0);
+                        float rateB = length(gradRows), rateA = length(gradA);
+                        gradRows *= clamp(rateB, 0.4 / S, 2.5 / S) / rateB;
+                        gradA *= clamp(rateA, 0.4 / (MogulAspect * S), 2.5 / (MogulAspect * S)) / rateA;
+                        rateB = length(gradRows);
+                        rateA = length(gradA);
+                        // The mogul tile's coordinates (across and down, in moguls, a tile of MogulTileMoguls, from the trail's
+                        // own place) and their size on screen, for the tile's blur.
+                        float2 mogulUV = float2(ribbon.lanes, ribbon.rows) / MogulTileMoguls + ribbon.tileShift;
+                        float2 mogulDx = float2(dot(gradA, mogulPosDx), dot(gradRows, mogulPosDx)) / MogulTileMoguls;
+                        float2 mogulDy = float2(dot(gradA, mogulPosDy), dot(gradRows, mogulPosDy)) / MogulTileMoguls;
+                        mogulWide = HeightGradient(i.uv);
+                        mogulHasWide = true;
+                        float3 nWide = normalize(float3(-mogulWide.x - i.liftSlope.x, 1, -mogulWide.y - i.liftSlope.y));
+                        // The tile's across (a) and down (b) directions on the ground.
+                        float3 eA = float3(gradA.x, 0, gradA.y), eB = float3(gradRows.x, 0, gradRows.y);
+                        eA = normalize(eA - nWide * dot(eA, nWide) + float3(1e-6, 0, 0));
+                        eB = normalize(eB - nWide * dot(eB, nWide) + float3(0, 0, 1e-6));
+                        float perPixel = footprint / S;   // moguls a pixel
+                        float nearW = 1 - smoothstep(MogulFarFrom, MogulFarTo, perPixel);
+                        float3 L = GetMainLight().direction;
+                        float ln = dot(L, nWide);
+                        float3 Lt = L - nWide * ln;
+                        float sa = dot(Lt, eA), sb = dot(Lt, eB);
+                        float tanSun = ln / max(length(float2(sa, sb)), 1e-4);
+                        float az = atan2(sb, sa);
+                        az += az < 0 ? 6.2831853 : 0;
+                        // The field here as a whole (the far tone, the parallax's depth): the pixel's own amount, hold and edge.
+                        float bornShare = MogulBornShare(mogulAmount);
+                        float Hhere = MogulHeightMetres(mogulAmount, ribbon.pitch) * saturate(ribbon.hold) * MogulFit(ribbon.edge, S, 1);
+                        // Plan v10 review P4: a far pixel pays for the far table only, a near one for the tile's reads only.
+                        float nearSun = 1, farSun = 1;
+                        [branch] if (nearW > 0.001)
+                        {
+                            float2 uv = mogulUV;
+                            // Plan v11 M3 (R7; kept by the owner 2026-11-28): parallax wherever it moves the picture more than
+                            // about half a pixel (crests and troughs then move against each other as real ones do, at a lift's
+                            // height too), never cut by the eye's distance.
+                            [branch] if (_MogulParams.y > 0.5 && nearW > 0.5 && Hhere * bornShare > 0.01)
+                            {
+                                float3 toEye = normalize(GetWorldSpaceViewDir(i.positionWS));
+                                float vn = max(dot(toEye, nWide), 0.2);
+                                float shiftPixels = Hhere * bornShare * sqrt(saturate(1 - vn * vn)) / vn / max(footprint, 1e-4);
+                                float wPar = smoothstep(0.5, MogulParallaxPixels, shiftPixels);
+                                [branch] if (wPar > 0.01)
+                                {
+                                    // Down into the snow (away from the eye), in tile uv a metre of depth.
+                                    float2 perDepth = -float2(dot(toEye, eA) * rateA, dot(toEye, eB) * rateB) / vn / MogulTileMoguls;
+                                    float steps = round(lerp(MogulParallaxStepsMin, MogulParallaxStepsMax, saturate(1 - vn)));
+                                    float2 deep = MogulParallax(uv, perDepth, Hhere * bornShare, mogulDx, mogulDy, steps);
+                                    uv = lerp(uv, deep, wPar);
+                                }
+                            }
+                            float4 relief = SAMPLE_TEXTURE2D_GRAD(_MogulRelief, sampler_MogulRelief, uv, mogulDx, mogulDy);
+                            // The mogul's own: its birth, the step to its centre (lanes, rows) and its width (MogulRelief, plan v11).
+                            float4 own = SAMPLE_TEXTURE2D_GRAD(_MogulBirth, sampler_MogulRelief, uv, mogulDx, mogulDy);
+                            float detM = gradA.x * gradRows.y - gradA.y * gradRows.x;
+                            float2 toCentre = abs(detM) > 1e-8 ? float2(own.g * gradRows.y - own.b * gradA.y, own.b * gradA.x - own.g * gradRows.x) / detM : 0;
+                            float2 holdEdge = TrailRibbonHoldEdgeAt(i.positionWS.xz + toCentre);
+                            float holdAtCentre = saturate(holdEdge.x);
+                            float edgeAtCentre = holdEdge.y;
+                            float amountAtCentre = FineMogulsAt(i.positionWS.xz + toCentre, mogulAmount);
+                            float H = MogulHeightMetres(amountAtCentre, ribbon.pitch) * holdAtCentre * MogulFit(edgeAtCentre, S, own.a);
+                            float ratio = H / S;
+                            // Each mogul grown from its birth (MR6): a young field its first-born moguls, low scattered piles.
+                            float born = MogulBorn(amountAtCentre, own.r);
+                            // The height's gradient on the ground (m a metre): its slopes a mogul × the moguls a metre.
+                            float2 gradH = H * born * (relief.g * gradA + relief.b * gradRows);
+                            mogulTilt = float3(gradH.x, 0, gradH.y) * nearW;
+                            normals[0] = normalize(normals[0] - mogulTilt);
+                            // The mogul's own shade, only where the sun is low enough for a mogul this tall to cast any
+                            // (findings W6: the tile's tallest horizon is _MogulParams.w, so past it the three reads would
+                            // answer 1 and are skipped; the picture is the same).
+                            float ratioBorn = ratio * born;
+                            [branch] if (tanSun - _MogulParams.w * ratioBorn < MogulShadowSoftAt(ratioBorn, perPixel))
+                            {
+                                // P7: the shade's caster is the mogul toward the sun (half the nearest moguls' distance on): a
+                                // young pile takes no shade from a neighbour not grown yet.
+                                float2 toSun = float2(sa, sb) / max(length(float2(sa, sb)), 1e-4) * (0.5 * MogulNeighbour * S);
+                                float2 casterUV = uv + float2(toSun.x * rateA, toSun.y * rateB) / MogulTileMoguls;
+                                float caster = MogulBorn(amountAtCentre, SAMPLE_TEXTURE2D_GRAD(_MogulBirth, sampler_MogulRelief, casterUV, mogulDx, mogulDy).r);
+                                float shadeRatio = ratio * min(born, caster);
+                                nearSun = MogulSunShadow(tanSun, MogulHorizon(uv, mogulDx, mogulDy, az), shadeRatio, MogulShadowSoftAt(shadeRatio, perPixel));
+                            }
+                            mogulDebug = float3(H, born, amountAtCentre);
+                        }
+                        [branch] if (nearW < 0.999) farSun = MogulFarTone(tanSun, az, Hhere / S * bornShare);
+                        mogulSun = lerp(farSun, nearSun, nearW);
+                    }
+                }
+                #endif
                 // Summer: the bench is seeded and mown, a fresher, more even green; the faces fresh earth, stonier in cut.
                 // Task 4.29 PR B, by the trail's grass (SN-35): mown (to about 15 %) the even, fresher stripe; left to grow it
                 // fades into the meadow beside it, and from about 75 % (long to brush) it is that meadow, the same grass as the
@@ -935,7 +1152,13 @@ Shader "MountainPlanner/Terrain"
                 // the grooves shade only the direct sun: under a closing deck it goes, as the sun disc does (snowIn.sunDisc)
                 cordSun = CorduroyUnderCloud(cordSun, _WxCloud.x * saturate(_WxParams.x));
                 if (_CordLightOff > 0.5) { cordSun = 1; cordSky = 1; }   // dev only: the A/B pictures
+                #if defined(SNOW_MOGULS)
+                // Task 4.08 B2a: the moguls' own shade goes under a closing deck as the corduroy's does (flat light)
+                mogulSun = CorduroyUnderCloud(mogulSun, _WxCloud.x * saturate(_WxParams.x));
+                sun.shadowAttenuation *= lerp(1, cordSun * mogulSun, snowShare);   // Task 4.08 G1, B2a: the corduroy's and moguls' own shade (above)
+                #else
                 sun.shadowAttenuation *= lerp(1, cordSun, snowShare);   // Task 4.08 G1: the corduroy's own shade (above)
+                #endif
                 float3 view = normalize(GetWorldSpaceViewDir(i.positionWS));
                 float ndl = saturate(dot(normal, sun.direction));
                 float3 h = normalize(sun.direction + view);
@@ -968,9 +1191,18 @@ Shader "MountainPlanner/Terrain"
                     // The mirror is the ground's wide shape, not the mesh's facets (R12: a tight highlight on lidar facets tore).
                     [branch] if (snowLook.sheen * shineFade > 0.01 && smoothShade <= 0.01)
                     {
-                        float2 gWide = HeightGradient(i.uv);
+                        float2 gWide;
+                        #if defined(SNOW_MOGULS)
+                        [branch] if (mogulHasWide) gWide = mogulWide; else   // findings W7: the moguls looked it up already
+                        #endif
+                        gWide = HeightGradient(i.uv);
                         snowIn.normalSmooth = normalize(lerp(n, normalize(float3(-gWide.x - i.liftSlope.x, 1, -gWide.y - i.liftSlope.y)), 0.85));
                     }
+                    // Task 4.08 plan v11 M3 (R6): the mirror takes the moguls' own tilt, so a glossy field's shine breaks over each
+                    // mogul and moves with it, not over them as a sheet.
+                    #if defined(SNOW_MOGULS)
+                    snowIn.normalSmooth = normalize(snowIn.normalSmooth - mogulTilt);
+                    #endif
                     snowIn.view = view;
                     snowIn.sunDir = sun.direction;
                     snowIn.sunLight = sun.color * sun.shadowAttenuation;
@@ -992,6 +1224,10 @@ Shader "MountainPlanner/Terrain"
                 // The earth's lines, on the ground and on the snow shell alike (owner, 2026-11-17: the real ground's contours show
                 // through the snow). earthY is the earth's height under the pixel, so a line is where the bare earth's is.
                 lit = ApplyContours(lit, i.earthY, ContourElevation(i.uv, i.earthY));
+                #if defined(SNOW_MOGULS)
+                // -mogulsdebug (MogulRelief.Debug, dev): the trails show the moguls' height (red, ÷ 1 m), growth (green) and amount (blue).
+                if (_MogulParams.z > 0.5 && onTrail > 0.01) return half4(mogulDebug, 1);
+                #endif
                 lit = MixFog(lit, i.fog);
                 return half4(ApplyHaze(lit, i.positionWS), 1);
             }

@@ -138,7 +138,7 @@ namespace MountainPlanner.Simulation
         public readonly int DriftWind, DriftWindSpan, DriftShareMax, DriftSteps, DriftExposedRise;
         public readonly int PowderNewUm, WetPowderWetBulb, RefreezeSkin, RefreezeHours, CornCycles, CornWindowDays;
         public readonly int[] QualityBase;
-        public readonly int QualityAgePerHour, QualityAgeFloor, SeedDensity, SkylineFade;
+        public readonly int QualityAgePerHour, QualityAgeFloor, SeedDensity, SkylineFade, MogulBuryMm;
 
         public SnowRules(Pacing p)
         {
@@ -152,7 +152,7 @@ namespace MountainPlanner.Simulation
             RefreezeHours = p.SnowRefreezeHours; CornCycles = p.CornCycles; CornWindowDays = p.CornWindowDays;
             QualityBase = (int[])p.QualityBase.Clone();
             QualityAgePerHour = p.QualityAgePerHour; QualityAgeFloor = p.QualityAgeFloor;
-            SeedDensity = p.SeedDensity; SkylineFade = p.SkylineFade;
+            SeedDensity = p.SeedDensity; SkylineFade = p.SkylineFade; MogulBuryMm = p.MogulBuryMm;
         }
 
         /// <summary>SN-09 v2: the energy's numbers from Pacing (the default set is <see cref="SnowTuning.Default"/>).</summary>
