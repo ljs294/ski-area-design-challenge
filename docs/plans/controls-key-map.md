@@ -99,7 +99,7 @@ Live while a tool is armed, which happens only with the tray open. All rebindabl
 | Ctrl+Z | Undo the last stroke, while painting |
 | Page Up / Page Down | The tower in hand or the selected tower up or down 5 ft |
 | Page Up / Page Down | The terminal in hand up or down 1 ft (P3-09, LT19) |
-| , / . (Shift: 45°), Shift + wheel | Turn the bottom terminal in hand 5° (a wheel notch 15°; P3-09, LT21) |
+| , / . (Shift: 45°), Ctrl+wheel (Ctrl+Shift: fine) | Turn the bottom terminal or the building in hand 5° (a Ctrl+wheel notch 15°, Ctrl+Shift+wheel 1°; the plain wheel always zooms; P3-09 LT21, task 4.32 BP-03, BF3) |
 | Enter | Remove lift: remove the selected lift (P3-09) |
 | , / . (Shift: 50 ft) | Slide the tower in hand or the selected tower down or up the line 5 ft (P3-09, LF-04, LT17; claimed in turn with the terminal turn) |
 | Enter | Towers by hand: place the tower in hand; with the line finished, go on to the review (P3-09) |

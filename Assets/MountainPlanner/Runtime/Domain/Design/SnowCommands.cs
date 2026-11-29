@@ -286,10 +286,14 @@ namespace MountainPlanner.Domain.Design
         public ulong Source { get; }
         public HouseFoundation Foundation { get; }
         public int CompressorCfm { get; }
+        /// <summary>Task 4.32 BF2: the pad's level against the ground's mean, clamped into <see cref="BuildingLevel"/>.</summary>
+        public int LevelOffsetMm { get; }
 
         public AddPumpHouse(long baseRevision, string name, PointMm centre, int bearingCentideg, ulong source,
-                            HouseFoundation foundation = HouseFoundation.Flatten, int compressorCfm = SnowRules.DefaultCompressorCfm) : base(baseRevision)
+                            HouseFoundation foundation = HouseFoundation.Flatten, int compressorCfm = SnowRules.DefaultCompressorCfm,
+                            int levelOffsetMm = 0) : base(baseRevision)
         {
+            LevelOffsetMm = BuildingLevel.Clamp(levelOffsetMm);
             Name = name;
             Centre = centre;
             BearingCentideg = ((bearingCentideg % 36000) + 36000) % 36000;
@@ -307,7 +311,7 @@ namespace MountainPlanner.Domain.Design
             var mint = new IdMint(doc);
             string name = string.IsNullOrWhiteSpace(Name) ? $"Pump house {net.Houses.Count + 1}" : Name.Trim();
             var house = new PumpHouse(mint.PumpHouse(), name, Centre, BearingCentideg, SnowRules.HouseLengthMm, SnowRules.HouseWidthMm,
-                                      Source, CompressorCfm, Foundation);
+                                      Source, CompressorCfm, Foundation, LevelOffsetMm);
             if (HouseOverlap(net, house) is string o) return Invalid(doc, o);
             var node = new SnowNode(mint.SnowNode(), SnowNodeKind.House, Centre, net.Houses.Count + 1, Source, PumpSpec.House, house: house.Id);
             net = net.Put(house).Put(node);

@@ -461,6 +461,13 @@ echo        green metal roofs, honey wood ramps; one black seat pad and a taller
 echo        booster and the ski patrol hut. Rebuilds the game (close the editor first), then four pictures (the
 echo        buildings by day and in snow, the patrol hut, a fixed quad's top with its chairs; waits for a free
 echo        GPU slot) and opens the game on the test mountain with the five buildings placed (-buildings, dev).
+echo   4.32 building placement: place buildings CS2-style (rebuilds the game)
+echo     166 Rebuilds the game (close the editor first) and opens the test mountain in summer by the open
+echo        grass. Toolbox, Infrastructure: Garage or Patrol hut rides the pointer, green or red with its
+echo        price beside it; Ctrl+wheel turns it 15 degrees, Ctrl+Shift+wheel 1 degree, and the plain wheel
+echo        still zooms. Page Up/Down raise or lower it a foot. Click places it on a level pad (the tool stays armed; Esc closes it, Ctrl+Z
+echo        takes one back). Snowmaking, Pump house: the same feel, one click, always a level pad. New lift:
+echo        the bottom terminal turns with Ctrl+wheel too. Save and reopen to see them kept.
 echo   4.29 trail grass PR A: grass grows on a trail, a skied winter kills it, mowing keeps it short (.NET only)
 echo     155 The grass and save tests, then two label years on the test mountain from bare ground (a few
 echo        minutes): two natural twins, the first mown every autumn; each one's grass every October 1 and April,
@@ -713,6 +720,7 @@ if /i "%CHOICE%"=="160" goto buildings450game
 if /i "%CHOICE%"=="162" goto liftextras450
 if /i "%CHOICE%"=="163" goto lights450
 if /i "%CHOICE%"=="165" goto t3import450
+if /i "%CHOICE%"=="166" goto place432
 if /i "%CHOICE%"=="142" goto crashnotice
 if /i "%CHOICE%"=="143" goto typing
 if /i "%CHOICE%"=="140" goto trailcards
@@ -2529,7 +2537,7 @@ echo   Pick the type in the menu (Type, Chair or Cabin, Model), Towers Automatic
 echo   Detachable chair is the Sessellift D6 six-pack: black and white, chairs 120 ft apart that slow round each
 echo     station's rail to load and unload, then speed back onto the rope. Types greyed in the menu come later.
 echo   Click the name in the window's title (or F2) to name the lift.
-echo   1 The bottom terminal follows the pointer: Shift+wheel or , . turn it, Page Up/Down its level; click to place.
+echo   1 The bottom terminal follows the pointer: Ctrl+wheel or , . turn it, Page Up/Down its level; click to place.
 echo     It stands where you put it; its pad is levelled with cut and fill (no automatic raise any more).
 echo   2 The top terminal follows the pointer up the hill, with its level; click to fix the line.
 echo   3 The line is drawn in 3D as it grows. Automatic: the towers appear; Edit towers opens them by hand.
@@ -3301,6 +3309,14 @@ echo Taking four pictures (about a minute each; waits for a free GPU slot)...
 start "" "%T3OUT%"
 echo Opening the game on the test mountain with the buildings placed...
 start "" "%GAME%" -package "%JH2%" -notitle -buildings "%T3AT%" -season summer -view -590,-330,120,300,25
+goto done
+:place432
+call :buildplayer
+if not exist "%GAME%" goto done
+set "JH2=%LOCALAPPDATA%\SkiAreaDesignChallenge-p308\jh2km"
+if not exist "%JH2%\manifest.json" robocopy "%~dp0TestData\jackson-hole-2km" "%JH2%" /e /njh /njs /nfl /ndl >nul
+echo Opening the game on the test mountain by the open grass: Toolbox, Infrastructure...
+start "" "%GAME%" -package "%JH2%" -notitle -season summer -view -590,-330,160,300,30
 goto done
 :buildgame
 call :buildplayer

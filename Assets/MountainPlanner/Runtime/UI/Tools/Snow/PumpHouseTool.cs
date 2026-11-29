@@ -8,30 +8,30 @@ using UnityEngine;
 namespace MountainPlanner.UI.Tools
 {
     /// <summary>
-    /// Task 4.15's Pump house tool (P; HY-01, HY-05 v2, SG-06; the approved mockup's snowhouse): click its centre beside a
-    /// source's water (a pond, a dam or a lake used for snowmaking, within 300 ft of its shore), then its bearing (the long
-    /// side, at least 3 ft away), then review: a 60 × 40 ft house with a 1,000 hp pump holding 600 psi (to about 2,430 gpm
-    /// before its power runs out), the compressor (5,000 cfm by default) and its foundation. Water lines connect anywhere on
-    /// its footprint.
+    /// Task 4.15's Pump house tool (P; HY-01, HY-05 v2, SG-06; the approved mockup's snowhouse), placed CS2-style since
+    /// task 4.32 (BP-03, BP-05): the house's own model rides the pointer beside a source's water (a pond, a dam or a lake
+    /// used for snowmaking, within 300 ft of its shore), long side along the contour until Ctrl+wheel turns it (15° a notch,
+    /// Ctrl+Shift+wheel 1°); a click places it, then review: a 60 × 40 ft house with a 1,000 hp pump holding 600 psi (to about 2,430 gpm
+    /// before its power runs out) and the compressor (5,000 cfm by default). It always stands on a level pad (BP-05). Water
+    /// lines connect anywhere on its footprint.
     /// </summary>
     public sealed class PumpHouseTool : IDesignTool, IKeepsWork
     {
         public const string ToolId = "pump";
         const int FootprintSlot = 0, CentreSlot = 1, BearingSlot = 2, WaterSlot = 3;
-        const int MinBearingMm = 914;   // 3 ft
-        static readonly string[] Foundations = { "Flatten pad", "Slab" };
 
-        enum Step { Centre, Bearing, Review }
+        enum Step { Centre, Review }
 
         ToolContext _ctx;
         Step _step;
         PointMm _centre;
         int _bearing;
         SourceNear? _source;
-        HouseFoundation _foundation = HouseFoundation.Flatten;
+        bool _turned;
+        float _wheel;
+        int _levelFeet;   // BF2: Page Up / Page Down, over (+) or under the ground's mean
         int _cfm = SnowRules.DefaultCompressorCfm;
         string _name;
-        Action<int> _setFoundation;
         Action<int, string> _setCfm;
         readonly ReviewModel _review = new ReviewModel();
         readonly Vector2[] _box = new Vector2[4];
@@ -45,13 +45,11 @@ namespace MountainPlanner.UI.Tools
         {
             _ctx = context;
             var w = context.Window;
-            w.SetSteps(new[] { "Centre", "Bearing", "Review" });
+            w.SetSteps(new[] { "Place", "Review" });
             w.SetPlanShown(false);
             w.SetGoLabel("Break ground");
             w.RemoveOption("found");
             w.RemoveOption("cfm");
-            _setFoundation = w.AddSwitch("found", "Foundation", Foundations, 0, i => { _foundation = i == 0 ? HouseFoundation.Flatten : HouseFoundation.Slab; Review(); },
-                "A flattened pad cut and filled level, or a slab that follows the ground");
             _setCfm = w.AddSlider("cfm", "Compressor", SnowRules.MinCompressorCfm, SnowRules.MaxCompressorCfm, 500, _cfm,
                 v => { _cfm = v; _setCfm(v, Cfm(v)); Review(); }, "SG-06: the air its guns share. A warm-stage gun takes 56 cfm, a cold one 16");
             _setCfm(_cfm, Cfm(_cfm));
@@ -69,15 +67,26 @@ namespace MountainPlanner.UI.Tools
             w.SetName(_name);
             w.SetRenamable(Rename);
             w.SetStep(0);
-            w.SetHint("Click the pump house's centre beside a pond, a dam or a lake you use for snowmaking water (within 300 ft of its shore).");
-            w.SetKeys();
+            w.SetHint("Place the pump house beside a pond, a dam or a lake you use for snowmaking water (within 300 ft of its shore). Ctrl+wheel turns it 15°, Ctrl+Shift+wheel 1°; Page Up / Page Down raise or lower it a foot.");
+            w.SetKeys((GameAction.TerminalTurnLeft, "turn"), (GameAction.TerminalTurnRight, "turn"),
+                      (GameAction.TerminalLevelUp, "higher"), (GameAction.TerminalLevelDown, "lower"));
             w.SetMessage(null);
-            w.ShowOption("found", false);
+            _levelFeet = 0;
+            Hold(true);
             w.ShowOption("cfm", false);
             w.SetNext(false, false);
             w.SetCommit(false, false);
             w.ShowReview(null);
             _ctx.Preview.Clear();
+        }
+
+        // The house in hand takes the turn (Ctrl + wheel, BP-03) and level (Page Up / Page Down, BF2) keys.
+        void Hold(bool on)
+        {
+            _ctx.Claim(GameAction.TerminalTurnLeft, on);
+            _ctx.Claim(GameAction.TerminalTurnRight, on);
+            _ctx.Claim(GameAction.TerminalLevelUp, on);
+            _ctx.Claim(GameAction.TerminalLevelDown, on);
         }
 
         string NextName()
@@ -107,9 +116,16 @@ namespace MountainPlanner.UI.Tools
             {
                 case Step.Centre:
                 {
-                    if (!here) { _ctx.Preview.Hide(FootprintSlot); _ctx.Preview.Hide(WaterSlot); return; }
+                    var at = new Vector2(input.Ground.x, input.Ground.z);
+                    if (!_turned && here) _bearing = PlaceBuildingTool.ContourBearing(_ctx.Surface, at, _bearing);   // the contour first, so a turn turns from it
+                    int turn = PlaceBuildingTool.TurnOf(input, ref _wheel);
+                    if (turn != 0) { _bearing = BuildingFootprint.Wrap(_bearing - turn); _turned = true; }
+                    _levelFeet = PlaceBuildingTool.StepLevel(input, _levelFeet);
+                    if (!here) { _ctx.Preview.Hide(FootprintSlot); _ctx.Preview.Hide(WaterSlot); _ctx.BuildingGhost?.Hide(); return; }
                     var near = _ctx.SourceNear?.Invoke(input.Point, SnowRules.HouseReachMm);
-                    DrawHouse(input.Point, 0, near.HasValue ? PreviewInk.Ok : PreviewInk.Bad);
+                    bool ok = near.HasValue && input.InCore && near.Value.DistanceMetres > 0.01;
+                    DrawHouse(input.Point, _bearing, ok ? PreviewInk.Ok : PreviewInk.Bad);
+                    Ghost(at, ok);
                     if (near.HasValue) { _two[0] = SnowSnap.Xz(input.Point); _two[1] = SnowSnap.Xz(near.Value.Water); _ctx.Preview.Line(WaterSlot, _two, 2, PreviewInk.Snap); }
                     else _ctx.Preview.Hide(WaterSlot);
                     if (!input.Click) return;
@@ -118,44 +134,32 @@ namespace MountainPlanner.UI.Tools
                     if (near.Value.DistanceMetres <= 0.01) { _ctx.Window.SetMessage("Stand it on the shore, not in the water.", true); return; }
                     _centre = input.Point;
                     _source = near;
-                    _step = Step.Bearing;
+                    _step = Step.Review;
+                    Hold(false);   // placed: nothing in hand to turn or level
                     var w = _ctx.Window;
                     w.SetStep(1);
-                    w.SetHint("Draws from " + near.Value.Name + ", " + ToolFormat.Length(near.Value.DistanceMetres) + " from the water. Click again to turn it: its long side points at the pointer.");
+                    w.SetHint("Draws from " + near.Value.Name + ", " + ToolFormat.Length(near.Value.DistanceMetres) + " from the water. Check it and Break ground. Then draw a water line from it (N).");
+                    w.SetKeys();
                     w.SetMessage(null);
-                    _ctx.Preview.Dot(CentreSlot, SnowSnap.Xz(_centre), PreviewInk.Snap);
-                    return;
-                }
-                case Step.Bearing:
-                {
-                    if (!here) return;
-                    long d2 = _centre.DistanceSquared(input.Point);
-                    if (d2 >= (long)MinBearingMm * MinBearingMm)
-                        _bearing = BearingTo(_centre, input.Point);
-                    DrawHouse(_centre, _bearing, PreviewInk.Ok);
-                    _two[0] = SnowSnap.Xz(_centre); _two[1] = SnowSnap.Xz(input.Point);
-                    _ctx.Preview.Line(BearingSlot, _two, 2, PreviewInk.Line);
-                    if (!input.Click) return;
-                    if (d2 < (long)MinBearingMm * MinBearingMm) { _ctx.Window.SetMessage("Click at least 3 ft from the centre to set the bearing.", true); return; }
-                    _step = Step.Review;
-                    _ctx.Preview.Hide(BearingSlot);
-                    var w = _ctx.Window;
-                    w.SetStep(2);
-                    w.SetHint("Check it and Break ground. Then draw a water line from it (N).");
-                    w.SetMessage(null);
-                    w.ShowOption("found", true);
                     w.ShowOption("cfm", true);
-                    _setFoundation((int)(_foundation == HouseFoundation.Flatten ? 0 : 1));
+                    _ctx.Preview.Dot(CentreSlot, SnowSnap.Xz(_centre), PreviewInk.Snap);
                     Review();
                     return;
                 }
             }
         }
 
-        static int BearingTo(PointMm a, PointMm b)
+        // The house in hand as its own model (BP-03), on the ground at its centre, raised or lowered with its pad (BF2).
+        void Ghost(Vector2 at, bool ok)
         {
-            double deg = Math.Atan2(b.X - a.X, b.Y - a.Y) * 180 / Math.PI;
-            return ((int)Math.Round(deg * 100) % 36000 + 36000) % 36000;
+            var ghost = _ctx.BuildingGhost;
+            if (ghost == null) return;
+            float level = _ctx.Surface != null ? _ctx.Surface.HeightAt(at.x, at.y) : 0;
+            if (float.IsNaN(level)) level = 0;
+            level += BuildingLevel.FromFeet(_levelFeet) / 1000f;
+            BuildingFootprint.Axis(_bearing, out double ux, out double uy);
+            ghost.Show(BuildingCatalog.Of(BuildingKind.PumpHouse).Model, new Vector3(at.x, level, at.y), level, new Vector3((float)ux, 0, (float)uy),
+                       ok ? Presentation.Lifts.GhostTint.Ok : Presentation.Lifts.GhostTint.Bad);
         }
 
         void DrawHouse(PointMm centre, int bearing, PreviewInk ink)
@@ -164,7 +168,7 @@ namespace MountainPlanner.UI.Tools
             _ctx.Preview.Line(FootprintSlot, _box, n, ink, true);
         }
 
-        AddPumpHouse Command(long revision) => new AddPumpHouse(revision, _name, _centre, _bearing, _source?.Id ?? 0, _foundation, _cfm);
+        AddPumpHouse Command(long revision) => new AddPumpHouse(revision, _name, _centre, _bearing, _source?.Id ?? 0, HouseFoundation.Flatten, _cfm, BuildingLevel.FromFeet(_levelFeet));
 
         void Review()
         {
@@ -174,11 +178,18 @@ namespace MountainPlanner.UI.Tools
             var check = Command(_ctx.History.Revision).Apply(_ctx.History.Document);
             _review.Clear();
             _review.Add("Source", $"{_source?.Name} · {ToolFormat.Length(_source?.DistanceMetres ?? 0)} to the water", "WS-05: its intake draws from it");
-            _review.Add("Building", (DisplayUnits.Current == Domain.Measure.UnitSystem.Imperial ? "60 × 40 ft" : "18 × 12 m") + " · " + (_foundation == HouseFoundation.Flatten ? "on a flattened pad" : "on a slab"));
+            _review.Add("Building", (DisplayUnits.Current == Domain.Measure.UnitSystem.Imperial ? "60 × 40 ft" : "18 × 12 m") + " · on a level pad" + PlaceBuildingTool.LevelWords(_levelFeet),
+                        "BP-05: cut and filled level at the ground's mean under it, its apron and yard too (BF1); Page Up / Page Down a foot (BF2)");
+            var host = _ctx.Earthwork;
+            if (host != null && host.Ready && host.Earthwork != null)
+            {
+                var pad = BuildingEarthwork.Analyse(BuildingKind.PumpHouse, _centre, _bearing, host.Heights, host.Earthwork.Site, BuildingLevel.FromFeet(_levelFeet));
+                _review.Add("Pad", $"cut {ToolFormat.Volume(pad.CutCubicMetres)}, fill {ToolFormat.Volume(pad.FillCubicMetres)}", "Graded when you break ground; Ctrl+Z takes it back with the house");
+                if (BuildingRules.SiteProblem(pad) is string steep) _review.Warn(steep, null);
+            }
             _review.Add("Pump", $"{spec.Hp:N0} hp at {spec.EfficiencyPermille / 10}% · holds {spec.BoostPsi} psi", "HY-05 v2: a pressure setpoint up to its power; set it on its card");
             _review.Add("Holds 600 psi to", ToolFormat.Gpm(holds), "Past that its 1,000 hp runs out and the pressure falls (3,960 · hp · η ÷ Q ft)");
             _review.Add("Compressor", Cfm(_cfm) + $" · about {_cfm / 56} warm or {_cfm / 16} cold guns", "SG-06: 56 cfm a gun at stages 1–3, 16 at 4–5");
-            if (_foundation == HouseFoundation.Flatten) _review.Warn("The pad's cut and fill comes with the pump house's model; until then the ground stays as it is.", null);
             if (!check.Accepted) _review.Warn(check.Reason, null, true);
             _review.Ready(check.Accepted, false);
             _ctx.Window.ShowReview(_review);
@@ -187,8 +198,7 @@ namespace MountainPlanner.UI.Tools
 
         public ToolBackOut Escape()
         {
-            if (_step == Step.Review) { _step = Step.Bearing; _ctx.Window.SetStep(1); _ctx.Window.ShowReview(null); _ctx.Window.ShowOption("found", false); _ctx.Window.ShowOption("cfm", false); _ctx.Window.SetCommit(false, false); return ToolBackOut.Stepped; }
-            if (_step == Step.Bearing) { Restart(); return ToolBackOut.Stepped; }
+            if (_step == Step.Review) { Restart(); return ToolBackOut.Stepped; }
             return ToolBackOut.Close;
         }
 
@@ -207,6 +217,7 @@ namespace MountainPlanner.UI.Tools
         public void Disarm()
         {
             if (_ctx == null) return;
+            _ctx.BuildingGhost?.Hide();
             _ctx.Preview.Clear();
             _ctx = null;
         }
@@ -215,5 +226,6 @@ namespace MountainPlanner.UI.Tools
         public bool Reviewing => _step == Step.Review;
         public ulong Source => _source?.Id ?? 0;
         public int Bearing => _bearing;
+        public int LevelFeet => _levelFeet;
     }
 }

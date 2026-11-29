@@ -69,6 +69,7 @@ namespace MountainPlanner.Domain.Design
             WriteWater(w, doc);         // shape 14 (task 4.14): ponds, dams and lake sources
             WriteSnow(w, doc.Snow);     // shape 15 (task 4.15): the snowmaking network
             WriteFleet(w, doc.Grooming);   // shape 17 (task 4.25): the groomers and crew pins
+            WriteBuildings(w, doc);        // shape 19 (task 4.32): the placed buildings
             return w.ToArray();
         }
 
@@ -148,8 +149,9 @@ namespace MountainPlanner.Domain.Design
             ReadWater(r, out var ponds, out var dams, out var lakes, out var streams);   // shape 14
             var snow = ReadSnow(r);   // shape 15
             var fleet = ReadFleet(r);   // shape 17
+            var buildings = ReadBuildings(r);   // shape 19
             if (!r.AtEnd) throw new FormatException("Trailing bytes after the design document.");
-            var doc = DesignDocument.From(seed, next, trails, lifts, strokes, areas, lines, cuts, hours, ponds, dams, lakes, streams, snow, fleet);
+            var doc = DesignDocument.From(seed, next, trails, lifts, strokes, areas, lines, cuts, hours, ponds, dams, lakes, streams, snow, fleet, buildings);
             // Canonical means written in order: a reordered file is not this format.
             if (!Same(Encode(doc), bytes)) throw new FormatException("The design document isn't in canonical order.");
             return doc;
@@ -316,6 +318,38 @@ namespace MountainPlanner.Domain.Design
 
         // Shape 17 (GO-01, GO-05): the groomers in number order (number, model, drive, tiller), then the three crew pins
         // (swing, night, day; -1 Autopilot).
+        // Shape 19 (task 4.32, BP-01): each placed building's ID, kind, name, centre, bearing and level offset (BF2), in ID order.
+        static void WriteBuildings(Writer w, DesignDocument doc)
+        {
+            w.I32(doc.Buildings.Count);
+            foreach (var b in doc.Buildings)
+            {
+                w.U64(b.Id.Value);
+                w.U8((byte)b.Kind);
+                w.Str(b.Name);
+                w.Point(b.Centre);
+                w.I32(b.BearingCentideg);
+                w.I32(b.LevelOffsetMm);
+            }
+        }
+
+        static PlacedBuilding[] ReadBuildings(Reader r)
+        {
+            var b = new PlacedBuilding[r.Count(BuildingRules.MaxBuildings)];
+            for (int i = 0; i < b.Length; i++)
+            {
+                var id = new BuildingId(r.U64());
+                byte kind = r.U8();
+                if (!System.Enum.IsDefined(typeof(BuildingKind), kind)) throw new FormatException($"Building kind {kind} isn't known.");
+                string name = r.Str();
+                var centre = r.Point();
+                int bearing = r.I32(), offset = r.I32();
+                if (offset < BuildingLevel.MinMm || offset > BuildingLevel.MaxMm) throw new FormatException("A building's level is out of range.");
+                b[i] = new PlacedBuilding(id, (BuildingKind)kind, name, centre, bearing, offset);
+            }
+            return b;
+        }
+
         static void WriteFleet(Writer w, GroomFleet f)
         {
             w.I32(f.Groomers.Count);

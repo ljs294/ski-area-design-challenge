@@ -138,7 +138,7 @@ namespace MountainPlanner.Tests.Core
             SaveStore.Write(folder, FixtureSave());
             var o = JObject.Parse(File.ReadAllText(Path.Combine(folder, SaveFile.FileName)));
             Assert.That(o.Properties().Select(p => p.Name), Is.EqualTo(new[] { "Version", "Name", "Autosave", "SavedUtc", "GameVersion", "PackageId", "HeightsSha256", "Design", "Edits", "Sim" }));
-            Assert.That(((JObject)o["Design"]).Properties().Select(p => p.Name), Is.EqualTo(new[] { "Shape", "Seed", "NextOrdinal", "Trails", "Lifts", "Strokes", "Areas", "TrailLines", "Cuts", "Hours", "Ponds", "Dams", "Lakes", "Streams", "Snowmaking", "Grooming" }),
+            Assert.That(((JObject)o["Design"]).Properties().Select(p => p.Name), Is.EqualTo(new[] { "Shape", "Seed", "NextOrdinal", "Trails", "Lifts", "Strokes", "Areas", "TrailLines", "Cuts", "Hours", "Ponds", "Dams", "Lakes", "Streams", "Snowmaking", "Grooming", "Buildings" }),
                 "no network, stats, ratings, rope or volumes (SH-05); no undo history (DD1)");
             Assert.That(((JObject)o["Design"]["Lifts"][0]).Properties().Select(p => p.Name),
                 Is.EqualTo(new[] { "Id", "Name", "Stage", "Catalog", "Bottom", "Top", "TowerMode", "Stance", "Towers", "Levels", "Drive", "Schedule", "Hours", "Plate" }),
@@ -492,17 +492,36 @@ namespace MountainPlanner.Tests.Core
             return save;
         }
 
+        /// <summary>
+        /// The save the v19 fixture holds (task 4.32, BP-01): the v18 fixture with a groomer garage and a ski patrol hut placed
+        /// (the hut turned 37.5°, a bearing no 15° wheel step gives).
+        /// </summary>
+        SaveFile FixtureSaveNineteen()
+        {
+            var save = FixtureSaveEighteen();
+            var doc = save.Design;
+            // The hut 2 ft up (BF2), so the fixture holds a level offset.
+            foreach (var (kind, at, bearing, level) in new[] { (BuildingKind.Garage, new PointMm(-250_000, 180_000), 0, 0), (BuildingKind.PatrolHut, new PointMm(-210_000, 240_000), 3750, 610) })
+            {
+                var r = new AddBuilding(0, kind, at, bearing, levelOffsetMm: level).Apply(doc);
+                Assert.That(r.Accepted, Is.True, r.Reason);
+                doc = r.Document;
+            }
+            save.Design = doc;
+            return save;
+        }
+
         string CopyOfFixture(string version) =>
             CopyOf(Path.Combine(TestData.Folder(Path.Combine("formats", version)), "Saves", JacksonHole, "save-001"), "of-" + version + "-" + Guid.NewGuid().ToString("N"));
 
         [Test]
         public void TheWriterReproducesTheFrozenFixtureByteForByte()
         {
-            string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", "v18-save")), "Saves", JacksonHole, "save-001");
+            string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", "v19-save")), "Saves", JacksonHole, "save-001");
             string folder = Path.Combine(_root, "again");
-            SaveStore.Write(folder, FixtureSaveEighteen());
+            SaveStore.Write(folder, FixtureSaveNineteen());
             Assert.That(File.ReadAllBytes(Path.Combine(folder, SaveFile.FileName)), Is.EqualTo(File.ReadAllBytes(Path.Combine(fixture, SaveFile.FileName))),
-                "save.json v18 is frozen: a writer change is a format change (0.3 §5)");
+                "save.json v19 is frozen: a writer change is a format change (0.3 §5)");
             foreach (string tile in Directory.GetFiles(Path.Combine(fixture, SaveStore.TilesFolder)))
                 Assert.That(File.ReadAllBytes(Path.Combine(folder, SaveStore.TilesFolder, Path.GetFileName(tile))), Is.EqualTo(File.ReadAllBytes(tile)));
         }
@@ -603,7 +622,7 @@ namespace MountainPlanner.Tests.Core
             byte[] before = File.ReadAllBytes(path);
 
             var e = Assert.Throws<FormatTooNewException>(() => SaveStore.Read(folder));
-            Assert.That(e.Message, Is.EqualTo("This save was saved by a newer version of Mountain Planner (format 19; this version reads up to 18). Update the game to open it."));
+            Assert.That(e.Message, Is.EqualTo("This save was saved by a newer version of Mountain Planner (format 20; this version reads up to 19). Update the game to open it."));
             Assert.That(SaveStore.Write(folder, FixtureSave()), Is.False);
             Assert.That(SaveStore.Rename(folder, "Mine now"), Is.False);
             Assert.That(File.ReadAllBytes(path), Is.EqualTo(before), "nothing is written over a newer save (0.3 §5 rule 3)");
@@ -982,6 +1001,48 @@ namespace MountainPlanner.Tests.Core
         }
 
         [Test]
+        public void TheVersionNineteenFixtureReadsUnchanged()
+        {
+            string copy = CopyOfFixture("v19-save");
+            var back = SaveStore.Read(copy);
+            AssertSame(FixtureSaveNineteen(), back);
+            Assert.That(back.MigratedFrom, Is.EqualTo(19));
+            Assert.That(back.Design.Buildings.Select(b => (b.Kind, b.BearingCentideg, b.LevelOffsetMm)),
+                Is.EquivalentTo(new[] { (BuildingKind.Garage, 0, 0), (BuildingKind.PatrolHut, 3750, 610) }));
+            var o = JObject.Parse(File.ReadAllText(Path.Combine(copy, SaveFile.FileName)));
+            Assert.That(((JArray)o["Design"]["Buildings"]).Select(b => (string)b["Kind"]).OrderBy(w => w, StringComparer.Ordinal),
+                Is.EqualTo(new[] { "garage", "patrol-hut" }));
+        }
+
+        [Test]
+        public void BP00_OlderSavesOpenWithNoBuildings()
+        {
+            // v18 → v19 (task 4.32, BP-01): nothing was placed before v19.
+            foreach (string version in new[] { "v1-save", "v7-save", "v15-save", "v18-save" })
+            {
+                string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", version)), "Saves", JacksonHole, "save-001");
+                var back = SaveStore.Read(CopyOf(fixture, "bldg-" + version));
+                Assert.That(back.Design.Buildings, Is.Empty, version);
+            }
+        }
+
+        [Test]
+        public void BP00_AnOlderSavesPumpHousesKeepTheirGround()
+        {
+            // v18 → v19 (task 4.32, owner 2026-11-29 "Only new ones"): a pump house saved on Flatten before v19 never had a
+            // pad, so it opens on Slab and the ground under it stays as it was.
+            string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", "v18-save")), "Saves", JacksonHole, "save-001");
+            string copy = CopyOf(fixture, "bldg-flatten");
+            string json = Path.Combine(copy, "save.json");
+            string text = File.ReadAllText(json);
+            Assert.That(text, Does.Contain("\"Foundation\": \"slab\""));
+            File.WriteAllText(json, text.Replace("\"Foundation\": \"slab\"", "\"Foundation\": \"flatten\""));
+            var back = SaveStore.Read(copy);
+            Assert.That(back.Design.Snow.Houses, Is.Not.Empty);
+            Assert.That(back.Design.Snow.Houses.All(h => h.Foundation == HouseFoundation.Slab), Is.True);
+        }
+
+        [Test]
         public void MW00_OlderSavesOpenWithNothingMown()
         {
             // v17 → v18 (task 4.29, SN-37): nothing was mown before v18, so every trail and shaped trail opens on Off.
@@ -1029,6 +1090,14 @@ namespace MountainPlanner.Tests.Core
                 for (int i = 0; i < xs.Count; i++) { int j = (i + 1) % xs.Count; twice += xs[i] * ys[j] - xs[j] * ys[i]; }
             }
             return Math.Abs(twice) / 2;
+        }
+
+        [Test, Explicit("writes the v19 fixture once; never rerun on a frozen fixture")]
+        public void WriteVersionNineteenFixture()
+        {
+            string folder = Path.Combine(TestData.Folder("formats"), "v19-save", "Saves", JacksonHole, "save-001");
+            Assert.That(Directory.Exists(folder), Is.False, "the v19 fixture is frozen");
+            SaveStore.Write(folder, FixtureSaveNineteen());
         }
 
         [Test, Explicit("writes the v18 fixture once; never rerun on a frozen fixture")]
@@ -1273,8 +1342,8 @@ namespace MountainPlanner.Tests.Core
         // from 4c1b9a92…, owner OK pending. Shape 17 (task 4.25, GO-01): the shape number, each trail's and shaped trail's
         // grooming (Default, Normal) and the free fleet the v17 step grants; from 58dff65f…, owner OK 2026-11-20.
         // Shape 18 (task 4.29, SN-37): the shape number and each trail's and shaped trail's mowing (Off); from 002ae590…,
-        // owner OK 2026-11-23.
-        const string ConvertedSevenSha = "c6417a818ff68e26150667bb1ffc99d08d738937f78aada18ef06b817c2a4f85";
+        // owner OK 2026-11-23. Shape 19 (task 4.32, BP-01): the shape number and no placed buildings; from c6417a81…, owner OK pending.
+        const string ConvertedSevenSha = "9ea263bf13bcf6fffe6861dc9b539a4b6030b0fa6fd2dfefd853ff8e749f5503";
 
         [Test]
         public void ADamagedOlderTrailRefusesTheSave()

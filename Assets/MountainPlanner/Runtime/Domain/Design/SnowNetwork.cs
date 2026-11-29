@@ -206,10 +206,14 @@ namespace MountainPlanner.Domain.Design
         public ulong Source { get; }
         public int CompressorCfm { get; }
         public HouseFoundation Foundation { get; }
+        /// <summary>Task 4.32 BF2 (shape 19): its pad's level over (+) or under the ground's mean, millimetres, within
+        /// <see cref="BuildingLevel"/>; 0 in older saves.</summary>
+        public int LevelOffsetMm { get; }
 
         public PumpHouse(SnowId id, string name, PointMm centre, int bearingCentideg, int lengthMm, int widthMm, ulong source,
-                         int compressorCfm, HouseFoundation foundation)
+                         int compressorCfm, HouseFoundation foundation, int levelOffsetMm = 0)
         {
+            LevelOffsetMm = BuildingLevel.Clamp(levelOffsetMm);
             Id = id;
             Name = name ?? "";
             Centre = centre;
@@ -221,8 +225,8 @@ namespace MountainPlanner.Domain.Design
             Foundation = foundation;
         }
 
-        public PumpHouse WithName(string name) => new PumpHouse(Id, name, Centre, BearingCentideg, LengthMm, WidthMm, Source, CompressorCfm, Foundation);
-        public PumpHouse WithCompressor(int cfm) => new PumpHouse(Id, Name, Centre, BearingCentideg, LengthMm, WidthMm, Source, cfm, Foundation);
+        public PumpHouse WithName(string name) => new PumpHouse(Id, name, Centre, BearingCentideg, LengthMm, WidthMm, Source, CompressorCfm, Foundation, LevelOffsetMm);
+        public PumpHouse WithCompressor(int cfm) => new PumpHouse(Id, Name, Centre, BearingCentideg, LengthMm, WidthMm, Source, cfm, Foundation, LevelOffsetMm);
 
         /// <summary>The footprint's four corners, clockwise from the front-left, in millimetres.</summary>
         public PointMm[] Corners()

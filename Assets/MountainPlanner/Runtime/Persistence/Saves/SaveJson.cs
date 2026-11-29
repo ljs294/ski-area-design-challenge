@@ -50,7 +50,7 @@ namespace MountainPlanner.Persistence.Saves
     /// that keeps every cell, so the same clearing always gives the same rings.
     /// <code>
     /// { "Version": 18, "Name", "Autosave", "SavedUtc", "GameVersion", "PackageId", "HeightsSha256",
-    ///   "Design": { "Shape": 18, "Seed", "NextOrdinal",
+    ///   "Design": { "Shape": 19, "Seed", "NextOrdinal",
     ///               "Trails": [ { "Id", "Name", "Stage", "Grading", "Kind", "Clearing", "Head", "Tail", "Posted", "Switch", "Groom", "GroomPriority", "Mowing", "Outline": [ [...] ] } ],
     ///               "Lifts": [ { ..., "Towers": [ { "Id", "AlongMm", "HeightMm", "Kind" } ],
     ///                            "Levels": { "BottomMm", "TopMm" } or null, "Drive", "Schedule", "Hours": {...} or null, "Plate" } ],
@@ -61,7 +61,8 @@ namespace MountainPlanner.Persistence.Saves
     ///               "Cuts": [ { "Piece", "At" } ],
     ///               "Hours": { "OpenSecond", "LastChairSecond", "StopSecond" },
     ///               "Ponds", "Dams", "Lakes", "Streams" (v14), "Snowmaking" (v15),
-    ///               "Grooming": { "Groomers": [ { "Number", "Model", "Drive", "WideTiller" } ], "Crews": { "Swing", "Night", "Day" } } (v17) },
+    ///               "Grooming": { "Groomers": [ { "Number", "Model", "Drive", "WideTiller" } ], "Crews": { "Swing", "Night", "Day" } } (v17),
+    ///               "Buildings": [ { "Id", "Kind", "Name", "Centre", "BearingCentideg", "LevelOffsetMm" } ] (v19) },
     ///   "Edits": { "TileMetres": 64, "Tiles": [ { "Column", "Row", "Sha256" } ] },
     ///   "Sim": { "SidecarVersion", "Sha256" } or null }
     /// </code>
@@ -186,7 +187,43 @@ namespace MountainPlanner.Persistence.Saves
             WriteWater(w, d);                                          // v14 (task 4.14)
             WriteSnow(w, d.Snow);                                      // v15 (task 4.15)
             WriteFleet(w, d.Grooming);                                 // v17 (task 4.25)
+            WriteBuildings(w, d);                                      // v19 (task 4.32)
             w.WriteEndObject();
+        }
+
+        // v19 (task 4.32, BP-01): "Buildings", each placed building's ID, kind word, name, centre, bearing and level offset
+        // (BF2), in ID order; each pump house gains "LevelOffsetMm" too (SaveJson.Snow).
+        static void WriteBuildings(JsonWriter w, DesignDocument d)
+        {
+            w.WritePropertyName("Buildings");
+            w.WriteStartArray();
+            foreach (var b in d.Buildings)
+            {
+                w.WriteStartObject();
+                w.WritePropertyName("Id"); w.WriteValue(Hex(b.Id.Value));
+                w.WritePropertyName("Kind"); w.WriteValue(BuildingCatalog.Word(b.Kind));
+                w.WritePropertyName("Name"); w.WriteValue(b.Name);
+                w.WritePropertyName("Centre"); WritePoint(w, b.Centre);
+                w.WritePropertyName("BearingCentideg"); w.WriteValue(b.BearingCentideg);
+                w.WritePropertyName("LevelOffsetMm"); w.WriteValue(b.LevelOffsetMm);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+
+        static List<PlacedBuilding> ReadBuildings(JObject d)
+        {
+            var list = new List<PlacedBuilding>();
+            foreach (var t in Arr(d, "Buildings"))
+            {
+                var o = AsObj(t);
+                int bearing = Int(o, "BearingCentideg");
+                if (bearing < 0 || bearing >= 36000) throw new FormatException("a building's bearing is out of range");
+                int offset = Int(o, "LevelOffsetMm");
+                if (offset < BuildingLevel.MinMm || offset > BuildingLevel.MaxMm) throw new FormatException("a building's level is out of range");
+                list.Add(new PlacedBuilding(new BuildingId(HexValue(Str(o, "Id"))), BuildingCatalog.FromWord(Str(o, "Kind")), Str(o, "Name"), Point(o, "Centre"), bearing, offset));
+            }
+            return list;
         }
 
         // v17 (SN-22 v4): a trail's "Groom" setting and "GroomPriority".
@@ -674,7 +711,7 @@ namespace MountainPlanner.Persistence.Saves
             foreach (var c in Arr(d, "Cuts")) { var co = AsObj(c); cuts.Add(new TrailCut(new TrailId(HexValue(Str(co, "Piece"))), Point(co, "At"))); }
             ReadWater(d, out var ponds, out var dams, out var lakes, out var streams);   // v14 (task 4.14)
             return DesignDocument.From(seed, next, trails, lifts, strokes, areas, lines, cuts, ReadHours(Obj(d, "Hours")), ponds, dams, lakes, streams,
-                ReadSnow(d), ReadFleet(d));   // v15 (task 4.15), v17 (task 4.25)
+                ReadSnow(d), ReadFleet(d), ReadBuildings(d));   // v15 (task 4.15), v17 (task 4.25), v19 (task 4.32)
         }
 
         static SimSidecarRef? ReadSim(JToken t)

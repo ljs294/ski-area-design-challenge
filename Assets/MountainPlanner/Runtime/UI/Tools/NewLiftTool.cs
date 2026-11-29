@@ -10,7 +10,7 @@ namespace MountainPlanner.UI.Tools
     /// <summary>
     /// Toolbox › Lifts › New (LF-01 to LF-03, LF-08; P3-06's part; task 09's plop, LT19–LT22). The bottom terminal's own
     /// model follows the pointer, see-through and green where it can stand, amber where the ground under it varies over 10 ft (its pad is levelled),
-    /// red where it can't; Shift + wheel or , and . turn it (a preview of the space it takes, LT20) and Page Up / Page Down
+    /// red where it can't; Ctrl + wheel or , and . turn it (a preview of the space it takes, LT20) and Page Up / Page Down
     /// set its level. A click anchors it; the top terminal then follows the pointer facing back along the line, with its
     /// own level, and a second click fixes the line. Step 3, Towers,
     /// holds the Automatic or By hand switch (LF-01) and the tower in hand's height (Page Up / Page Down, LF-09); placing
@@ -228,10 +228,10 @@ namespace MountainPlanner.UI.Tools
             {
                 case Step.First:
                 {
-                    // LT21: turn (5°, Shift 45°, a wheel notch 15°) and level (1 ft) the terminal in hand.
+                    // LT21: turn (5°, Shift 45°, a Ctrl+wheel notch 15°, Ctrl+Shift+wheel 1°: the buildings' feel, BP-03, BF3) and level (1 ft) the terminal in hand.
                     if (input.Pressed(ToolKeys.TurnLeft)) _turnDeg += input.Shift ? 45 : 5;
                     if (input.Pressed(ToolKeys.TurnRight)) _turnDeg -= input.Shift ? 45 : 5;
-                    _turnDeg = Mathf.Repeat(_turnDeg + input.TurnNotches * 15, 360);
+                    _turnDeg = Mathf.Repeat(_turnDeg + input.TurnNotches * (input.Shift ? 1 : 15), 360);
                     StepLevel(input, ref _bottomLevelFt);
                     if (!input.HasGround) { Draw(default, false); _ctx.BottomGhost?.Hide(); return; }
                     var at = new Vector2(input.Ground.x, input.Ground.z);

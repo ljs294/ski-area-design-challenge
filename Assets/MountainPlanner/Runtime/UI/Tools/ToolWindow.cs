@@ -640,6 +640,43 @@ namespace MountainPlanner.UI.Tools
 
         public string Message => _msg.ClassListContains("hidden") ? null : _msg.text;
 
+        Label _tip;
+
+        /// <summary>
+        /// Task 4.32 (BP-08, CS2-style): a short line beside the pointer (a building's price, or why it can't stand there),
+        /// red when <paramref name="bad"/>; null hides it. <paramref name="screen"/> is the pointer in screen pixels (origin
+        /// bottom-left). Allocates nothing while the text stays the same.
+        /// </summary>
+        public void SetPointerTip(string text, bool bad, Vector2 screen)
+        {
+            var stage = Window.parent;
+            if (string.IsNullOrEmpty(text) || stage == null || stage.panel == null)
+            {
+                if (_tip != null) _tip.style.display = DisplayStyle.None;
+                return;
+            }
+            if (_tip == null)
+            {
+                _tip = new Label { name = "toolwin-tip", pickingMode = PickingMode.Ignore };
+                _tip.AddToClassList("tw-tip");
+                _tip.style.position = Position.Absolute;
+                _tip.style.paddingLeft = _tip.style.paddingRight = 6;
+                _tip.style.paddingTop = _tip.style.paddingBottom = 3;
+                _tip.style.backgroundColor = new Color(0.08f, 0.09f, 0.1f, 0.92f);
+                _tip.style.fontSize = 14;
+                _tip.style.unityFontStyleAndWeight = FontStyle.Bold;
+                Window.RegisterCallback<DetachFromPanelEvent>(_ => _tip?.RemoveFromHierarchy());
+            }
+            if (_tip.parent != stage) stage.Add(_tip);
+            if (_tip.text != text) _tip.text = text;
+            var colour = bad ? new Color(1f, 0.45f, 0.4f) : Color.white;
+            if (_tip.resolvedStyle.color != colour) _tip.style.color = colour;
+            var p = RuntimePanelUtils.ScreenToPanel(stage.panel, new Vector2(screen.x, UnityEngine.Screen.height - screen.y));
+            _tip.style.left = p.x + 18;
+            _tip.style.top = p.y + 18;
+            _tip.style.display = DisplayStyle.Flex;
+        }
+
         (GameAction Action, string What)[] _keyItems;
 
         /// <summary>The step's keys, each caption read from <see cref="KeyBindings"/> (SH-07). Empty hides the line.</summary>

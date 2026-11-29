@@ -88,6 +88,55 @@ namespace MountainPlanner.Tests
             }
         }
 
+        /// <summary>
+        /// Task 4.32 BF1/BF6 (fixes must be general): every placeable building's pad takes all of its model that stands near
+        /// the ground (aprons, the fuel pad, the patrol hut's deck, porch and fence), so nothing sinks into the slope; the
+        /// patrol hut's floor (its origin) stands FloorOverPad over its pad, where its stairs reach down to. A re-import that
+        /// outgrows its pad fails here, with the measured extents in the message.
+        /// </summary>
+        [Test]
+        public void BP12_PadsCoverEveryModel()
+        {
+            var set = Resources.Load<LiftModelSet>(DevBuildingPlacement.SetName);
+            Assert.That(set, Is.Not.Null);
+            const float Slack = 0.15f, NearGround = 1.2f;
+            var report = new List<string>();
+            bool fits = true;
+            foreach (var kind in new[] { Domain.Design.BuildingKind.Garage, Domain.Design.BuildingKind.PatrolHut, Domain.Design.BuildingKind.PumpHouse, Domain.Design.BuildingKind.Booster })
+            {
+                var spec = Domain.Design.BuildingCatalog.Of(kind);
+                var prefab = set.Find(spec.Model);
+                Assert.That(prefab, Is.Not.Null, spec.Model);
+                float grade = -spec.FloorOverPadMm / 1000f;
+                float uMin = float.MaxValue, uMax = float.MinValue, vMin = float.MaxValue, vMax = float.MinValue;
+                foreach (var r in prefab.GetComponent<LODGroup>().GetLODs()[0].renderers)
+                {
+                    var mesh = r != null ? r.GetComponent<MeshFilter>()?.sharedMesh : null;
+                    if (mesh == null) continue;
+                    foreach (var v in mesh.vertices)
+                    {
+                        var p = prefab.transform.InverseTransformPoint(r.transform.TransformPoint(v));
+                        if (p.y > grade + NearGround) continue;   // eaves and roofs overhang; only what meets the ground needs pad
+                        uMin = Mathf.Min(uMin, p.z); uMax = Mathf.Max(uMax, p.z);
+                        vMin = Mathf.Min(vMin, p.x); vMax = Mathf.Max(vMax, p.x);
+                    }
+                }
+                report.Add($"{kind}: u {uMin * 1000:0}..{uMax * 1000:0}, v {vMin * 1000:0}..{vMax * 1000:0} mm (pad u {spec.PadUMinMm}..{spec.PadUMaxMm}, v {spec.PadVMinMm}..{spec.PadVMaxMm})");
+                fits &= uMin >= spec.PadUMinMm / 1000f - Slack && uMax <= spec.PadUMaxMm / 1000f + Slack
+                     && vMin >= spec.PadVMinMm / 1000f - Slack && vMax <= spec.PadVMaxMm / 1000f + Slack;
+                // ...and no pad far bigger than its model (a pad is earthwork the player pays for).
+                fits &= uMin <= spec.PadUMinMm / 1000f + 1.5f && uMax >= spec.PadUMaxMm / 1000f - 1.5f
+                     && vMin <= spec.PadVMinMm / 1000f + 1.5f && vMax >= spec.PadVMaxMm / 1000f - 1.5f;
+            }
+            Assert.That(fits, Is.True, string.Join("; ", report));
+
+            var hut = set.Find(Domain.Design.BuildingCatalog.Of(Domain.Design.BuildingKind.PatrolHut).Model);
+            var stairs = hut.GetComponentsInChildren<Transform>(true).Where(t => t.name.Contains("_socket_stair_")).ToList();
+            Assert.That(stairs, Is.Not.Empty);
+            foreach (var t in stairs)
+                Assert.That(hut.transform.InverseTransformPoint(t.position).y, Is.EqualTo(-0.61f).Within(0.05f), t.name + ": the stairs reach the pad, 2 ft under the floor");
+        }
+
         [Test]
         public void EveryLightSocketHasItsRecord()
         {

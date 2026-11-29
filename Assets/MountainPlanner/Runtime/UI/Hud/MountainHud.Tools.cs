@@ -42,6 +42,8 @@ namespace MountainPlanner.UI
             InlinePumpTool.ToolId => "click a line: a booster adds 300 psi",
             SnowGunTool.ToolId => "click beside a hydrant, or fill a whole line",
             CheckNetworkTool.ToolId => "the network's problems, with fixes",
+            PlaceBuildingTool.GarageId => "the groomers' shop: Ctrl+wheel turns it, click places it",
+            PlaceBuildingTool.PatrolHutId => "the ski patrol's hut: Ctrl+wheel turns it, click places it",
             _ => "",
         };
 

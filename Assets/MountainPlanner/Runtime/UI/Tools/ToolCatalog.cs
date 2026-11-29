@@ -39,6 +39,8 @@ namespace MountainPlanner.UI.Tools
             new Entry(InlinePumpTool.ToolId, "s-pump", "inline", () => new InlinePumpTool()),
             new Entry(SnowGunTool.ToolId, "s-gun", null, () => new SnowGunTool()),               // task 4.15 (SG-01…04, SM-02)
             new Entry(CheckNetworkTool.ToolId, "s-check", null, () => new CheckNetworkTool()),   // task 4.15 (HY-09)
+            new Entry(PlaceBuildingTool.GarageId, "s-hammer", null, () => new PlaceBuildingTool(Domain.Design.BuildingKind.Garage)),        // task 4.32 (BP-01…08)
+            new Entry(PlaceBuildingTool.PatrolHutId, "s-lodge", null, () => new PlaceBuildingTool(Domain.Design.BuildingKind.PatrolHut)),
         };
 
         public static IReadOnlyList<Entry> All => Entries;
