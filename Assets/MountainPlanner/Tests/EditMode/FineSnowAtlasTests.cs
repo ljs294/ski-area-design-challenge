@@ -113,15 +113,16 @@ namespace MountainPlanner.Tests
                 for (int k = 0; k < lift.Length; k++)
                 {
                     float x = where[k].r, z = where[k].g;
-                    float cpu = states.LiftAt(x, z);
+                    // Task 4.08 PR C-a: the probe draws Snow.hlsl's lift, before the edge and the smoothing (SnowEdgeTests' own).
+                    float cpu = SnowCursor.Undrawn(states, Ring, x, z, out _);
                     float e = Mathf.Abs(lift[k].r - cpu) / (1 + cpu);
                     if (e > worst) { worst = e; worstAt = new Vector4(x, z, lift[k].r, cpu); }
                     if (e > 0.01f) over++;
                     top = Mathf.Max(top, lift[k].r);
                     cpuTop = Mathf.Max(cpuTop, cpu);
                     const float h = 0.05f;
-                    float sx = (states.LiftAt(x + h, z) - states.LiftAt(x - h, z)) / (2 * h);
-                    float sz = (states.LiftAt(x, z + h) - states.LiftAt(x, z - h)) / (2 * h);
+                    float sx = (SnowCursor.Undrawn(states, Ring, x + h, z, out _) - SnowCursor.Undrawn(states, Ring, x - h, z, out _)) / (2 * h);
+                    float sz = (SnowCursor.Undrawn(states, Ring, x, z + h, out _) - SnowCursor.Undrawn(states, Ring, x, z - h, out _)) / (2 * h);
                     worstSlope = Mathf.Max(worstSlope, Mathf.Max(Mathf.Abs(lift[k].g - sx), Mathf.Abs(lift[k].b - sz)));
                 }
                 float cap = Pacing.Default.WhaleMaxMm / 1000f;
@@ -263,7 +264,9 @@ namespace MountainPlanner.Tests
                 float worst = 0;
                 for (float z = WhaleZ - 30; z <= WhaleZ + 30; z += 0.7f)
                     for (float x = WhaleX - 30; x <= WhaleX + 30; x += 0.7f)
-                        worst = Mathf.Max(worst, Mathf.Abs(job.GroundLift(x, z) * states.LiftScale - states.LiftAt(x, z)));
+                        // Task 4.08 PR C-a: skiers stand on the lift before the edge and the smoothing (the job has no earth
+                        // heights; on the trails, where they ski, the two are one).
+                        worst = Mathf.Max(worst, Mathf.Abs(job.GroundLift(x, z) * states.LiftScale - SnowCursor.Undrawn(states, Ring, x, z, out _)));
                 Say($"[skiers] the placement job against the drawn lift: {worst * 1000:F1} mm at worst");
                 Assert.That(worst, Is.LessThan(0.005f), "a skier stands on the drawn whale, within 5 mm");
             }

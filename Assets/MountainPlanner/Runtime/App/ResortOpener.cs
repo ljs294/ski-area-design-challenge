@@ -252,6 +252,7 @@ namespace MountainPlanner.App
                 Ring = ringRect, Core = coreRect, PlinthTop = (float)cache.HeightMin - DioramaBase.BaseDepth, States = new SurfaceStates(ringRect),
             };
             surface.Snow = resort.States;   // task 4.07 PR A3: SurfaceAt stands on the snow shell
+            resort.States.Earth = surface.HeightAt;   // task 4.08 PR C-a: the smoothing's twin reads the earth
             if (forest?.Edge != null)
             {
                 // Sampled a few centimetres inside the cut, where the terrain has data on every side.
