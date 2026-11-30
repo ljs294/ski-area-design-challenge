@@ -240,7 +240,8 @@ namespace MountainPlanner.UI.Tools
                     var tint = Site(end, at, facing, out float ground, out float relief);
                     float level = ground + _bottomLevelFt * 0.3048f;
                     _problem = tint == GhostTint.Bad ? "A terminal must stand inside the area" : null;
-                    _ctx.BottomGhost?.Show(end.Model, new Vector3(at.x, level, at.y), level, new Vector3(facing.x, 0, facing.y), tint);
+                    _ctx.BottomGhost?.Show(end.Model, new Vector3(at.x, level, at.y), level, new Vector3(facing.x, 0, facing.y), tint, end.Head);
+                    _ctx.BottomGhost?.ShowExtras(Type, false, 0, GroundAt);   // BF5: its hut, as the built lift will have it
                     Draw(at, true);
                     if (_problem != null) { _ctx.Window.SetMessage(_problem); _levelKey = int.MinValue; }
                     else Levelling("Bottom", level, _bottomLevelFt, relief);
@@ -264,6 +265,7 @@ namespace MountainPlanner.UI.Tools
                     var along = up.sqrMagnitude > 1e-4f ? up.normalized : _bottomFacing;
                     // LF-02: the anchored bottom swings to face the pointer; the top faces back along the line (LT20).
                     _ctx.BottomGhost?.Show(Type.Bottom.Model, new Vector3(_bottomXz.x, _bottomZ, _bottomXz.y), _bottomZ, new Vector3(along.x, 0, along.y), GhostTint.Ok, Type.Bottom.Head);
+                    _ctx.BottomGhost?.ShowExtras(Type, false, 0, GroundAt);
                     var tint = Site(Type.Top, at, -along, out float ground, out float relief);
                     float z = ground + _topLevelFt * 0.3048f;
                     _problem = (tint == GhostTint.Bad ? "A terminal must stand inside the area" : null)
@@ -271,6 +273,10 @@ namespace MountainPlanner.UI.Tools
                         ?? (Vector2.Distance(at, _bottomXz) < (Type.Belt ? MinApartBeltMetres : MinApartMetres)
                             ? (Type.Belt ? "A carpet's stations stand at least 30 ft apart" : "The terminals stand at least 300 ft apart") : null);
                     _ctx.TopGhost?.Show(Type.Top.Model, new Vector3(at.x, z, at.y), z, new Vector3(-along.x, 0, -along.y), _problem != null ? GhostTint.Bad : tint, Type.Top.Head);
+                    // BF5: the top's hut, and a fixed grip's ramp (from 5 ft over its ground), gate and pedestal.
+                    float raise = _ctx.Surface != null
+                        ? (float)TerminalExtras.UnloadRaise(Type, Heights, at.x, at.y, -along.x, -along.y, z) : 0;
+                    _ctx.TopGhost?.ShowExtras(Type, true, raise, GroundAt);
                     Draw(at, true);
                     if (_problem != null) { _ctx.Window.SetMessage(_problem); _levelKey = int.MinValue; }
                     else Levelling("Top", z, _topLevelFt, relief, Vector2.Distance(at, _bottomXz), z - _bottomZ);
@@ -299,6 +305,23 @@ namespace MountainPlanner.UI.Tools
                     break;
             }
         }
+
+        // BF5: the shown ground for the ghosts' extras (local metres), made once so a frame allocates nothing.
+        System.Func<Vector3, double> _groundAt;
+        System.Func<Vector3, double> GroundAt => _groundAt ??= p =>
+        {
+            float h = _ctx?.Surface != null ? _ctx.Surface.HeightAt(p.x, p.z) : float.NaN;
+            return h;
+        };
+
+        sealed class SurfaceHeights : Domain.Edits.IHeightSource
+        {
+            public MountainPlanner.World.ITerrainSurface Surface;
+            public double At(double x, double y) => Surface != null ? Surface.HeightAt((float)x, (float)y) : double.NaN;
+        }
+
+        readonly SurfaceHeights _heights = new SurfaceHeights();
+        Domain.Edits.IHeightSource Heights { get { _heights.Surface = _ctx?.Surface; return _heights; } }
 
         LiftType Type
         {
