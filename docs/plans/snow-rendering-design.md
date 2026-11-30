@@ -63,6 +63,8 @@ The terrain's vertex shader lifts each vertex by the total depth there: natural 
 - **Gameplay heights (as built, task 4.07 PR A3; names per the Coordinator, 2026-11-13):** `ITerrainSurface.HeightAt` keeps meaning the earth: lift towers, terminals, carpets, trees, cliff shells, water, the diorama walls, tools' placement and the Elev. readout stand on it. `SurfaceAt` (an extension: `HeightAt` + `LiftAt`) is the top of the snow: the camera's floor and target, picking and the brush cursor, skiers (tow riders too; carpet and chair riders stay on their lift), labels, map lines and previews.
 - **The lift (A3):** the natural depth × a keep that is 0 on lakes and ponds, within 16 m of a built lift's stations (dug out on screen until PR B's managed aprons) and on the ring's outer 3 cells, rising to 1 at 64 m. It goes to the GPU as its own `_SnowLiftMap` with the depth's dirty tiles and switches on once the live snow's tiles have all come in. The normal tilts by the lift's exact B-spline slope; contours keep the earth's height.
 
+- **Edges and smoothing (task 4.08 PR C-a, SE1-SE8):** the shell's lift is drawn, not the depth itself: a ragged edge low on the taper with a rounded bank (deep snow) or a 7 cm layer (thin snow), the ground's white ending on the same line with a foot shade and wet ground while it melts, and deep snow smoothing the earth's bumps (a ±2.5 m mean from the tile's heightmap in the vertex stage). `SnowEdge.hlsl` with the C# twin `SnowEdge`; the camera and picking stand on the drawn lift, skiers on the undrawn one.
+
 ### 4.2 The look of the surface
 
 - The **snow layer** in the terrain shader picks its albedo, normal and roughness from the snow conditions map:

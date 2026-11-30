@@ -450,8 +450,12 @@ namespace MountainPlanner.Presentation
         /// B-spline over the fine cells' lift and presence, as far as the slots have gone up (the queue's tiles count, a frame
         /// early at most).
         /// </summary>
-        public float LiftAt(float x, float z, float lift8, float scale)
+        public float LiftAt(float x, float z, float lift8, float scale) => LiftAt(x, z, lift8, scale, out _);
+
+        /// <summary>The same, with how far the fine trail snow holds the point (the curve's G, 0-1; task 4.08 PR C-a).</summary>
+        public float LiftAt(float x, float z, float lift8, float scale, out float trail)
         {
+            trail = 0;
             if (!_drawing || Tiles == null) return lift8;
             float s = (x - _ring.xMin) / FineMetres - 0.5f, t = (z - _ring.yMin) / FineMetres - 0.5f;
             int i = Mathf.FloorToInt(s), j = Mathf.FloorToInt(t);
@@ -471,7 +475,8 @@ namespace MountainPlanner.Presentation
                     g += w;
                 }
             }
-            return Mathf.Max(0, lift8 * (1 - Mathf.Clamp01(g)) + r * scale);
+            trail = Mathf.Clamp01(g);
+            return Mathf.Max(0, lift8 * (1 - trail) + r * scale);
         }
 
         static void Weights(float f, out float w0, out float w1, out float w2, out float w3)
