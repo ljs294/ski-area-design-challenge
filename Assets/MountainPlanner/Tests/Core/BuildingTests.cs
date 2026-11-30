@@ -186,6 +186,34 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
+        public void BP09_MoveRegradesBothPlacesAndRemoveGivesTheGroundBack()
+        {
+            var doc = Placed(BuildingKind.PatrolHut, M(0, 200), 0);
+            var hut = doc.Buildings.Single();
+            double natural = Height(Bare, 3, 203);
+            var before = new EditedHeights(Ground, Lattice, DesignEarthwork.Regrade(Ground, Site, doc));
+            Assert.That(System.Math.Abs(Height(before, 3, 203) - natural), Is.GreaterThan(0.05), "on the slope its pad is cut and filled");
+
+            // A move keeps its level and turn unless given them, never stands in its own way, and the fold follows it.
+            var moved = new MoveBuilding(0, hut.Id, M(0, 320), 0).Apply(doc);
+            Assert.That(moved.Accepted, Is.True, moved.Reason);
+            var after = new EditedHeights(Ground, Lattice, DesignEarthwork.Regrade(Ground, Site, moved.Document));
+            Assert.That(Height(after, 3, 203), Is.EqualTo(Height(Bare, 3, 203)).Within(0.001), "the old pad is natural ground again");
+            var pad = BuildingEarthwork.Analyse(BuildingKind.PatrolHut, M(0, 320), 0, Bare, Site);
+            Assert.That(Height(after, 0, 320), Is.EqualTo(pad.LevelMetres).Within(0.01), "the new pad is level");
+            Assert.That(new MoveBuilding(0, hut.Id, M(2, 201), 0).Apply(doc).Accepted, Is.True, "a small nudge isn't refused by its own old place");
+            Assert.That(BuildingRules.OverlapProblem(doc, BuildingKind.PatrolHut, M(2, 201), 0, hut.Id), Is.Null);
+            Assert.That(BuildingRules.OverlapProblem(doc, BuildingKind.PatrolHut, M(2, 201), 0), Is.Not.Null, "anyone else would be too close");
+
+            var removed = new RemoveBuilding(0, hut.Id).Apply(doc);
+            Assert.That(removed.Accepted, Is.True);
+            Assert.That(removed.Document.Buildings, Is.Empty);
+            var bare = new EditedHeights(Ground, Lattice, DesignEarthwork.Regrade(Ground, Site, removed.Document));
+            Assert.That(Height(bare, 3, 203), Is.EqualTo(Height(Bare, 3, 203)).Within(0.001), "removed: its pad is natural ground again");
+            Assert.That(new RemoveBuilding(0, hut.Id).Apply(removed.Document).Accepted, Is.False, "gone already");
+        }
+
+        [Test]
         public void BP06_ABuildingCantStandOnAnotherOrOnTooSteepAPlace()
         {
             var one = Placed(BuildingKind.Garage, M(0, 200), 0);

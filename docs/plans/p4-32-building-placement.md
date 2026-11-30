@@ -22,7 +22,7 @@ The work is cleared with 0.0:
 | BP-06 | **Where not:** on another building or pump house (5 ft kept clear round the footprint), a lift terminal, a pond, a dam or a trail. Also not where the pad's faces leave a step over 3 ft at 50 ft ("Too steep here"). The ghost turns red and shows the same words. |
 | BP-07 | **Click places it,** and the tool stays armed. Esc or right-click backs out one step. |
 | BP-08 | **Cost** (`Domain/Costs/BuildingCost.cs`): the building, plus the pad's Grading and Clearing at the site-work rates. It's shown at the cursor before the click. |
-| BP-09 | Clicking a placed building opens its card, with **Move** (the CS2 relocate: the ghost goes back on the cursor) and **Remove**. |
+| BP-09 | Clicking a placed building opens its card, with **Move** (the CS2 relocate: the ghost goes back on the cursor) and **Remove**. Built 2026-11-29: the card shares the water card's panel; a move or a removal regrades the pads in one undo step. |
 | BP-10 | Each lift terminal in hand carries its **extras** (huts, unload ramp, stop gate, op pedestal) as ghosts, through the same code a built lift uses. Their cost is in the running total. |
 | BP-11 | **The hook for 4.16:** `PlaceBuildingTool.Begin(kind, IPlacementRule[] rules)`. Each rule returns a problem or null for a ghost's centre and bearing, so 4.16 adds the 300 ft reach and the inlet and discharge ends without editing the tool. |
 
