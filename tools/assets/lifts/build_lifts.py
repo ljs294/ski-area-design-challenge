@@ -27,6 +27,7 @@ from liftkit import ao, clash, export, fit, frame, gauge, materials, palette, sw
 from liftkit.mesh import GLASS_CLEAR  # noqa: E402
 
 MODULES = {"drive": "drive_terminal", "return": "return_terminal", "chair": "chair", "sle_ground_gun": "sle_ground_gun",
+           "cse_super_lynx_head": "cse_super_lynx_head",   # the fan gun's barrel head (task 4.33)
            "terminal_footing": "terminal_footing",
            "monta_drive": "monta_drive", "monta_return": "monta_return", "monta_return_bottom": "monta_return_bottom",
            # name -> (module, variant): the stick gun's lance in feet of pipe
@@ -436,7 +437,9 @@ def main():
                            # a part that hangs plumb: the game turns it back by its parents' turns (a walkway's hanger)
                            **({"plumb": True} if a0.pivots[k].get("plumb") else {}),
                            # a part that turns with another pivot in the world, whatever its parents do (a walkway on links)
-                           **({"follow": a0.pivots[k]["follow"]} if a0.pivots[k].get("follow") else {})}
+                           **({"follow": a0.pivots[k]["follow"]} if a0.pivots[k].get("follow") else {}),
+                           # a part that spins freely about its axis (a fan gun's propeller); opt-in, so no other asset changes
+                           **({"spin": True} if a0.pivots[k].get("spin") else {})}
                        for k in export.pivot_order(a0.pivots)},
             "socketParents": dict(a0.socket_parents),
             "aoTiling": tiling,

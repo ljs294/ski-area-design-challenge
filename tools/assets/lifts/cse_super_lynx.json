@@ -1,0 +1,209 @@
+{
+ "_about": "CSE Super Lynx fan gun, the barrel head (task 4.33, build 1). mm; u back from the nozzle ring, lat + the gun's right, vert + up; clock angles seen from the rear (0 top, + toward the gun's right). Tags: M measured from photos, I inferred, G guessed. fittings: tube (pts, d, cap, smooth), box (c, size [along u, tangential, radial], clock), prism (poly in u-vert, t, lat). Generated from the spec Rev E (Gate 1 Rev D + Gate 2 round 2); arc: curved block on the skin (u range, clock range, offsets from the skin).",
+ "ring": {
+  "u": 20.0,
+  "outer_d": 675,
+  "tube_d": 25,
+  "standoff_to_mouth": 35.0,
+  "nozzles": 30,
+  "nozzle_pitch_deg": 12,
+  "nozzle_len": 15,
+  "nozzle_d": 14,
+  "nozzle_aim": "from the ring's inner front face, 40 deg inward of straight ahead (I, o03/o04)",
+  "nozzle_aim_deg": 40
+ },
+ "taper": {
+  "u0": 55,
+  "d0": 623,
+  "u1": 720,
+  "d1": 787,
+  "half_angle_deg": 7.2
+ },
+ "seam": {
+  "u": 720,
+  "band_w": 0,
+  "band_proud": 4,
+  "type": "lap joint, B about 4 mm proud, no band"
+ },
+ "cylinder": {
+  "u0": 720,
+  "u1": 1193,
+  "d": 794
+ },
+ "flare": {
+  "u0": 1193,
+  "u1": 1320,
+  "d0": 794,
+  "d1": 1090,
+  "n": 2.0,
+  "curve": "superellipse n=2.0, tangent to B, vertical at the lip",
+  "offsets": [
+   [
+    1193,
+    794
+   ],
+   [
+    1225,
+    804
+   ],
+   [
+    1256,
+    833
+   ],
+   [
+    1288,
+    894
+   ],
+   [
+    1307,
+    960
+   ],
+   [
+    1320,
+    1090
+   ]
+  ]
+ },
+ "lip": {
+  "u": 1320,
+  "outer_d": 1090,
+  "roll_d": 10,
+  "clips": 5,
+  "pin_clock_deg": [
+   0,
+   57,
+   113.5,
+   -57,
+   -113.5
+  ]
+ },
+ "guard": {
+  "u_rim": 1349,
+  "rim_d": 1052,
+  "rim_bar_d": 12,
+  "dome_depth": 90,
+  "cross_bars": 2,
+  "mesh_real_pitch": 40,
+  "mesh_game_wires_each_way": 10
+ },
+ "motor": {
+  "dome_d": 320,
+  "dome_apex_u": 1345,
+  "body_d": 320,
+  "body_len": 420
+ },
+ "propeller": {
+  "u": 715,
+  "d": 740,
+  "blades": 7,
+  "hub_d": 200,
+  "pitch_deg": 30
+ },
+ "nucleator": {
+  "modelled": false
+ },
+ "lifting_eye": {
+  "u": 787,
+  "height": 57,
+  "base_len": 75,
+  "hole_d": 37,
+  "shape": "upright front edge, sloped rear, black"
+ },
+ "pivot": {
+  "u": 735,
+  "block": [
+   150,
+   100,
+   60
+  ],
+  "bolt_af": 34,
+  "axis": "horizontal, across, through the barrel axis"
+ },
+ "wall": {
+  "t": 4
+ },
+ "overall_len": 1430.0,
+ "plug": {
+  "u": [
+   160,
+   342
+  ],
+  "body_d": 40,
+  "proud": 62
+ },
+ "tycoon": {
+  "hose_scale_in_game": 1.3,
+  "blue": "saturated",
+  "coupling": "bright metal, oversized pull rings"
+ },
+ "budget_head_lod0_tris": 4200,
+ "fittings": [
+  {"part": 1, "name": "plug body", "kind": "tube", "pts": [[165, 0, 376], [280, 0, 367]], "d": 40, "colour": "dark", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 1, "name": "plug rear gland", "kind": "tube", "pts": [[280, 0, 367], [342, 0, 362]], "d": 30, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 1, "name": "plug front cap", "kind": "tube", "pts": [[158, 0, 377], [183, 0, 375]], "d": 46, "colour": "dark", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 1, "name": "plug elbow foot", "kind": "box", "c": [178, 0, 340.6669172932331], "size": [36, 30, 28], "clock": 0, "colour": "dark", "tag": "M"},
+  {"part": 2, "name": "power cable", "kind": "tube", "pts": [[342, 0, 362], [372, 88.0, 352.8], [400, 235.9, 281.2], [440, 344.9, 139.3], [470, 375.7, 0.0], [500, 346.6, -154.3], [528, 257.5, -286.0], [555, 142.0, -390.1]], "d": 25, "colour": "black", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 3, "name": "thin lead", "kind": "tube", "pts": [[165, 0, 376], [110, -12, 346.28195488721803], [50, -22, 329.5], [28.0, -25, 329]], "d": 9, "colour": "black", "cap": "round", "smooth": true, "tag": "M"},
+  {"part": 4, "name": "ring tee left 80", "kind": "tube", "pts": [[20.0, -320.1, 56.4], [46.0, -337.8, 59.6]], "d": 26, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 4, "name": "hose end left 80", "kind": "tube", "pts": [[46.0, -337.8, 59.6], [70.0, -335.3, 27.7]], "d": 33, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 5, "name": "feed hose left 80", "kind": "tube", "pts": [[70.0, -335.3, 27.7], [170, -325.0, -105.6], [260, -270.2, -226.8], [400, -221.5, -293.9], [462, -224.9, -298.4]], "d": 27, "colour": "black", "cap": "round", "smooth": true, "tag": "M"},
+  {"part": 4, "name": "ring tee left 104", "kind": "tube", "pts": [[20.0, -315.3, -78.6], [46.0, -332.8, -83.0]], "d": 26, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 4, "name": "hose end left 104", "kind": "tube", "pts": [[46.0, -332.8, -83.0], [76.3, -322.3, -106.9]], "d": 33, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 5, "name": "feed hose left 104", "kind": "tube", "pts": [[76.3, -322.3, -106.9], [170, -289.8, -181.1], [260, -226.8, -270.2], [400, -184.0, -318.7], [462, -186.8, -323.6]], "d": 27, "colour": "black", "cap": "round", "smooth": true, "tag": "M"},
+  {"part": 4, "name": "ring tee right 92", "kind": "tube", "pts": [[20.0, 324.8, -11.3], [60.0, 342.4, -42.0]], "d": 26, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 4, "name": "hose end right 92", "kind": "tube", "pts": [[60.0, 342.4, -42.0], [105.0, 310.8, -131.9]], "d": 33, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 5, "name": "feed hose right 92", "kind": "tube", "pts": [[105.0, 310.8, -131.9], [112.0, 266.8, -208.4], [112.0, 199.0, -273.9], [140, -23.9, -341.1], [250, -24.8, -354.7], [345, -25.5, -364.4], [400, -12.8, -367.8], [462, -13.0, -373.5]], "d": 27, "colour": "black", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 4, "name": "ring tee right 122", "kind": "tube", "pts": [[20.0, 275.6, -172.2], [60.0, 275.5, -207.6]], "d": 26, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 4, "name": "hose end right 122", "kind": "tube", "pts": [[60.0, 275.5, -207.6], [105.0, 203.2, -269.7]], "d": 33, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 5, "name": "feed hose right 122", "kind": "tube", "pts": [[105.0, 203.2, -269.7], [112.0, 126.8, -313.9], [140, -53.5, -337.8], [250, -55.6, -351.2], [345, -57.1, -360.8], [400, -57.6, -363.5], [462, -58.5, -369.1]], "d": 27, "colour": "black", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 6, "name": "blue hose end top", "kind": "tube", "pts": [[52, -22.7, 324.7], [55, -67.7, 318.4]], "d": 26, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 6, "name": "blue hose left", "kind": "tube", "pts": [[55, -67.7, 318.4], [55, -162.7, 281.9], [55, -249.3, 209.2], [55, -305.9, 111.3], [55, -325.5, 0.0], [55, -305.9, -111.3], [55, -256.5, -200.4]], "d": 20, "colour": "blue", "cap": "round", "smooth": true, "tag": "M"},
+  {"part": 6, "name": "blue hose end bottom", "kind": "tube", "pts": [[55, -256.5, -200.4], [57, -234.1, -226.1], [60, -209.2, -249.3]], "d": 26, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 6, "name": "blue hose right", "kind": "tube", "pts": [[55, 292.6, 142.7], [55, 320.6, 56.5], [55, 323.7, -34.0], [55, 301.8, -121.9], [55, 256.5, -200.4], [55, 200.4, -256.5], [55, 147.8, -290.0]], "d": 20, "colour": "blue", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 6, "name": "blue hose inline fitting", "kind": "tube", "pts": [[55, 325.1, 17.0], [55, 325.5, -5.7], [55, 324.3, -28.4]], "d": 27, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 7, "name": "thin tube left", "kind": "tube", "pts": [[72, -33.6, 319.8], [72, -135.9, 291.5], [72, -227.4, 227.4], [72, -284.0, 151.0], [72, -310.6, 83.2]], "d": 8, "colour": "white", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 7, "name": "thin tube right upper", "kind": "tube", "pts": [[72, 284.0, 151.0], [72, 312.0, 77.8], [72, 321.6, 0.0]], "d": 8, "colour": "white", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 7, "name": "copper tube right", "kind": "tube", "pts": [[72, 321.6, 0.0], [72, 310.6, -83.2], [72, 278.5, -160.8], [72, 227.4, -227.4]], "d": 8, "colour": "copper", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 9, "name": "front pipe", "kind": "tube", "pts": [[20.0, -162.5, -281.5], [165, -172.5, -298.8]], "d": 26, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 9, "name": "front pipe union 52", "kind": "tube", "pts": [[71.5, -166.8, -288.8], [99.3, -168.5, -291.8]], "d": 38, "colour": "alu", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 9, "name": "front pipe union 118", "kind": "tube", "pts": [[136.9, -170.8, -295.8], [164.6, -172.5, -298.8]], "d": 38, "colour": "alu", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 5, "name": "hose from front pipe", "kind": "tube", "pts": [[165, -172.5, -298.8], [300, -134.7, -333.5], [400, -101.4, -353.8], [462, -103.0, -359.2]], "d": 27, "colour": "black", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 6, "name": "blue hose to bank", "kind": "tube", "pts": [[60, -209.2, -249.3], [200, -182.0, -291.2], [400, -143.8, -338.8], [462, -146.0, -344.0]], "d": 20, "colour": "blue", "cap": "round", "smooth": true, "tag": "I"},
+  {"part": 9, "name": "bank ferrule 1", "kind": "tube", "pts": [[462, -224.9, -298.4], [552, -231.6, -307.3]], "d": 22, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 9, "name": "bank ferrule 2", "kind": "tube", "pts": [[462, -186.8, -323.6], [552, -192.4, -333.2]], "d": 22, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 9, "name": "bank ferrule 3", "kind": "tube", "pts": [[462, -146.0, -344.0], [552, -150.3, -354.2]], "d": 22, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 9, "name": "bank ferrule 4", "kind": "tube", "pts": [[462, -103.0, -359.2], [552, -106.1, -369.9]], "d": 22, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 9, "name": "bank ferrule 5", "kind": "tube", "pts": [[462, -58.5, -369.1], [552, -60.2, -380.0]], "d": 22, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 9, "name": "bank ferrule 6", "kind": "tube", "pts": [[462, -13.0, -373.5], [552, -13.4, -384.5]], "d": 22, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 9, "name": "bank manifold", "kind": "arc", "u": [552, 600], "clock": [-138, -183], "off": [1, 41], "colour": "alu", "tag": "I"},
+  {"part": 10, "name": "sleeve 166", "kind": "tube", "pts": [[50, 86.0, -344.9], [135, 91.8, -368.1]], "d": 20, "colour": "red", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 10, "name": "sleeve lead 166", "kind": "tube", "pts": [[20.0, 78.6, -315.3], [50, 86.0, -344.9]], "d": 6, "colour": "black", "cap": "round", "smooth": false, "tag": "I"},
+  {"part": 10, "name": "sleeve 156", "kind": "tube", "pts": [[50, 144.6, -324.8], [135, 154.3, -346.6]], "d": 20, "colour": "red", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 10, "name": "sleeve lead 156", "kind": "tube", "pts": [[20.0, 132.2, -296.9], [50, 144.6, -324.8]], "d": 6, "colour": "black", "cap": "round", "smooth": false, "tag": "I"},
+  {"part": 11, "name": "feed pipe (guess)", "kind": "tube", "pts": [[600, -137.4, -377.5], [640, -70.6, -400.5], [680, 0.0, -411.6], [712, 87.8, -413.3], [725, 150.1, -412.5]], "d": 44, "colour": "black", "cap": "round", "smooth": true, "tag": "G"},
+  {"part": 12, "name": "water valve body", "kind": "box", "c": [780, 150.1, -412.5], "size": [110, 80, 80], "clock": 160.0, "colour": "alu", "tag": "I"},
+  {"part": 12, "name": "pressure gauge", "kind": "tube", "pts": [[780, 187.7, -398.8], [780, 214.0, -389.2]], "d": 62, "colour": "white", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 12, "name": "valve handle", "kind": "box", "c": [832, 164.9, -452.9], "size": [105, 22, 6], "clock": 160.0, "colour": "steel", "tag": "I"},
+  {"part": 12, "name": "valve handle grip", "kind": "box", "c": [866, 165.2, -453.9], "size": [40, 26, 12], "clock": 160.0, "colour": "red", "tag": "I"},
+  {"part": 13, "name": "rear water hose", "kind": "tube", "pts": [[835, 150.1, -412.5], [950, 135, -478], [1166, 115, -503], [1235, 112, -517], [1290, 110, -548], [1322, 110, -585], [1381, 110, -602]], "d": 46, "colour": "black", "cap": "round", "smooth": true, "tag": "M"},
+  {"part": 13, "name": "hose ferrule", "kind": "tube", "pts": [[1381, 110, -602], [1463, 110, -646]], "d": 55, "colour": "chrome", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 13, "name": "cam coupling", "kind": "tube", "pts": [[1463, 110, -646], [1532, 110, -684]], "d": 60, "colour": "dark", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 13, "name": "coupling pull ring", "kind": "tube", "pts": [[1518, 144, -676], [1554, 144, -696]], "d": 5, "colour": "chrome", "cap": "round", "smooth": false, "tag": "M"},
+  {"part": 13, "name": "coupling pull ring", "kind": "tube", "pts": [[1518, 76, -676], [1554, 76, -696]], "d": 5, "colour": "chrome", "cap": "round", "smooth": false, "tag": "M"},
+  {"part": 14, "name": "tilt lug", "kind": "box", "c": [880, 377.0, -200.5], "size": [100, 16, 60], "clock": 118, "colour": "black", "tag": "I"},
+  {"part": 14, "name": "tilt lug pin", "kind": "tube", "pts": [[880, 408.7262203253651, -166.3673583213483], [880, 366.47377967463495, -245.8326416786517]], "d": 20, "colour": "steel", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 15, "name": "pivot block right", "kind": "box", "c": [735, 423.0, 0.0], "size": [150, 100, 60], "clock": 90, "colour": "black", "tag": "I"},
+  {"part": 15, "name": "pivot bolt right", "kind": "tube", "pts": [[735, 453.0, 0.0], [735, 475.0, 0.0]], "d": 34, "colour": "steel", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 15, "name": "pivot block left", "kind": "box", "c": [735, -423.0, 0.0], "size": [150, 100, 60], "clock": -90, "colour": "black", "tag": "I"},
+  {"part": 15, "name": "pivot bolt left", "kind": "tube", "pts": [[735, -453.0, 0.0], [735, -475.0, 0.0]], "d": 34, "colour": "steel", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 16, "name": "lifting lug", "kind": "prism", "poly": [[752, 397.0], [752, 437.0], [758, 449.0], [772, 454.0], [786, 452.0], [798, 443.0], [827, 403.0], [827, 397.0]], "t": 14, "lat": 0, "colour": "black", "tag": "M"},
+  {"part": 16, "name": "lifting lug hole", "kind": "tube", "pts": [[774, -7, 430.0], [774, 7, 430.0]], "d": 37, "colour": "hole", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 17, "name": "guard pin 0", "kind": "tube", "pts": [[1312, 0.0, 535.0], [1360, 0.0, 535.0]], "d": 10, "colour": "steel", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 17, "name": "guard pin 57", "kind": "tube", "pts": [[1312, 448.7, 291.4], [1360, 448.7, 291.4]], "d": 10, "colour": "steel", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 17, "name": "guard pin 113.5", "kind": "tube", "pts": [[1312, 490.6, -213.3], [1360, 490.6, -213.3]], "d": 10, "colour": "steel", "cap": "butt", "smooth": false, "tag": "I"},
+  {"part": 17, "name": "guard pin -57", "kind": "tube", "pts": [[1312, -448.7, 291.4], [1360, -448.7, 291.4]], "d": 10, "colour": "steel", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 17, "name": "guard pin -113.5", "kind": "tube", "pts": [[1312, -490.6, -213.3], [1360, -490.6, -213.3]], "d": 10, "colour": "steel", "cap": "butt", "smooth": false, "tag": "M"},
+  {"part": 18, "name": "rear cable (braided grip)", "kind": "tube", "pts": [[1172, -105, -375], [1174, -120, -440], [1182, -135, -520]], "d": 30, "colour": "black", "cap": "round", "smooth": true, "tag": "M"},
+  {"part": 18, "name": "rear cable 2", "kind": "tube", "pts": [[1140, -85, -388], [1142, -95, -505]], "d": 14, "colour": "black", "cap": "round", "smooth": true, "tag": "I"}
+ ]
+}

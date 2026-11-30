@@ -220,6 +220,20 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
 - **Lance lengths:** one module builds all three (`MODULES` maps each id to the module and its variant); the head
   rides on the pipe's end, and the channel stops 5 ft short of it.
 
+## CSE Super Lynx fan gun (task 4.33)
+
+| Asset | Origin | What it is |
+|---|---|---|
+| `cse_super_lynx_head` | on the barrel's axis at the pivot | the barrel head: a gloss-black barrel (taper, lap seam, a middle carrying the livery band, a bell to a thin lip), the 30-nozzle ring, the domed guard (rim, two cross bars, a bold 10 × 10 grid), the motor, the 7-blade propeller and the fittings (plug, cable, ring tees, feed hoses into the curved valve bank, blue hoses, the seated water valve, rear water hose and coupling, pivot blocks, tilt and lifting lugs) |
+
+- **Spec:** `cse_super_lynx.json`, in mm: u back from the datum (the ring sits at `ring.u`), lat + the gun's right, vert
+  + up; clock angles seen from the rear. Fittings are tubes, boxes, prisms and arcs (a curved block on the skin). The asset's U is (pivot.u − u): one axis flips (det −1), so the gun's right stays +V.
+- **Kind `fangun`:** the whole gun's budget (6,000 / 1,200 / 120 / 16); the head takes 4,200 / 840 / 80 / 8 (the build fails past
+  it) and the carriage and tower (builds 2 and 3) the rest; shadows to 150 m, as the guns stand on towers. The propeller (`pivot_prop`) spins on U (exported as `"spin": true`), centred: each blade's tip
+  corners sit on the tip circle 180/(2n)° either side of the blade, so an odd blade count keeps the bounds centred.
+- **Hoses:** the drawings route hoses at their real thickness; the game draws them 1.3× (tycoon), so the build pushes
+  every hose's centre line out to clear the barrel (`clear_of_barrel`).
+
 ## Monta FG4 (LP20)
 
 | Asset | Origin | What it is |
