@@ -152,6 +152,7 @@ namespace MountainPlanner.Presentation
             Shader.SetGlobalVector(SizeId, new Vector4(width, depth, 1f / width, 1f / depth));
             Sync();
             Shader.SetGlobalVector(ParamsId, new Vector4(FullCoverMetres, 0, 0, 1));
+            SnowEdge.Push();   // task 4.08 PR C-a: the snow's edge and body
         }
 
         /// <summary>
@@ -434,6 +435,10 @@ namespace MountainPlanner.Presentation
         /// <summary>Task 4.07 PR A3: the lift at local x, z, as the terrain shader draws it (<see cref="SnowCursor.LiftAt"/>).</summary>
         public float LiftAt(float x, float z) => SnowCursor.LiftAt(this, _ring, x, z);
 
+        /// <summary>Task 4.08 PR C-a: the earth's height at local x, z (the terrain's), for the smoothing's twin
+        /// (<see cref="SnowEdge.Fill"/>); null: no smoothing in the twin.</summary>
+        public System.Func<float, float, float> Earth { get; set; }
+
         /// <summary>Every tile of the field has come in from the worker at least once (the lift's own switch waits for it).</summary>
         public bool FirstPassDone => _tilesSeen == _tileSeen.Length;
 
@@ -481,6 +486,9 @@ namespace MountainPlanner.Presentation
 
         /// <summary>Moves on whenever the lift the GPU has changes (its cells or its switch): the skiers' copy follows it.</summary>
         public int LiftVersion { get; private set; }
+
+        /// <summary>Task 4.08 PR C-a: what is laid on the snow is laid again (the edges were switched).</summary>
+        public void LiftChanged() => LiftVersion++;
 
         /// <summary>Uploads of the lift texture through its CPU copy (tests).</summary>
         public int LiftUploads { get; private set; }

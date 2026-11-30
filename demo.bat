@@ -493,6 +493,10 @@ echo        Rebuilds the game.
 echo   4.08 snow look B2a: moguls the season grows (rebuilds the game; close the editor first)
 echo     164 The mogul tests (.NET, then Unity's EditMode), then the drawn resort to March 14 with two runs
 echo        never groomed: Easy Street a full field, Hidden Bowl a young one, the groomed runs smooth.
+echo   4.08 snow look C-a: snow edges and deep snow smoothing (rebuilds the game; close the editor first)
+echo     173 The snow edge tests (Unity's EditMode), then the drawn resort in late April (thin snow in patches
+echo        with ragged edges, wet ground at their feet) and mid-March (rocks buried smooth), each with the
+echo        edges on, then off to compare.
 echo   4.26 bug bash PR E: trail hover and a groomer's path (builds the game if there is none)
 echo     145 The hover and map tests, then the drawn resort on January 15 with two groomers: hover trails, then
 echo        Analysis, Grooming, Equipment and a groomer's card (only its path lit).
@@ -715,6 +719,7 @@ if /i "%CHOICE%"=="154" goto grass428
 if /i "%CHOICE%"=="119" goto snowlook408a
 if /i "%CHOICE%"=="120" goto snowlook408b
 if /i "%CHOICE%"=="164" goto moguls408
+if /i "%CHOICE%"=="173" goto edges408
 if /i "%CHOICE%"=="155" goto grass429
 if /i "%CHOICE%"=="156" goto grassb429
 if /i "%CHOICE%"=="157" goto cardb429
@@ -1651,6 +1656,42 @@ echo     - Wait for tonight's grooming on a run you set to Nightly: its moguls a
 echo     - Under a storm deck the field goes flat, as in life.
 pause
 start "" "%GAME%" -data "%MG408%" -notitle -offline -drawnresort -groomers 6 -groomnever "Easy Street,Hidden Bowl" -simopen -simto 03-14
+pause
+goto menu
+
+:edges408
+rem 4.08 C-a: snow edges (SE) and deep snow smoothing, on and off (-snowedges off, a dev switch).
+chcp 65001 >nul
+echo.
+echo   Part 1 (Unity's EditMode, a few minutes; close Unity first): the shader's numbers match the C# twin, a deep
+echo   edge sits low on the taper with a bank about as wide as the snow is deep, thin snow (2 cm and more) is a
+echo   7 cm layer on the trails too, and deep snow fills a hollow while a rock taller than the snow pokes through.
+"%UNITY%" -batchmode -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "SnowEdgeTests|FineSnowAtlasTests" -testResults "%~dp0test-results\edges408.xml" -logFile "%~dp0test-results\edges408.log"
+findstr /r /c:"testcasecount=.* result=" "%~dp0test-results\edges408.xml"
+echo.
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "SE408=%LOCALAPPDATA%\SkiAreaDesignChallenge-edges408demo"
+echo.
+echo   Four openings of the drawn resort at 1 pm in a scratch folder (your saves aren't touched); each takes a few
+echo   minutes to run the season before the view opens. Close the game to go on to the next.
+echo     1. Late April, edges on: the melt-out. Snow lies in patches with ragged edges and a short lip; the ground
+echo        just past an edge is darker and wet; the trails break up the same way, with no straight lines or steps.
+echo        Fly low over the patches and up to a lift's height; look at the lift terminal's pad by the road.
+echo     2. Late April, edges off: today's look, a white wash painted on the grass.
+echo     3. Mid-March, edges on: deep snow. Rocks and bumps under it are buried smooth; one taller than the snow
+echo        still pokes through bare. Snowfields end with a rounded bank, not a long fade.
+echo     4. Mid-March, edges off: the snow follows every bump of the ground.
+pause
+if exist "%SE408%" rmdir /s /q "%SE408%"
+start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 04-25 -view 560,480,20,60,22
+if exist "%SE408%" rmdir /s /q "%SE408%"
+start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 04-25 -view 560,480,20,60,22 -snowedges off
+if exist "%SE408%" rmdir /s /q "%SE408%"
+start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30
+if exist "%SE408%" rmdir /s /q "%SE408%"
+start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30 -snowedges off
 pause
 goto menu
 
