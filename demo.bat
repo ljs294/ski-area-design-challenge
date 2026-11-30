@@ -468,6 +468,8 @@ echo        price beside it; Ctrl+wheel turns it 15 degrees, Ctrl+Shift+wheel 1 
 echo        still zooms. Page Up/Down raise or lower it a foot. Click places it on a level pad (the tool stays armed; Esc closes it, Ctrl+Z
 echo        takes one back). Snowmaking, Pump house: the same feel, one click, always a level pad. New lift:
 echo        the bottom terminal turns with Ctrl+wheel too. Save and reopen to see them kept.
+echo        With no tool armed, click a placed building: its card shows its size, level and pad. Move
+echo        picks it up at its turn and level (click where it goes); Remove takes it and its pad away.
 echo     168 Rebuilds the game (close the editor first) and opens the test mountain by the open grass.
 echo        Toolbox, Lifts, New: a fixed grip's bottom terminal rides the pointer with its operator hut;
 echo        click, and the top follows with its mini hut, stop gate and pedestal. Page Up 5 ft or more and

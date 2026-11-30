@@ -51,6 +51,9 @@ namespace MountainPlanner.UI.Tools
         float _wheel;
         int _levelFeet;   // BF2: Page Up / Page Down, over (+) or under the ground's mean
         int Offset => BuildingLevel.FromFeet(_levelFeet);
+        // BP-09: the placed building being moved (the CS2 relocate), or null while placing new ones.
+        PlacedBuilding _moving;
+        bool _moved;
 
         // The ghost's check (the pad, its price, any problem), worked out off the main thread for one centre and bearing.
         sealed class Check
@@ -71,7 +74,7 @@ namespace MountainPlanner.UI.Tools
         bool _haveWant;
 
         // A click being placed: the design's earthwork folded with it, then submitted.
-        Task<(AddBuilding Cmd, DesignEarthwork.Result Rebuild, string Problem)> _placing;
+        Task<(DesignCommand Cmd, DesignEarthwork.Result Rebuild, string Problem)> _placing;
         long _placingRevision;
 
         readonly ReviewModel _review = new ReviewModel();
@@ -117,11 +120,36 @@ namespace MountainPlanner.UI.Tools
             _levelFeet = 0;
             _turned = s_turned.HasValue;
             _bearing = s_turned ?? 0;
+            _moving = null;
+            _moved = false;
+        }
+
+        /// <summary>
+        /// BP-09 (the CS2 relocate): after <see cref="Arm"/>, picks up <paramref name="building"/> from its card. Its ghost rides
+        /// the pointer at its own turn and level; a click moves it (its old pad goes back to the ground, the new one is graded:
+        /// one undo step) and the tool is done; Esc leaves it where it was.
+        /// </summary>
+        public void Choose(PlacedBuilding building)
+        {
+            if (_ctx == null || building == null || building.Kind != _kind) return;
+            _moving = building;
+            _moved = false;
+            _bearing = building.BearingCentideg;
+            _turned = true;
+            _levelFeet = BuildingLevel.Feet(building.LevelOffsetMm);
+            _check = null;
+            _haveWant = false;
+            var w = _ctx.Window;
+            w.SetSteps(new[] { "Move" });
+            w.SetStep(0);
+            w.SetName(string.IsNullOrEmpty(building.Name) ? null : building.Name);
+            w.SetHint("Click where it goes: its old pad goes back to the ground and a new one is graded. Ctrl+wheel turns it, Page Up / Page Down raise or lower it a foot; Esc leaves it where it was.");
         }
 
         public void Tick(in ToolInput input)
         {
             if (_placing != null) { FinishPlacing(); return; }
+            if (_moved) { _ctx.BuildingGhost?.Hide(); _ctx.Preview.Hide(FootprintSlot); _ctx.Preview.Hide(PadSlot); return; }
             // The contour first, so a turn this frame turns from it.
             if (!_turned && input.HasGround && !input.OverPanel) _bearing = ContourBearing(new Vector2(input.Ground.x, input.Ground.z));
             Turn(input);
@@ -154,7 +182,7 @@ namespace MountainPlanner.UI.Tools
             _ctx.BuildingGhost?.Show(_spec.Model, new Vector3(at.x, level, at.y), level, facing, tint);
 
             if (bad) Tip(problem, true, input);
-            else if (current) Tip(LiftCostSummary.Money(_check.Cost.TotalUsd) + LevelWords(_levelFeet), false, input);
+            else if (current) Tip((_moving != null ? "Move here · " : "") + LiftCostSummary.Money(_check.Cost.TotalUsd) + LevelWords(_levelFeet), false, input);
             else Tip("…", false, input);
             if (current && !bad && _check != _shown) { _shown = _check; ShowCost(_check); }
 
@@ -317,11 +345,12 @@ namespace MountainPlanner.UI.Tools
             var centre = _wantCentre;
             int bearing = _wantBearing, offset = _wantOffset;
             var rules = _rules;
+            var except = _moving?.Id ?? default;
             if (host == null || !host.Ready || host.Earthwork == null)
             {
                 // No ground session (tests, or still starting): the rules alone, no pad or price for the ground.
                 if (host != null) { _ctx.Window.SetMessage("Getting the ground ready…"); return; }
-                _check = new Check { Centre = centre, Bearing = bearing, Offset = offset, Revision = revision, Problem = Problems(doc, kind, centre, bearing, rules, null),
+                _check = new Check { Centre = centre, Bearing = bearing, Offset = offset, Revision = revision, Problem = Problems(doc, kind, centre, bearing, rules, null, except),
                                      Cost = BuildingCost.Of(kind, default) };
                 return;
             }
@@ -335,16 +364,17 @@ namespace MountainPlanner.UI.Tools
                 {
                     Centre = centre, Bearing = bearing, Offset = offset, Revision = revision, Pad = pad,
                     Cost = BuildingCost.Of(kind, BuildingCost.OfPad(pad, heights, trees)),
-                    Problem = Problems(doc, kind, centre, bearing, rules, pad),
+                    Problem = Problems(doc, kind, centre, bearing, rules, pad, except),
                 };
             });
         }
 
-        static string Problems(DesignDocument doc, BuildingKind kind, PointMm centre, int bearing, IPlacementRule[] rules, BuildingPad pad)
+        static string Problems(DesignDocument doc, BuildingKind kind, PointMm centre, int bearing, IPlacementRule[] rules, BuildingPad pad, BuildingId except = default)
         {
-            string p = BuildingRules.OverlapProblem(doc, kind, centre, bearing);
+            // A building being moved never stands in its own way, nor counts again toward the most a design holds (BP-09).
+            string p = BuildingRules.OverlapProblem(doc, kind, centre, bearing, except);
             if (p == null && pad != null) p = BuildingRules.SiteProblem(pad);
-            if (p == null && doc.Buildings.Count >= BuildingRules.MaxBuildings) p = $"A resort holds up to {BuildingRules.MaxBuildings} buildings.";
+            if (p == null && except == default && doc.Buildings.Count >= BuildingRules.MaxBuildings) p = $"A resort holds up to {BuildingRules.MaxBuildings} buildings.";
             for (int i = 0; p == null && i < rules.Length; i++) p = rules[i].Problem(doc, kind, centre, bearing);
             return p;
         }
@@ -378,12 +408,14 @@ namespace MountainPlanner.UI.Tools
         {
             var host = _ctx.Earthwork;
             long revision = _ctx.History.Revision;
-            var cmd = new AddBuilding(revision, _kind, centre, bearing, levelOffsetMm: Offset);
+            DesignCommand cmd = _moving != null
+                ? new MoveBuilding(revision, _moving.Id, centre, bearing, Offset)
+                : (DesignCommand)new AddBuilding(revision, _kind, centre, bearing, levelOffsetMm: Offset);
             var doc = _ctx.History.Document;
             var committed = _ctx.History.Terrain;
             var fold = host != null && host.Ready ? host.Earthwork : null;
             _placingRevision = revision;
-            _ctx.Window.SetMessage("Placing…");
+            _ctx.Window.SetMessage(_moving != null ? "Moving…" : "Placing…");
             _placing = Task.Run(() =>
             {
                 var after = cmd.Apply(doc);
@@ -405,12 +437,21 @@ namespace MountainPlanner.UI.Tools
             if (result == null || !result.Accepted) return;
             if (rebuild != null && _ctx.History.Terrain == rebuild.Edits) _ctx.Earthwork?.Earthwork?.Accept(rebuild);
             _ctx.Window.SetMessage(null);
+            if (_moving != null)
+            {
+                _ctx.Notice?.Invoke(Named(_moving) + " moved");
+                _moved = true;   // done: the app closes the tool (MoveDone)
+                _check = null;
+                return;
+            }
             _ctx.Notice?.Invoke(_spec.Name + " placed");
             _check = null;   // the next one checks against the new design
             _levelFeet = 0;  // and starts at the ground's mean again
         }
 
-        public ToolBackOut Escape() => ToolBackOut.Close;
+        string Named(PlacedBuilding b) => string.IsNullOrEmpty(b.Name) ? _spec.Name : b.Name;
+
+        public ToolBackOut Escape() => ToolBackOut.Close;   // a move not yet clicked leaves the building where it was
 
         public DesignCommand Commit(WorkStage stage, long baseRevision) => null;   // a click places it (BP-07)
 
@@ -430,6 +471,10 @@ namespace MountainPlanner.UI.Tools
         public bool Turned => _turned;
         public int LevelFeet => _levelFeet;
         public bool Busy => _checking != null || _placing != null;
+        /// <summary>The building being moved (BP-09: its placed model hides while its ghost is in hand), or 0.</summary>
+        public ulong MovingKey => _moved ? 0 : _moving?.Id.Value ?? 0;
+        /// <summary>A move was placed: the app closes the tool.</summary>
+        public bool MoveDone => _moved;
         internal static void ForgetTurn() => s_turned = null;
     }
 }

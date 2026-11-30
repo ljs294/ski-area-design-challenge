@@ -60,7 +60,7 @@ namespace MountainPlanner.App
             var doc = Design?.Document;
             if (!ReferenceEquals(doc, _waterOutlinesFor)) { _waterOutlines.Clear(); _waterOutlinesFor = doc; _waterHoverKey = default; _waterCardDrawn = null; }
             bool picking = cam != null && mouse != null && !_scriptedRun && doc != null && !_networkOn && !PhotoOpen && (_tools == null || !_tools.Armed)
-                           && _hoveredId == 0 && _hoveredTrailRow == 0 && _snowHover.IsNone;
+                           && _hoveredId == 0 && _hoveredTrailRow == 0 && _snowHover.IsNone && _buildingHover == 0;
             WaterKey hit = default;
             Vector2 pos = mouse != null ? mouse.position.ReadValue() : default;
             if (picking && !PointerOverUi(pos)) hit = WaterKeyUnder(cam, pos, doc);
@@ -226,6 +226,7 @@ namespace MountainPlanner.App
             switch (kind)
             {
                 case "snow": return SnowCardFor(doc, id);
+                case KindBuilding: return BuildingCardFor(doc, id, key);   // task 4.32 BP-09
                 case "lake":
                 {
                     int body = LakeBody(id);
@@ -390,6 +391,7 @@ namespace MountainPlanner.App
             var history = Design;
             if (history == null || !Parse(key, out string kind, out ulong id)) return;
             if (kind == "snow") { SnowCardAction(key, id, action); return; }
+            if (kind == KindBuilding) { BuildingCardAction(id, action); return; }
             var doc = history.Document;
             DesignCommand cmd = null;
             if (action == "drawless" || action == "drawmore" || action == "drawoff")
