@@ -287,10 +287,10 @@ namespace MountainPlanner.Presentation
 
                 // Windows reports 120 per wheel notch; some devices report 1.
                 float scroll = mouse.scroll.ReadValue().y * (CameraOptions.InvertZoom ? -1f : 1f);
-                // Shift + wheel turns a terminal in hand instead (P3-09, LT21).
-                bool turning = KeyBindings.IsClaimed(GameAction.TerminalTurnLeft) && Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
-                // Ctrl + wheel sizes a brush instead (task 4.26 BB19).
-                turning |= KeyBindings.BrushWheel && Keyboard.current != null && Keyboard.current.ctrlKey.isPressed;
+                // Ctrl + wheel turns a building or terminal in hand instead (Ctrl+Shift for fine steps), or sizes a brush
+                // (task 4.26 BB19); the plain wheel always zooms (task 4.32 BF3).
+                bool ctrl = Keyboard.current != null && Keyboard.current.ctrlKey.isPressed;
+                bool turning = ctrl && (KeyBindings.IsClaimed(GameAction.TerminalTurnLeft) || KeyBindings.BrushWheel);
                 if (Mathf.Abs(scroll) > 0.01f && !IsPointerBlocked(pointer) && !turning)
                 {
                     float notches = Mathf.Abs(scroll) >= 20f ? scroll / 120f : scroll;

@@ -123,6 +123,12 @@ reads: a version number, and a name for the greyed library row.
   High priority, one shaped trail on When ordered. v1 to v16 saves migrate with every trail on `"default"` and a free diesel
   400 fleet of ⌈built run acres ÷ 87.5⌉. `SaveFileTests` checks that the writer reproduces it byte for byte.
 
+- **`v19-save/Saves/5792676e513f5302/save-001/`** is the same save in format v19 (task 4.32, BP-01): the v18 save
+  (each trail's `Mowing`, here one run and one shaped trail `"every-autumn"`) plus a `Buildings` list after `Grooming`:
+  each placed building's `Id`, `Kind` (`"garage"` or `"patrol-hut"`), `Name`, `Centre` and `BearingCentideg`. Here a
+  groomer garage and a ski patrol hut turned 37.5°. v1 to v18 saves migrate with no buildings. `SaveFileTests` checks that
+  the writer reproduces it byte for byte. (No v18-save entry was written; v18 is the v17 save plus `Mowing`.)
+
 - **`v3-package/`** is a package manifest in format v3 (task 4.14, WS-08, LK-10): the `v2-package` manifest plus a
   `Water` entry and its `water.json`: `streams`, the OSM stream lines (way, class, name, width and whether OSM gave it,
   Albers points), and `names`, each named OSM water area with a point inside it (which names the lake under it). The

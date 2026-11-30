@@ -83,6 +83,8 @@ namespace MountainPlanner.App
                 LiftUnderPointer = () => _hoveredId,
                 HoldLift = id => _heldLiftId = id,
                 TopGhost = _ghosts[1] ??= Lifts != null ? new Presentation.Lifts.TerminalGhost(_resort.Root.transform, Lifts) : null,
+                // Task 4.32 (BP-03): the building in hand.
+                BuildingGhost = _ghosts[2] ??= Presentation.Lifts.LiftView.Buildings != null ? new Presentation.Lifts.TerminalGhost(_resort.Root.transform, Presentation.Lifts.LiftView.Buildings) : null,
                 // F4 (LT38): the line in 3D while it's built or edited.
                 TowerGhost = () => TowerGhostFor(),
                 ShowDraftLift = ShowDraftLift,
@@ -121,7 +123,7 @@ namespace MountainPlanner.App
         }
 
         // The terminals being placed (task 09, LT19): made once per area, shared by every New lift.
-        readonly Presentation.Lifts.TerminalGhost[] _ghosts = new Presentation.Lifts.TerminalGhost[2];
+        readonly Presentation.Lifts.TerminalGhost[] _ghosts = new Presentation.Lifts.TerminalGhost[3];   // bottom, top, building (4.32)
 
         void StopTools()
         {
@@ -139,6 +141,7 @@ namespace MountainPlanner.App
             DisposeTrailLayer();
             DisposeNetworkView();   // task P3-10
             DisposeSnowView();      // task 4.15
+            DisposeBuildingsView(); // task 4.32
             DisposeCatchment();
             DisposeGroomMap();      // task 4.25 PR B
             _tools = null;
@@ -498,7 +501,9 @@ namespace MountainPlanner.App
                 if (KeyBindings.PressedAnyShift(keys, GameAction.TargetUp)) input.Keys |= ToolKeys.TargetUp;
                 if (KeyBindings.PressedAnyShift(keys, GameAction.TargetDown)) input.Keys |= ToolKeys.TargetDown;
                 input.Shift = keys.shiftKey.isPressed;
-                if (input.Shift && mouse != null && KeyBindings.IsClaimed(GameAction.TerminalTurnLeft) && !input.OverPanel)
+                // Ctrl + wheel turns what's in hand (a building or a terminal), Ctrl+Shift in fine steps; the plain wheel
+                // zooms (task 4.32 BF3, owner 2026-11-29).
+                if (mouse != null && keys.ctrlKey.isPressed && KeyBindings.IsClaimed(GameAction.TerminalTurnLeft) && !input.OverPanel)
                 {
                     float scroll = mouse.scroll.ReadValue().y;
                     if (Mathf.Abs(scroll) > 0.01f) input.TurnNotches = Mathf.Abs(scroll) >= 60 ? scroll / 120f : Mathf.Sign(scroll);

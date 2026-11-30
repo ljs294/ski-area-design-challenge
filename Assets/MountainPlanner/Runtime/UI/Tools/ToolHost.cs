@@ -77,6 +77,7 @@ namespace MountainPlanner.UI.Tools
             ViewCamera.RightButtonClaimed = tool is IOwnsRightButton;
             // Tab hands the tool window the keyboard while a tool is armed, instead of opening Analysis (P3-06 Q7).
             KeyBindings.Claim(GameAction.ToolWindowKeys, true);
+            _ctx.Earthwork?.Start();   // BF7: ready by the first click, so whatever the tool builds gets its pads
             tool.Arm(_ctx);
             _open(window.Window);
             window.Window.Closed += () => { if (Active == tool) Disarm(); };
@@ -168,10 +169,34 @@ namespace MountainPlanner.UI.Tools
         {
             if (Active == null || command == null || _confirmedTick == _tick) return null;
             _confirmedTick = _tick;
+            terrain = WithPads(command, terrain, out var pads);
             var result = _ctx.History.Submit(command, terrain);
+            KeepPads(result, pads);
             Submitted?.Invoke(result);
             if (!result.Accepted) _ctx.Window?.SetMessage(result.Reason);
             return result;
+        }
+
+        /// <summary>
+        /// Task 4.32 BF7 (fixes must be general): a command that adds, moves or removes something standing on a pad (a pump
+        /// house, an inline pump, a pipe edit that turns a booster, a removal) but brings no ground of its own has its pads
+        /// graded here, so they go in with it as one undo step. A tool that brings its own ground keeps it.
+        /// </summary>
+        Domain.Edits.TerrainEdits WithPads(DesignCommand command, Domain.Edits.TerrainEdits terrain, out DesignEarthwork.Result rebuilt)
+        {
+            rebuilt = null;
+            var host = _ctx.Earthwork;
+            if (terrain != null || host == null || !host.Ready || host.Earthwork == null) return terrain;
+            var doc = _ctx.History.Document;
+            var after = command.Apply(doc);
+            if (!after.Accepted || !BuildingEarthwork.PadsDiffer(doc, after.Document)) return terrain;
+            rebuilt = host.Earthwork.Rebuild(after.Document, _ctx.History.Terrain);
+            return rebuilt.Edits;
+        }
+
+        void KeepPads(CommandResult result, DesignEarthwork.Result rebuilt)
+        {
+            if (rebuilt != null && result.Accepted && ReferenceEquals(_ctx.History.Terrain, rebuilt.Edits)) _ctx.Earthwork?.Earthwork?.Accept(rebuilt);
         }
 
         /// <summary>
@@ -188,7 +213,10 @@ namespace MountainPlanner.UI.Tools
             _confirmedTick = _tick;
             // Break ground brings the analysis's terrain edits with it, so undo takes both back (TE2); a plan changes no ground (CF-06).
             var terrain = stage == WorkStage.Built ? _ctx.PendingTerrain : null;
+            DesignEarthwork.Result pads = null;
+            if (stage == WorkStage.Built) terrain = WithPads(command, terrain, out pads);
             var result = _ctx.History.Submit(command, terrain);
+            KeepPads(result, pads);
             Submitted?.Invoke(result);
             if (!result.Accepted)
             {

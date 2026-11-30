@@ -41,6 +41,9 @@ namespace MountainPlanner.UI
             ("snow", InlinePumpTool.ToolId, "Inline pump", "Inline pump", "I", "s-pump", "inline"),
             ("snow", SnowGunTool.ToolId, "Snow gun", "Snow gun", "G", "s-gun", null),
             ("snow", CheckNetworkTool.ToolId, "Check", "Check the network", "K", "s-check", null),
+            // Task 4.32: the buildings placed CS2-style (BP-01…08).
+            ("infra", PlaceBuildingTool.GarageId, "Garage", "Groomer garage", "", "s-hammer", null),
+            ("infra", PlaceBuildingTool.PatrolHutId, "Patrol hut", "Ski patrol hut", "", "s-lodge", null),
             ("infra", "lodge", "Lodge", "Lodge", "L", "s-lodge", null),
             ("infra", "road", "Road", "Road", "R", "s-road", null),
             ("infra", "parking", "Parking", "Parking", "K", "s-parking", null),

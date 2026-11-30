@@ -49,6 +49,8 @@ namespace MountainPlanner.UI.Tools
         /// <summary>The terminals being placed, as their own models (task 09, LT19, LT22); null without the lift models.</summary>
         public Presentation.Lifts.TerminalGhost BottomGhost { get; set; }
         public Presentation.Lifts.TerminalGhost TopGhost { get; set; }
+        /// <summary>Task 4.32 (BP-03): the building in hand as its own model, from the building models; null without them.</summary>
+        public Presentation.Lifts.TerminalGhost BuildingGhost { get; set; }
 
         /// <summary>What the terminal in hand would join (NW-14, NT16: a shared base or a transfer, and the trails it
         /// gathers), set by the game's catchment preview while a lift tool is armed; null when there's nothing to say.</summary>

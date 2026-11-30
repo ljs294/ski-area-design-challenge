@@ -13,13 +13,13 @@ namespace MountainPlanner.Persistence.Saves
     public sealed class SaveFile
     {
         /// <summary>The frozen save format. A change bumps this, adds a step and a TestData/formats fixture.</summary>
-        public const int CurrentVersion = 18;
+        public const int CurrentVersion = 19;
         public const string FileName = "save.json";
         public const string BackupName = "save.json.bak";
         /// <summary>The edge of a terrain or clearing tile, in metres of the 1 m core grid (GR-09).</summary>
         public const int TileMetres = 64;
 
-        public static readonly VersionedJson Migrations = new VersionedJson("save", "Version", CurrentVersion, UpToTwo, UpToThree, UpToFour, UpToFive, UpToSix, UpToSeven, UpToEight, UpToNine, UpToTen, UpToEleven, UpToTwelve, UpToThirteen, UpToFourteen, UpToFifteen, UpToSixteen, UpToSeventeen, UpToEighteen);
+        public static readonly VersionedJson Migrations = new VersionedJson("save", "Version", CurrentVersion, UpToTwo, UpToThree, UpToFour, UpToFive, UpToSix, UpToSeven, UpToEight, UpToNine, UpToTen, UpToEleven, UpToTwelve, UpToThirteen, UpToFourteen, UpToFifteen, UpToSixteen, UpToSeventeen, UpToEighteen, UpToNineteen);
 
         /// <summary>
         /// v1 → v2 (task P3-09): the design's shape 1 → 2, where each lift gains its terminal levels (SK14). A v1 lift's
@@ -306,6 +306,25 @@ namespace MountainPlanner.Persistence.Saves
                 if (design[list] is JArray items)
                     foreach (var item in items)
                         if (item is JObject x && x["Mowing"] == null) x["Mowing"] = "off";
+        }
+
+        /// <summary>
+        /// v18 → v19 (task 4.32, BP-01): the design's shape 18 → 19, which gains the placed buildings; none before. From v19 a
+        /// pump house on Flatten stands on a graded level pad (BP-05); an older save's pump houses keep their ground (owner
+        /// 2026-11-29: "Only new ones"), so they open on Slab, at the ground's mean (BF2's LevelOffsetMm 0).
+        /// </summary>
+        static void UpToNineteen(JObject o)
+        {
+            if (!(o["Design"] is JObject design)) return;
+            design["Shape"] = 19;
+            if (design["Buildings"] == null) design["Buildings"] = new JArray();
+            if (design["Snowmaking"] is JObject snow && snow["PumpHouses"] is JArray houses)
+                foreach (var h in houses)
+                    if (h is JObject house)
+                    {
+                        house["Foundation"] = "slab";
+                        house["LevelOffsetMm"] = 0;   // BF2: at the ground's mean
+                    }
         }
 
         /// <summary>

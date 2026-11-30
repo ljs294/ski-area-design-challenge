@@ -42,6 +42,8 @@ namespace MountainPlanner.Domain.Design
         public const ulong PumpHouseTag = 20;
         /// <summary>Task 4.15's SLE guns (SG-01…04).</summary>
         public const ulong SnowGunTag = 21;
+        /// <summary>Task 4.32's placed buildings (BP-01).</summary>
+        public const ulong BuildingTag = 22;
 
         public static ulong Hash(ulong seed, ulong tag, ulong a) => Hash(seed, tag, a, 0);
 

@@ -18,8 +18,8 @@ namespace MountainPlanner.Domain.Design
         /// 15 (task 4.15, HY-01): the snowmaking network. 16 (task 4.07 B1 part 2c, SN-20 v4): each trail's and shaped trail's
         /// Open / Closed / Auto switch. 17 (task 4.25, SN-22 v4, GO-01): each trail's and shaped trail's grooming setting and
         /// priority, and the resort's groomers and crew pins. 18 (task 4.29, SN-37): each trail's and shaped trail's
-        /// mowing.</summary>
-        public const int ShapeVersion = 18;
+        /// mowing. 19 (task 4.32, BP-01): the placed buildings.</summary>
+        public const int ShapeVersion = 19;
 
         /// <summary>The design's key seed: every ID is a keyed hash of it (SH-04).</summary>
         public ulong Seed { get; }
@@ -60,6 +60,8 @@ namespace MountainPlanner.Domain.Design
         public SnowNetwork Snow => _snow;
         /// <summary>Task 4.25 (GO-01, GO-05; shape 17): the resort's groomers and the crews the player pinned.</summary>
         public GroomFleet Grooming => _grooming;
+        /// <summary>Task 4.32 (BP-01; shape 19): the buildings placed from the Buildings tab, by ID.</summary>
+        public IReadOnlyList<PlacedBuilding> Buildings => _buildings;
 
         readonly Trail[] _trails;
         readonly Lift[] _lifts;
@@ -74,12 +76,14 @@ namespace MountainPlanner.Domain.Design
         readonly StreamRecord[] _streams;
         readonly SnowNetwork _snow;             // task 4.15, shape 15
         readonly GroomFleet _grooming;          // task 4.25, shape 17
+        readonly PlacedBuilding[] _buildings;   // task 4.32, shape 19
         TrailNodes _nodes;                      // NT42: where sections meet, built on first use
 
         DesignDocument(ulong seed, long nextOrdinal, Trail[] trails, Lift[] lifts, TerrainStroke[] strokes, AreaRecord[] areas, TrailLine[] lines,
                        TrailCut[] cuts, DayHours hours, Pond[] ponds, Dam[] dams, LakeRecord[] lakes, StreamRecord[] streams, SnowNetwork snow,
-                       GroomFleet grooming)
+                       GroomFleet grooming, PlacedBuilding[] buildings)
         {
+            _buildings = buildings ?? Array.Empty<PlacedBuilding>();
             _snow = snow ?? SnowNetwork.Empty;
             _grooming = grooming ?? GroomFleet.Empty;
             _hours = hours;
@@ -100,7 +104,7 @@ namespace MountainPlanner.Domain.Design
         public static DesignDocument Empty(ulong seed) =>
             new DesignDocument(seed, 1, Array.Empty<Trail>(), Array.Empty<Lift>(), Array.Empty<TerrainStroke>(), Array.Empty<AreaRecord>(),
                 Array.Empty<TrailLine>(), Array.Empty<TrailCut>(), DayHours.Default,
-                Array.Empty<Pond>(), Array.Empty<Dam>(), Array.Empty<LakeRecord>(), Array.Empty<StreamRecord>(), SnowNetwork.Empty, GroomFleet.Empty);
+                Array.Empty<Pond>(), Array.Empty<Dam>(), Array.Empty<LakeRecord>(), Array.Empty<StreamRecord>(), SnowNetwork.Empty, GroomFleet.Empty, Array.Empty<PlacedBuilding>());
 
         /// <summary>
         /// A document from stored parts (task 04's reader). Entities are sorted by ID here and checked by the same
@@ -118,7 +122,8 @@ namespace MountainPlanner.Domain.Design
                                           IReadOnlyList<TerrainStroke> strokes, IReadOnlyList<AreaRecord> areas = null,
                                           IReadOnlyList<TrailLine> lines = null, IReadOnlyList<TrailCut> cuts = null, DayHours? hours = null,
                                           IReadOnlyList<Pond> ponds = null, IReadOnlyList<Dam> dams = null, IReadOnlyList<LakeRecord> lakes = null,
-                                          IReadOnlyList<StreamRecord> streams = null, SnowNetwork snow = null, GroomFleet grooming = null)
+                                          IReadOnlyList<StreamRecord> streams = null, SnowNetwork snow = null, GroomFleet grooming = null,
+                                          IReadOnlyList<PlacedBuilding> buildings = null)
         {
             var t = new Trail[trails?.Count ?? 0];
             for (int i = 0; i < t.Length; i++) t[i] = trails[i];
@@ -142,7 +147,8 @@ namespace MountainPlanner.Domain.Design
             var d = Sorted(dams, (a, b) => a.Id.CompareTo(b.Id));
             var lk = Sorted(lakes, (a, b) => a.CompareTo(b));
             var st = Sorted(streams, (a, b) => a.CompareTo(b));
-            var doc = TrailLines.Normalise(new DesignDocument(seed, nextOrdinal, t, l, k, r, n, c, hours ?? DayHours.Default, p, d, lk, st, snow ?? SnowNetwork.Empty, grooming));
+            var b = Sorted(buildings, (x, y) => x.Id.CompareTo(y.Id));
+            var doc = TrailLines.Normalise(new DesignDocument(seed, nextOrdinal, t, l, k, r, n, c, hours ?? DayHours.Default, p, d, lk, st, snow ?? SnowNetwork.Empty, grooming, b));
             string problem = DesignRules.DocumentProblem(doc);
             if (problem != null) throw new FormatException("Design document: " + problem);
             return doc;
@@ -188,6 +194,12 @@ namespace MountainPlanner.Domain.Design
             for (int i = 0; i < a.Length; i++) a[i] = items[i];
             Array.Sort(a, order);
             return a;
+        }
+
+        public PlacedBuilding FindBuilding(BuildingId id)
+        {
+            foreach (var x in _buildings) if (x.Id == id) return x;
+            return null;
         }
 
         public Pond FindPond(PondId id)
@@ -268,13 +280,14 @@ namespace MountainPlanner.Domain.Design
         {
             if (TrailIndex(new TrailId(value)) >= 0 || LiftIndex(new LiftId(value)) >= 0 || StrokeIndex(new TerrainStrokeId(value)) >= 0
                 || FindArea(new AreaId(value)) != null || FindLine(new TrailLineId(value)) != null
-                || FindPond(new PondId(value)) != null || FindDam(new DamId(value)) != null || _snow.Contains(value)) return true;
+                || FindPond(new PondId(value)) != null || FindDam(new DamId(value)) != null || _snow.Contains(value)
+                || FindBuilding(new BuildingId(value)) != null) return true;
             return FindLiftOfTower(new TowerId(value)) != null;
         }
 
         // Copy-on-write edits: each returns a new document sharing every untouched entity.
 
-        internal DesignDocument WithOrdinal(long nextOrdinal) => new DesignDocument(Seed, nextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+        internal DesignDocument WithOrdinal(long nextOrdinal) => new DesignDocument(Seed, nextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
 
         internal DesignDocument PutTrail(Trail trail)
         {
@@ -293,7 +306,7 @@ namespace MountainPlanner.Domain.Design
                 t[i] = trail;
                 Array.Copy(_trails, i, t, i + 1, _trails.Length - i);
             }
-            return new DesignDocument(Seed, NextOrdinal, t, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, t, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         internal DesignDocument RemoveTrail(TrailId id)
@@ -303,7 +316,7 @@ namespace MountainPlanner.Domain.Design
             var t = new Trail[_trails.Length - 1];
             Array.Copy(_trails, 0, t, 0, i);
             Array.Copy(_trails, i + 1, t, i, _trails.Length - i - 1);
-            return new DesignDocument(Seed, NextOrdinal, t, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, t, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         internal DesignDocument PutLift(Lift lift)
@@ -323,7 +336,7 @@ namespace MountainPlanner.Domain.Design
                 l[i] = lift;
                 Array.Copy(_lifts, i, l, i + 1, _lifts.Length - i);
             }
-            return new DesignDocument(Seed, NextOrdinal, _trails, l, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, l, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         internal DesignDocument PutStroke(TerrainStroke stroke)
@@ -343,7 +356,7 @@ namespace MountainPlanner.Domain.Design
                 k[i] = stroke;
                 Array.Copy(_strokes, i, k, i + 1, _strokes.Length - i);
             }
-            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, k, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, k, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         /// <summary>Removes a lift, and its ends from every named Area; an Area left with no ends goes too (NW-15).</summary>
@@ -360,7 +373,7 @@ namespace MountainPlanner.Domain.Design
                 var kept = a.WithoutLift(id);
                 if (kept.Ends.Count > 0) areas.Add(kept);
             }
-            return new DesignDocument(Seed, NextOrdinal, _trails, l, _strokes, areas.ToArray(), _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, l, _strokes, areas.ToArray(), _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         /// <summary>The saved lines replaced whole (sorted here); <see cref="TrailLines.Normalise"/> and the line commands.</summary>
@@ -383,7 +396,7 @@ namespace MountainPlanner.Domain.Design
             var n = new TrailLine[lines.Count];
             for (int i = 0; i < n.Length; i++) n[i] = lines[i];
             Array.Sort(n, (a, b) => a.Id.CompareTo(b.Id));
-            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, n, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, n, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         /// <summary>The cut points replaced whole (sorted here).</summary>
@@ -392,11 +405,29 @@ namespace MountainPlanner.Domain.Design
             var c = new TrailCut[cuts.Count];
             for (int i = 0; i < c.Length; i++) c[i] = cuts[i];
             Array.Sort(c);
-            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, c, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, c, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         /// <summary>The resort's hours replaced (LO-07 v2, shape 12).</summary>
-        internal DesignDocument WithHours(DayHours hours) => new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+        internal DesignDocument WithHours(DayHours hours) => new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
+
+        /// <summary>One placed building replaced by ID, or added (task 4.32).</summary>
+        internal DesignDocument PutBuilding(PlacedBuilding building)
+        {
+            var a = new List<PlacedBuilding>(_buildings.Length + 1);
+            bool replaced = false;
+            foreach (var x in _buildings) { if (x.Id == building.Id) { a.Add(building); replaced = true; } else a.Add(x); }
+            if (!replaced) a.Add(building);
+            a.Sort((x, y) => x.Id.CompareTo(y.Id));
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, a.ToArray());
+        }
+
+        internal DesignDocument RemoveBuilding(BuildingId id)
+        {
+            var a = new List<PlacedBuilding>(_buildings.Length);
+            foreach (var x in _buildings) if (x.Id != id) a.Add(x);
+            return a.Count == _buildings.Length ? this : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, a.ToArray());
+        }
 
         /// <summary>One pond replaced by ID, or added (task 4.14).</summary>
         internal DesignDocument PutPond(Pond pond)
@@ -406,14 +437,14 @@ namespace MountainPlanner.Domain.Design
             foreach (var x in _ponds) { if (x.Id == pond.Id) { a.Add(pond); replaced = true; } else a.Add(x); }
             if (!replaced) a.Add(pond);
             a.Sort((x, y) => x.Id.CompareTo(y.Id));
-            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, a.ToArray(), _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, a.ToArray(), _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         internal DesignDocument RemovePond(PondId id)
         {
             var a = new List<Pond>(_ponds.Length);
             foreach (var x in _ponds) if (x.Id != id) a.Add(x);
-            return a.Count == _ponds.Length ? this : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, a.ToArray(), _dams, _lakes, _streams, _snow, _grooming);
+            return a.Count == _ponds.Length ? this : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, a.ToArray(), _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         /// <summary>One dam replaced by ID, or added (task 4.14).</summary>
@@ -424,14 +455,14 @@ namespace MountainPlanner.Domain.Design
             foreach (var x in _dams) { if (x.Id == dam.Id) { a.Add(dam); replaced = true; } else a.Add(x); }
             if (!replaced) a.Add(dam);
             a.Sort((x, y) => x.Id.CompareTo(y.Id));
-            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, a.ToArray(), _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, a.ToArray(), _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         internal DesignDocument RemoveDam(DamId id)
         {
             var a = new List<Dam>(_dams.Length);
             foreach (var x in _dams) if (x.Id != id) a.Add(x);
-            return a.Count == _dams.Length ? this : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, a.ToArray(), _lakes, _streams, _snow, _grooming);
+            return a.Count == _dams.Length ? this : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, a.ToArray(), _lakes, _streams, _snow, _grooming, _buildings);
         }
 
         /// <summary>A lake's record replaced (LK-10); an empty record leaves the design.</summary>
@@ -441,7 +472,7 @@ namespace MountainPlanner.Domain.Design
             foreach (var x in _lakes) if (x.Lake != lake.Lake) a.Add(x);
             if (!lake.IsEmpty) a.Add(lake);
             a.Sort((x, y) => x.CompareTo(y));
-            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, a.ToArray(), _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, a.ToArray(), _streams, _snow, _grooming, _buildings);
         }
 
         /// <summary>A stream's record replaced (LK-10); an empty record leaves the design.</summary>
@@ -451,16 +482,16 @@ namespace MountainPlanner.Domain.Design
             foreach (var x in _streams) if (x.Way != stream.Way) a.Add(x);
             if (!stream.IsEmpty) a.Add(stream);
             a.Sort((x, y) => x.CompareTo(y));
-            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, a.ToArray(), _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, a.ToArray(), _snow, _grooming, _buildings);
         }
 
         /// <summary>The snowmaking network replaced (task 4.15).</summary>
         internal DesignDocument WithSnow(SnowNetwork snow) => ReferenceEquals(snow, _snow) ? this
-            : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, snow, _grooming);
+            : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, snow, _grooming, _buildings);
 
         /// <summary>The groomers and crew pins replaced (task 4.25).</summary>
         internal DesignDocument WithGrooming(GroomFleet grooming) => ReferenceEquals(grooming, _grooming) ? this
-            : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, grooming);
+            : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, grooming, _buildings);
 
         /// <summary>Whether a command changed the trails or their lines, so <see cref="TrailLines.Normalise"/> must run.</summary>
         internal bool TrailsDifferFrom(DesignDocument other) =>
@@ -477,7 +508,7 @@ namespace MountainPlanner.Domain.Design
             }
             if (!replaced) a.Add(area);
             a.Sort((x, y) => x.Id.CompareTo(y.Id));
-            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, a.ToArray(), _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming);
+            return new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, a.ToArray(), _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
         }
     }
 
@@ -511,6 +542,7 @@ namespace MountainPlanner.Domain.Design
         public SnowId SnowNode() => new SnowId(Next(DesignKey.SnowNodeTag));
         public SnowId PumpHouse() => new SnowId(Next(DesignKey.PumpHouseTag));
         public SnowId SnowGun() => new SnowId(Next(DesignKey.SnowGunTag));
+        public BuildingId Building() => new BuildingId(Next(DesignKey.BuildingTag));
 
         ulong Next(ulong tag)
         {

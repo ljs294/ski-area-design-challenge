@@ -175,7 +175,7 @@ namespace MountainPlanner.Presentation
             new Info("Building", "Use the tool window with the keys", Context.Tray, new KeyChord(Key.Tab)),
             new Info("Game", "Undo", Context.Normal, new KeyChord(Key.Z, KeyMods.Ctrl)),
             new Info("Game", "Redo", Context.Normal, new KeyChord(Key.Y, KeyMods.Ctrl), new KeyChord(Key.Z, KeyMods.Ctrl | KeyMods.Shift)),
-            // P3-09 (LT21): turn the terminal in hand 5° (Shift 45°; Shift + wheel too); its level 1 ft (LT19), claimed while
+            // P3-09 (LT21): turn the terminal in hand 5° (Shift 45°; Ctrl + wheel too); its level 1 ft (LT19), claimed while
             // a terminal is in hand, so Page Up / Page Down zoom otherwise.
             new Info("Building", "Turn the terminal left", Context.Tray, new KeyChord(Key.Comma), whileClaimed: true),
             new Info("Building", "Turn the terminal right", Context.Tray, new KeyChord(Key.Period), whileClaimed: true),

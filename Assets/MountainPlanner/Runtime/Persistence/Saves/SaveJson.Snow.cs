@@ -67,6 +67,7 @@ namespace MountainPlanner.Persistence.Saves
                 w.WritePropertyName("Source"); w.WriteValue(Hex(h.Source));
                 w.WritePropertyName("CompressorCfm"); w.WriteValue(h.CompressorCfm);
                 w.WritePropertyName("Foundation"); w.WriteValue(h.Foundation == HouseFoundation.Slab ? "slab" : "flatten");
+                w.WritePropertyName("LevelOffsetMm"); w.WriteValue(h.LevelOffsetMm);   // v19 (task 4.32 BF2)
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -118,9 +119,11 @@ namespace MountainPlanner.Persistence.Saves
                 var o = AsObj(t);
                 string f = Str(o, "Foundation");
                 if (f != "flatten" && f != "slab") throw new FormatException($"'{f}' isn't a pump house's foundation");
+                int offset = Int(o, "LevelOffsetMm");   // v19; the migration gives older houses 0
+                if (offset < BuildingLevel.MinMm || offset > BuildingLevel.MaxMm) throw new FormatException("a pump house's level is out of range");
                 houses.Add(new PumpHouse(new SnowId(HexValue(Str(o, "Id"))), Str(o, "Name"), Point(o, "Centre"), Int(o, "BearingCentideg"),
                                          Int(o, "LengthMm"), Int(o, "WidthMm"), HexValue(Str(o, "Source")), Int(o, "CompressorCfm"),
-                                         f == "slab" ? HouseFoundation.Slab : HouseFoundation.Flatten));
+                                         f == "slab" ? HouseFoundation.Slab : HouseFoundation.Flatten, offset));
             }
             var guns = new List<SnowGun>();
             foreach (var t in Arr(s, "Guns"))

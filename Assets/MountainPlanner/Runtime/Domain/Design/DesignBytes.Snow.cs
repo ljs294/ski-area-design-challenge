@@ -47,6 +47,7 @@ namespace MountainPlanner.Domain.Design
                 w.U64(h.Source);
                 w.I32(h.CompressorCfm);
                 w.U8((byte)h.Foundation);
+                w.I32(h.LevelOffsetMm);   // shape 19 (task 4.32 BF2)
             }
             w.I32(net.Guns.Count);
             foreach (var g in net.Guns)
@@ -99,7 +100,10 @@ namespace MountainPlanner.Domain.Design
                 int bearing = r.I32(), length = r.I32(), width = r.I32();
                 ulong source = r.U64();
                 int cfm = r.I32();
-                houses[i] = new PumpHouse(id, name, c, bearing, length, width, source, cfm, (HouseFoundation)r.U8());
+                var foundation = (HouseFoundation)r.U8();
+                int offset = r.I32();
+                if (offset < BuildingLevel.MinMm || offset > BuildingLevel.MaxMm) throw new System.FormatException("A pump house's level is out of range.");
+                houses[i] = new PumpHouse(id, name, c, bearing, length, width, source, cfm, foundation, offset);
             }
             var guns = new SnowGun[r.Count(SnowRules.MaxGuns)];
             for (int i = 0; i < guns.Length; i++)

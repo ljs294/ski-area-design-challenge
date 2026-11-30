@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using MountainPlanner.Domain.Design;
+using MountainPlanner.Domain.Edits;
 using MountainPlanner.Domain.Snowmaking;
 using MountainPlanner.Presentation;
 using MountainPlanner.Presentation.Design;
@@ -21,6 +23,27 @@ namespace MountainPlanner.Tests
         const string TestPrefix = "MountainPlannerTest.P4-15.";
         const ulong Pond = 0x77;
         static readonly PointMm PondWater = PointMm.FromMetres(-60, 0);
+        const double West = 500_000, North = 4_200_000, OriginX = West + 1500, OriginY = North - 1500;
+
+        // BF7: the earthwork over the same slope, so the tools' commands grade their pads.
+        sealed class Plane : IHeightSource
+        {
+            public double At(double x, double y) => 2000 + 0.15 * (y - OriginY);
+        }
+
+        sealed class Ground : IEarthworkHost
+        {
+            readonly DesignHistory _history;
+            public Ground(DesignHistory history, DesignEarthwork earthwork) { _history = history; Earthwork = earthwork; }
+            public void Start() { }
+            public bool Ready => true;
+            public DesignEarthwork Earthwork { get; }
+            public EditedHeights Heights => new EditedHeights(new Plane(), Earthwork.Site.Lattice, _history.Terrain);
+            public void ShowPending(List<double> segments) { }
+            public void ClearPending() { }
+            public MountainPlanner.Domain.Costs.ITreeCover Trees => null;
+            public double ContourInterval => 12.192;
+        }
 
         sealed class Slope : ITerrainSurface
         {
@@ -52,9 +75,15 @@ namespace MountainPlanner.Tests
             KeyBindings.ClearClaims();
             _design = new DesignHistory(DesignDocument.Empty(0x5EED_0415));
             _checkOn = false;
+            Host(null);
+        }
+
+        void Host(IEarthworkHost ground)
+        {
+            _host?.Close();
             _host = new ToolHost(_ =>
             {
-                var c = new ToolContext(_design, new NullPreview(), new Slope(), new Rect(-1500, -1500, 3000, 3000));
+                var c = new ToolContext(_design, new NullPreview(), new Slope(), new Rect(-1500, -1500, 3000, 3000)) { Earthwork = ground };
                 // One pond whose shore is the line x = −60 m.
                 c.SourceNear = (p, reach) =>
                 {
@@ -101,8 +130,7 @@ namespace MountainPlanner.Tests
         PumpHouse BuildHouse()
         {
             Assert.That(_host.Choose(PumpHouseTool.ToolId), Is.True);
-            Click(-40, 0);    // 40 m from the shore: within 300 ft
-            Click(-40, 30);   // its long side north
+            Click(-40, 0);    // 40 m from the shore: within 300 ft; one click places it (4.32 BP-03)
             var tool = (PumpHouseTool)_host.Active;
             Assert.That(tool.Reviewing, Is.True);
             Assert.That(tool.Source, Is.EqualTo(Pond));
@@ -111,7 +139,7 @@ namespace MountainPlanner.Tests
             return Net.Houses.Single();
         }
 
-        SnowPipe BuildLine()
+        SnowPipe BuildLine(bool ground = false)
         {
             Assert.That(_host.Choose(WaterLineTool.ToolId), Is.True);
             Click(-40, 0);     // on the house: snaps to it
@@ -120,7 +148,7 @@ namespace MountainPlanner.Tests
             var line = (WaterLineTool)_host.Active;
             Assert.That(line.Reviewing, Is.True);
             Settle(() => line.Last != null && !line.Solving);   // its readout comes off the main thread (CF-03)
-            Assert.That(line.Last.NoGround, Is.True, "no mountain here: the figures wait, the line can still be laid");
+            if (!ground) Assert.That(line.Last.NoGround, Is.True, "no mountain here: the figures wait, the line can still be laid");
             var r = _host.Confirm(WorkStage.Built);
             Assert.That(r != null && r.Accepted, Is.True, r?.Reason);
             return Net.Pipes.Single();
@@ -163,6 +191,37 @@ namespace MountainPlanner.Tests
             int hydrants = Net.Nodes.Count(n => n.Kind == SnowNodeKind.Hydrant);
             double lengthFt = SnowGeometry.Length(pipe.Route) / 304.8;
             Assert.That(hydrants, Is.InRange((int)(lengthFt / 100) - 1, (int)(lengthFt / 100) + 2), $"{lengthFt:0} ft of line");
+        }
+
+        [Test]
+        public void BF7_APumpHouseAndABoosterBringTheirPadsAsOneUndoStepEach()
+        {
+            var earthwork = new DesignEarthwork(new Plane(), new EarthworkSite(new EditLattice(West, North), OriginX, OriginY));
+            earthwork.Prime(_design.Document, TerrainEdits.Empty);
+            Host(new Ground(_design, earthwork));
+
+            var bare = _design.Terrain;
+            var house = BuildHouse();
+            Assert.That(_design.Terrain, Is.Not.SameAs(bare), "the pump house's pad came with it (it was null terrain before BF7)");
+            Assert.That(earthwork.DetailOf(house.Id.Value), Is.InstanceOf<BuildingPad>(), "and the fold took it");
+            var withHouse = _design.Terrain;
+
+            BuildLine(ground: true);
+            var afterLine = _design.Terrain;
+            Assert.That(_host.Choose(InlinePumpTool.ToolId), Is.True);
+            Click(85, 0);
+            var pump = Net.Nodes.SingleOrDefault(n => n.Kind == SnowNodeKind.Pump);
+            if (pump == null) { Click(100, 0); pump = Net.Nodes.SingleOrDefault(n => n.Kind == SnowNodeKind.Pump); }
+            Assert.That(pump, Is.Not.Null, "a booster on the line");
+            Assert.That(_design.Terrain, Is.Not.SameAs(afterLine), "the inline pump's pad came with it");
+            Assert.That(earthwork.DetailOf(pump.Id.Value), Is.InstanceOf<BuildingPad>());
+
+            Assert.That(_design.Undo(), Is.True);
+            Assert.That(_design.Terrain, Is.SameAs(afterLine), "Ctrl+Z takes the booster's pad back with it");
+            Assert.That(_design.Undo(), Is.True);
+            Assert.That(_design.Undo(), Is.True);
+            Assert.That(_design.Terrain, Is.SameAs(bare), "and the house's");
+            Assert.That(withHouse, Is.Not.SameAs(bare));
         }
 
         [Test]
