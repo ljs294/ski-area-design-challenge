@@ -460,6 +460,7 @@ namespace MountainPlanner.App
             UpdateLiftHover();   // the lift under the pointer glows (task 09, LT23)
             UpdateTrailHover();  // and a trail lights and opens its card (task P3-10, sections finding 4)
             UpdateSnowHover();   // then snowmaking: a gun, node, pump house or water line lights and opens its card (task 4.15)
+            UpdateBuildingHover();   // then a placed building opens its card: Move, Remove (task 4.32 BP-09)
             UpdateWaterHover();  // then water: a dam, pond, stream or lake lights and opens its card (task 4.14, LK-10)
             _resort?.States?.Sync();
             UpdateMoisture();   // task 4.28: the ground's moisture follows earthwork and ponds

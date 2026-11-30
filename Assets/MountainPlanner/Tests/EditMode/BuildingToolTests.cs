@@ -185,6 +185,57 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
+        public void BP09_MovePicksTheBuildingUpAtItsTurnAndLevelAndOneClickMovesIt()
+        {
+            Assert.That(_host.Choose(PlaceBuildingTool.GarageId), Is.True);
+            var turn = At(0, 100);
+            turn.TurnNotches = 1;
+            _host.Tick(turn);
+            var up = At(0, 100);
+            up.Keys = ToolKeys.LevelUp;
+            _host.Tick(up);
+            _host.Tick(up);
+            Place(0, 100);
+            var garage = _design.Document.Buildings.Single();
+            Assert.That(garage.LevelOffsetMm, Is.EqualTo(BuildingLevel.FromFeet(2)));
+            _host.Close();
+
+            // The card's Move: the building's own tool, at its turn and level, the placed model hidden while it's in hand.
+            Assert.That(_host.Choose(PlaceBuildingTool.GarageId), Is.True);
+            Tool.Choose(garage);
+            Assert.That(Tool.Bearing, Is.EqualTo(garage.BearingCentideg));
+            Assert.That(Tool.LevelFeet, Is.EqualTo(2));
+            Assert.That(Tool.MovingKey, Is.EqualTo(garage.Id.Value));
+            _host.Tick(up);
+            Assert.That(Tool.LevelFeet, Is.EqualTo(3), "Page Up raises it while moving");
+
+            int steps = _design.UndoCount;
+            Place(0, 140);
+            var moved = _design.Document.Buildings.Single();
+            Assert.That(moved.Id, Is.EqualTo(garage.Id), "the same building, moved, not a second one");
+            Assert.That(moved.Centre, Is.EqualTo(PointMm.FromMetres(0, 140)));
+            Assert.That(moved.BearingCentideg, Is.EqualTo(garage.BearingCentideg));
+            Assert.That(moved.LevelOffsetMm, Is.EqualTo(BuildingLevel.FromFeet(3)));
+            Assert.That(_design.UndoCount, Is.EqualTo(steps + 1), "one undo step");
+            Assert.That(Tool.MoveDone, Is.True, "done: the app closes the tool");
+            Assert.That(Tool.MovingKey, Is.EqualTo(0UL));
+            _host.Tick(At(0, 200, click: true));
+            Assert.That(_design.Document.Buildings.Single().Centre, Is.EqualTo(PointMm.FromMetres(0, 140)), "a click after the move places nothing");
+
+            _host.Close();
+            Assert.That(_design.Undo(), Is.True);
+            Assert.That(_design.Document.Buildings.Single().Centre, Is.EqualTo(PointMm.FromMetres(0, 100)), "Ctrl+Z puts it back");
+
+            // Esc before the click leaves it where it was.
+            Assert.That(_host.Choose(PlaceBuildingTool.GarageId), Is.True);
+            Tool.Choose(_design.Document.Buildings.Single());
+            Settle(0, 300);
+            Assert.That(_host.Escape(), Is.True);
+            Assert.That(_host.Active, Is.Null);
+            Assert.That(_design.Document.Buildings.Single().Centre, Is.EqualTo(PointMm.FromMetres(0, 100)));
+        }
+
+        [Test]
         public void BP11_ExtraRulesRefuseWhereTheySay()
         {
             var tool = PlaceBuildingTool.Begin(BuildingKind.PatrolHut, new IPlacementRule[] { new NoWestRule() });

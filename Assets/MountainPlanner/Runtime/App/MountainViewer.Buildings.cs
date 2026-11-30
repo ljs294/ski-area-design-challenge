@@ -14,6 +14,7 @@ namespace MountainPlanner.App
     {
         BuildingsView _buildingsView;
         DesignDocument _buildingsFor;
+        ulong _buildingsHidden;   // BP-09: the building in hand, its placed model hidden while its ghost moves
         readonly List<BuildingsView.Placement> _buildingPlacements = new List<BuildingsView.Placement>();
 
         void TickBuildingsView()
@@ -21,11 +22,13 @@ namespace MountainPlanner.App
             if (_resort == null) return;
             var doc = Design?.Document;
             if (doc == null) return;
-            if (!ReferenceEquals(doc, _buildingsFor))
+            ulong hidden = BuildingInHand;
+            if (!ReferenceEquals(doc, _buildingsFor) || hidden != _buildingsHidden)
             {
                 _buildingsFor = doc;
+                _buildingsHidden = hidden;
                 _buildingPlacements.Clear();
-                foreach (var b in doc.Buildings) AddPlacement(b.Id.Value, b.Spec.Model, b.Centre, b.BearingCentideg, b.Spec.FloorOverPadMm);
+                foreach (var b in doc.Buildings) if (b.Id.Value != hidden) AddPlacement(b.Id.Value, b.Spec.Model, b.Centre, b.BearingCentideg, b.Spec.FloorOverPadMm);
                 var snow = doc.Snow;
                 string house = BuildingCatalog.Of(BuildingKind.PumpHouse).Model, booster = BuildingCatalog.Of(BuildingKind.Booster).Model;
                 foreach (var h in snow.Houses) AddPlacement(h.Id.Value, house, h.Centre, h.BearingCentideg);
