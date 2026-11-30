@@ -225,11 +225,25 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
 | Asset | Origin | What it is |
 |---|---|---|
 | `cse_super_lynx_head` | on the barrel's axis at the pivot | the barrel head: a gloss-black barrel (taper, lap seam, a middle carrying the livery band, a bell to a thin lip), the 30-nozzle ring, the domed guard (rim, two cross bars, a bold 10 × 10 grid), the motor, the 7-blade propeller and the fittings (plug, cable, ring tees, feed hoses into the curved valve bank, blue hoses, the seated water valve, rear water hose and coupling, pivot blocks, tilt and lifting lugs) |
+| `cse_super_lynx_carriage` | on the ground under the head's pivot | the wheeled carriage with the shared equipment: a galvanised A-frame (a square front cross tube, two members from its ends to an apex under the control box, a single beam to a plug-in tail with a steerable castor on a drawbar), three smooth, big wheels on dished rims (tycoon: 600 × 290 against the photo's 530 × 254), a round front bar, three side-wind jacks in their sleeves, and the two side frames (formed-plate hook, bolted cover plates, pivot plate) that carry the head's pivot |
 
+- **Mounts and equipment:** the same head goes on a carriage or on a tower (build 3), with the same equipment:
+  the air compressor lying across under a sloped stainless shield (a fan cowl, a finned motor with its terminal box, a bell housing, a drum of ring fins, the compressor's body, a dark intake cap), a low panel behind, the control box
+  (isolator, buttons, e-stop, a blank number plate), the hanger rail, the beacon, the work light and the power
+  cable to a red plug. `assets/cse_super_lynx_equipment.py` is a library, not an asset: it draws every part kind of
+  the spec's `carriage` block (tube, rhs, box, wheel, plate, quad, loop, cyl, lathe) and builds the equipment into a mount
+  at a `Place`. The carriage's frame is the asset's own (x forward, y the gun's right, z up), so nothing flips.
+- **Head on the carriage:** the head sits on the carriage's `head` socket and only tilts there, about V (`tiltMin`
+  to `tiltMax` degrees in `dims`, `restTilt` at rest); its heading is the placement's yaw. The tilt spring is drawn to
+  the head's lug at the rest tilt (`tilt_base`, `tilt_top`). `power` is the plug's free end; the water goes to the
+  head's `hose` socket.
+- **Whole-gun check:** `build_lifts.WHOLES` lists the assets drawn together as one thing. When all of a set build in
+  one run, their triangles per LOD, summed, must fit the kind's budget; a run with only one of them skips the check.
+- **Carriage spec:** the `carriage` block of `cse_super_lynx.json`, in mm.
 - **Spec:** `cse_super_lynx.json`, in mm: u back from the datum (the ring sits at `ring.u`), lat + the gun's right, vert
   + up; clock angles seen from the rear. Fittings are tubes, boxes, prisms and arcs (a curved block on the skin). The asset's U is (pivot.u − u): one axis flips (det −1), so the gun's right stays +V.
-- **Kind `fangun`:** the whole gun's budget (6,000 / 1,200 / 120 / 16); the head takes 4,200 / 840 / 80 / 8 (the build fails past
-  it) and the carriage and tower (builds 2 and 3) the rest; shadows to 150 m, as the guns stand on towers. The propeller (`pivot_prop`) spins on U (exported as `"spin": true`), centred: each blade's tip
+- **Kind `fangun`:** the whole gun's budget (7,600 / 1,340 / 120 / 16); the head takes 4,200 / 840 / 80 / 8 (the build fails past
+  it) and its mount, the carriage or the tower with the equipment, 3,400 / 500 / 44 / 8 (the same); shadows to 150 m, as the guns stand on towers. The propeller (`pivot_prop`) spins on U (exported as `"spin": true`), centred: each blade's tip
   corners sit on the tip circle 180/(2n)° either side of the blade, so an odd blade count keeps the bounds centred.
 - **Hoses:** the drawings route hoses at their real thickness; the game draws them 1.3× (tycoon), so the build pushes
   every hose's centre line out to clear the barrel (`clear_of_barrel`).
