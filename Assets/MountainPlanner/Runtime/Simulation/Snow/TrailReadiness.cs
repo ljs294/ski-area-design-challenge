@@ -756,6 +756,8 @@ namespace MountainPlanner.Simulation
 
         /// <summary>Tests: rate the trails now (between hours), and set the late season.</summary>
         internal void RateTrailsNow() { if (_fine != null) RateTrails(); }
+        /// <summary>Tests: the readout's trail numbers now, as the hour's roll does.</summary>
+        internal void SummariseNow() { if (_fine != null) Summarise(); }
         /// <summary>Tests: rate the trails and set the board now, as the hour's flip does.</summary>
         internal void BoardTrailsNow() { if (_fine != null) { RateTrails(); BoardTrails(); } }
         /// <summary>Tests: whether the last board closed an open trail by Bare (what starts the late season after the midpoint).</summary>

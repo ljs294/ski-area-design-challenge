@@ -67,10 +67,14 @@ namespace MountainPlanner.Simulation
         const int CChunks = 4;
         SnowLedger[] _cLedger = Array.Empty<SnowLedger>();
         bool[] _bandDrifts = Array.Empty<bool>();
-        /// <summary>Task 4.34: each band's cells' pile caps for the hour (<see cref="PileCap"/>, worked out once per wet hour
-        /// with a shed, on every thread, before the walk: a fan read the cap up to nine times a step, on the walk's one thread),
-        /// and which bands shed this hour.</summary>
+        /// <summary>Task 4.34: each cell's room for the hour's shed (worked out once per wet hour with a shed, on every thread,
+        /// before the walk: a fan read the lake, the map's edge, the snow and the pile cap up to nine times a step, on the walk's
+        /// one thread): the least of the pile max and the pile cap less the snow standing at the hour's start, so a fan's share
+        /// is capped at the room less the hour's import (the same integers as the pile max less the import, and the cap less
+        /// the standing snow and the import). <see cref="RoomOffMap"/> and <see cref="RoomLake"/> mark the cells a share leaves
+        /// by. And which bands shed this hour.</summary>
         long[] _pileCap = Array.Empty<long>();
+        const long RoomOffMap = long.MinValue, RoomLake = long.MaxValue;
         bool[] _bandSheds = Array.Empty<bool>();
         // SN-06 v3: the mean water (µm) on each 128 m block's land at the hour's start, so a run-out fan's cone stays in scale.
         int[] _blockMean = Array.Empty<int>();
@@ -645,9 +649,12 @@ namespace MountainPlanner.Simulation
         void PassCaps(int band)
         {
             int w = _snow.Width, y0 = band * SimSnow.TileCells, y1 = Math.Min(_snow.Height, y0 + SimSnow.TileCells);
-            var cap = _pileCap;
+            var room = _pileCap;
+            var pack = _snow.Field.Pack;
+            long max = _rules.ShedPileMax;
             for (int j = y0; j < y1; j++)
-                for (int i = 0, c = j * w; i < w; i++, c++) cap[c] = PileCap(i, j);
+                for (int i = 0, c = j * w; i < w; i++, c++)
+                    room[c] = OffMap(c) ? RoomOffMap : Lake(c) ? RoomLake : Math.Min(max, PileCap(i, j) - pack[c].Swe);
         }
 
         /// <summary>The fall line's step from a cell (its normal's downhill octant); where the ground is flat a fan keeps its
@@ -670,6 +677,9 @@ namespace MountainPlanner.Simulation
             // of them read the pile cap nine times for nothing.
             if (amount < 4) return 0;
             int w = _snow.Width, h = _snow.Height;
+            bool inside = x > 0 && y > 0 && x < w - 1 && y < h - 1;
+            var room = _pileCap;
+            var import = _import;
             long landed = 0;
             for (int b = -1; b <= 1; b++)
             {
@@ -677,20 +687,20 @@ namespace MountainPlanner.Simulation
                 for (int a = -1; a <= 1; a++)
                 {
                     int nx = x + a;
-                    long take = amount * ((2 - Math.Abs(a)) * (2 - Math.Abs(b))) / 16;
+                    // amount is at least 4 here, so the share's floor is its shift (the weights 1-2-1 by 1-2-1, of 16).
+                    long take = (amount << ((a == 0 ? 1 : 0) + (b == 0 ? 1 : 0))) >> 4;
                     if (take <= 0) continue;   // a share that rounds to nothing lands and leaves nothing
-                    if (ny < 0 || ny >= h || nx < 0 || nx >= w || OffMap(ny * w + nx)) { Leave(take); landed += take; continue; }
+                    if (!inside && (ny < 0 || ny >= h || nx < 0 || nx >= w)) { Leave(take); landed += take; continue; }
                     int n = ny * w + nx;
-                    if (capped && !Lake(n))
+                    long r = room[n];
+                    if (r == RoomOffMap) { Leave(take); landed += take; continue; }
+                    if (r == RoomLake) { _scatterLedger.ToWater += take; landed += take; continue; }
+                    if (capped)
                     {
-                        // The hour's pile max first: a cell that has taken it needs no pile cap read.
-                        long left = _rules.ShedPileMax - (long)_import[n];
-                        if (left <= 0) continue;
-                        long standing = _snow.Field.Pack[n].Swe + (long)_import[n];
-                        take = Math.Min(take, Math.Max(0, Math.Min(left, _pileCap[n] - standing)));
+                        take = Math.Min(take, r - import[n]);
+                        if (take <= 0) continue;
                     }
-                    if (take <= 0) continue;
-                    Deposit(n, take);
+                    import[n] += (int)take;
                     landed += take;
                 }
             }

@@ -171,18 +171,45 @@ namespace MountainPlanner.Simulation
         /// <summary>The readout's trail numbers, once an hour.</summary>
         void Summarise()
         {
+            long depth = 0, n = 0, packed = 0, mg = 0, powder = 0;
+            if (TrailCellsOnCrew(1, out int chunks))
+            {
+                // Task 4.34: the chunks' integer sums, added in chunk order (the same totals as one pass).
+                var sums = _trailCellsJob.Sums;
+                for (int k = 0; k < chunks; k++)
+                {
+                    depth += sums[k * 5]; n += sums[k * 5 + 1]; packed += sums[k * 5 + 2]; mg += sums[k * 5 + 3]; powder += sums[k * 5 + 4];
+                }
+            }
+            else
+            {
+                var one = _summaryOne;
+                SummariseBlocks(0, _trailLayout.Blocks, one, 0);
+                depth = one[0]; n = one[1]; packed = one[2]; mg = one[3]; powder = one[4];
+            }
+            _trailDepthMm = n == 0 ? 0 : (int)(depth / n / 1000);
+            _trailPackedPermille = n == 0 ? 0 : (int)(packed * 1000 / n);
+            _trailBlocksGroomed = (int)mg;
+            _trailBlocksPowder = (int)powder;
+        }
+
+        readonly long[] _summaryOne = new long[5];
+
+        /// <summary>The summary's sums over blocks [b0, b1) and their fine cells, into <paramref name="sums"/> at
+        /// <paramref name="at"/>: depth um, trail cells, packed cells, groomed blocks, powder blocks.</summary>
+        void SummariseBlocks(int b0, int b1, long[] sums, int at)
+        {
             var fine = _fine;
             long depth = 0, n = 0, packed = 0;
-            for (int f = 0; f < fine.Cells; f++)
+            int bc = fine.BlockCells;
+            for (int f = b0 * bc, fEnd = Math.Min(fine.Cells, b1 * bc); f < fEnd; f++)
             {
                 if (_trailLayout.Owner[f] < 0) continue;
                 n++; depth += fine.DepthUm(f);
                 if ((fine.Flags[f] & FineSnow.Packed) != 0 && fine.Swe[f] > 0) packed++;
             }
-            _trailDepthMm = n == 0 ? 0 : (int)(depth / n / 1000);
-            _trailPackedPermille = n == 0 ? 0 : (int)(packed * 1000 / n);
-            int mg = 0, powder = 0, bc = fine.BlockCells;
-            for (int b = 0; b < _trailLayout.Blocks; b++)
+            int mg = 0, powder = 0;
+            for (int b = b0; b < b1; b++)
             {
                 int c = _trailLayout.BlockCell[b];
                 if (Snow.Field.Pack[c].Swe <= 0) continue;
@@ -194,9 +221,59 @@ namespace MountainPlanner.Simulation
                 if (groomed) mg++;
                 else if (t == SnowType.P || t == SnowType.WP || t == SnowType.MM) powder++;
             }
-            _trailBlocksGroomed = mg;
-            _trailBlocksPowder = powder;
+            sums[at] = depth; sums[at + 1] = n; sums[at + 2] = packed; sums[at + 3] = mg; sums[at + 4] = powder;
         }
+
+        /// <summary>
+        /// Task 4.34: the trails' hour's per-cell passes (the wear, then the summary) as the snow crew's units, a run of whole
+        /// blocks a unit: a unit writes only its own blocks' fine cells and touched flags, and its own sums, so the bytes are
+        /// one pass's on any thread count. False (run it on this thread) on one thread or a fine field not in whole blocks.
+        /// </summary>
+        bool TrailCellsOnCrew(int mode, out int chunks)
+        {
+            chunks = 0;
+            var fine = _fine;
+            int blocks = _trailLayout.Blocks;
+            int threads = SnowThreadsNow > 0 ? SnowThreadsNow : Pacing.SnowThreads;
+            if (threads <= 1 || blocks < 64 || fine.Cells != blocks * fine.BlockCells) return false;
+            _trailCellsJob ??= new TrailCellsJob(this);
+            var job = _trailCellsJob;
+            int per = (blocks + threads * 4 - 1) / (threads * 4);
+            chunks = (blocks + per - 1) / per;
+            job.Per = per;
+            job.Blocks = blocks;
+            job.Mode = mode;
+            if (job.Sums.Length < chunks * 5) job.Sums = new long[chunks * 5];
+            job.Threads = Math.Min(threads, chunks);
+            job.Units = chunks;
+            SnowCrew.Start(job);
+            job.Done.Wait();
+            if (job.Error != null)
+            {
+                var e = job.Error;
+                job.Error = null;
+                throw new InvalidOperationException("The trails' hour failed.", e);
+            }
+            return true;
+        }
+
+        sealed class TrailCellsJob : SnowJob
+        {
+            readonly SimWorld _world;
+            internal TrailCellsJob(SimWorld world) { _world = world; }
+            internal int Mode, Per, Blocks, Edges;
+            internal int[] Passes;
+            internal long[] Sums = Array.Empty<long>();
+            internal override void RunUnit(int unit)
+            {
+                int b0 = unit * Per, b1 = Math.Min(Blocks, b0 + Per);
+                if (Mode == 0) _world.ApplyWearBlocks(Passes, Edges, b0, b1);
+                else _world.SummariseBlocks(b0, b1, Sums, unit * 5);
+            }
+            internal override bool PhaseDone() => true;
+        }
+
+        TrailCellsJob _trailCellsJob;
 
         void WriteTrails(SimSnapshot s)
         {
@@ -236,12 +313,23 @@ namespace MountainPlanner.Simulation
         /// <summary>The wear of <paramref name="passes"/> (per edge × lane, <paramref name="edges"/> edges) on the fine cells.</summary>
         internal void ApplyWear(int[] passes, int edges)
         {
+            var fine = _fine;
+            if (fine == null) return;
+            _trailCellsJob ??= new TrailCellsJob(this);
+            _trailCellsJob.Passes = passes; _trailCellsJob.Edges = edges;
+            bool crew = TrailCellsOnCrew(0, out _);
+            _trailCellsJob.Passes = null;
+            if (!crew) ApplyWearBlocks(passes, edges, 0, (fine.Cells + fine.BlockCells - 1) / fine.BlockCells);
+        }
+
+        /// <summary>The wear on blocks [b0, b1)'s fine cells (each cell its own; reads only the terrain and the layout).</summary>
+        void ApplyWearBlocks(int[] passes, int edges, int b0, int b1)
+        {
             var L = _trailLayout;
             int lanes = Pacing.WearBands;
             var fine = _fine;
-            if (fine == null) return;
             int bc = fine.BlockCells;
-            for (int f = 0; f < fine.Cells; f++)
+            for (int f = b0 * bc, fEnd = Math.Min(fine.Cells, b1 * bc); f < fEnd; f++)
             {
                 int e = L.Edge[f];
                 if (e < 0 || e >= edges || L.Lane[f] >= lanes) continue;

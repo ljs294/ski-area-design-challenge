@@ -888,6 +888,49 @@ namespace MountainPlanner.Tests
             Assert.That(differ, Is.Zero, "the fine field");
         }
 
+        /// <summary>
+        /// Task 4.34: the wear and the trails' summary run on the snow crew in runs of whole blocks; a day of uneven traffic
+        /// (every lane of every segment its own count, keyed) leaves every fine cell and the summary as on one thread.
+        /// </summary>
+        [Test]
+        public void TS07_TheWearAndSummaryAreTheSameOnOneAndFourThreads()
+        {
+            var layout = Layout(Run(11, 150_000, neverGroom: false), Run(12, -150_000, neverGroom: false, width: 20_000),
+                                Run(13, 0, neverGroom: true, width: 20_000));
+            Assume.That(layout.Blocks, Is.GreaterThanOrEqualTo(64), "enough blocks for the crew");
+            var one = World(1500, layout, Pacing.Parse("SnowThreads = 1\nGroomWinchMaxGrade = 1000"));
+            var four = World(1500, layout, Pacing.Parse("SnowThreads = 4\nGroomWinchMaxGrade = 1000"));
+            one.JoinSnow(); four.JoinSnow();
+            int lanes = Pacing.Default.WearBands, edges = 0;
+            foreach (int e in layout.Edge) edges = Math.Max(edges, e + 1);
+            Assume.That(edges, Is.GreaterThan(0), "the layout has segments");
+            var passes = new int[edges * lanes];
+            for (int h = 0; h < 24; h++)
+            {
+                for (int k = 0; k < passes.Length; k++) passes[k] = (int)((uint)((k + 1) * 2654435761u ^ (uint)(h * 40503)) % 60);
+                one.ApplyWear(passes, edges);
+                four.ApplyWear(passes, edges);
+            }
+            var a = one.FineSnow; var b = four.FineSnow;
+            int differ = 0, worn = 0;
+            for (int f = 0; f < a.Cells; f++)
+            {
+                if (a.Swe[f] != b.Swe[f] || a.Type[f] != b.Type[f] || a.Flags[f] != b.Flags[f] || a.Passes[f] != b.Passes[f]
+                    || a.Moguls[f] != b.Moguls[f] || a.Density[f] != b.Density[f]) differ++;
+                if (a.Passes[f] > 0) worn++;
+            }
+            Say($"[wear threads] {layout.Blocks} blocks, {edges} segments, {worn} worn cells");
+            Assert.That(worn, Is.GreaterThan(0), "the traffic wears the trails");
+            Assert.That(differ, Is.Zero, "the fine field");
+            one.SummariseNow(); four.SummariseNow();
+            var s1 = Snap(one); var s4 = Snap(four);
+            Assert.That(s4.TrailDepthMm, Is.EqualTo(s1.TrailDepthMm));
+            Assert.That(s4.TrailPackedPermille, Is.EqualTo(s1.TrailPackedPermille));
+            Assert.That(s1.TrailPackedPermille, Is.GreaterThan(0), "the wear packed some");
+            Assert.That(s4.TrailBlocksGroomed, Is.EqualTo(s1.TrailBlocksGroomed));
+            Assert.That(s4.TrailBlocksPowder, Is.EqualTo(s1.TrailBlocksPowder));
+        }
+
         /// <summary>Two weeks of December on two groomed runs (one 20 m wide) from 1.5 m of snow: each day's world hash and
         /// the fine field, folded. A behaviour change re-pins it, with the owner's OK.</summary>
         [Test]
