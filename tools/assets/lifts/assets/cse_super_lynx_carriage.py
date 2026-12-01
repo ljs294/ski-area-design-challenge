@@ -58,7 +58,8 @@ def spring(mb, parts, P, st, pz, rest, lod):
     return P.p(base), P.p(top)
 
 
-def chassis(mb, spec, P, st, lod, tris):
+def chassis(mb, sp, spec, P, st, lod, tris):
+    """The frame into `mb`; the tilt spring and its rod into `sp`, their own part (the game aims it at the head's lug)."""
     c = spec["carriage"]
     parts = [f for f in c["parts"] if f["group"] == "chassis"]
     pz, rest = c["pivot"]["z"], c["pivot"]["rest_tilt_deg"]
@@ -69,9 +70,8 @@ def chassis(mb, spec, P, st, lod, tris):
             t0 = mb.tri_count()
             eq.draw(mb, f, P, st)
             tris[f["name"]] = mb.tri_count() - t0
-        t0 = mb.tri_count()
-        ends = spring(mb, parts, P, st, pz, rest, lod)
-        tris["tilt spring"] = mb.tri_count() - t0
+        ends = spring(sp, parts, P, st, pz, rest, lod)
+        tris["tilt spring"] = sp.tri_count()
         return ends
     if lod == 1:
         for f in parts:
@@ -104,7 +104,7 @@ def chassis(mb, spec, P, st, lod, tris):
         rc, ra, rb = ring["c"], ring["a"], ring["b"]
         prims.quad(mb, [P.p((rc[0] - ra, rc[1] - rb, rc[2])), P.p((rc[0] + ra, rc[1] - rb, rc[2])), P.p((rc[0] + ra, rc[1] + rb, rc[2])),
                         P.p((rc[0] - ra, rc[1] + rb, rc[2]))], st["red"].but(smooth=False), W)
-        return spring(mb, parts, P, st, pz, rest, lod)
+        return spring(sp, parts, P, st, pz, rest, lod)
     if lod == 2:   # to 150 m: three wheels as solid blocks, the frame as one wedge, each side frame as a triangle
         wh = c["wheels"]
         for f in parts:
@@ -148,10 +148,11 @@ def build(spec, lod, stage):
     c = spec["carriage"]
     a = Asset("cse_super_lynx_carriage")
     body = MeshBuilder()
+    sp = MeshBuilder()   # the tilt spring and rod: a part on its own pivot, so it can follow the head's tilt
     tris = {}
     before = body.tri_count()
-    ends = chassis(body, spec, P, st, lod, tris)
-    n_chassis = body.tri_count() - before
+    ends = chassis(body, sp, spec, P, st, lod, tris)
+    n_chassis = body.tri_count() - before + sp.tri_count()
     etris = {}
     n_equipment = eq.build(body, spec, st, lod, P, etris) if lod <= 2 else 0
 
@@ -163,11 +164,14 @@ def build(spec, lod, stage):
     }
     if ends:
         a.sockets["tilt_base"], a.sockets["tilt_top"] = tuple(ends[0]), tuple(ends[1])   # the spring's ends at rest
+        # the spring turns about its base and stretches to the head's lug: the game aims it (no clash range, like a plumb part)
+        a.parts["spring"] = sp
+        a.pivots["spring"] = {"pos": tuple(ends[0]), "axis": tuple(V), "aim": True}
     a.dims.update({"track": wh["track"], "wheelbase": wh["front_x"] - wh["rear_x"], "pivotZ": pv["z"], "wheelD": wh["front"]["d"],
                    "restTilt": pv["rest_tilt_deg"], "tiltMin": pv["tilt_deg"][0], "tiltMax": pv["tilt_deg"][1]})
     a.part_tris = {"chassis": n_chassis, "equipment": n_equipment}
     a.budget_targets = {"chassis": TARGETS[0] - 760, "equipment": 760} if lod == 0 else {}
-    total = body.tri_count()
+    total = body.tri_count() + sp.tri_count()
     print(f"cse_super_lynx_carriage LOD{lod}: chassis {n_chassis}, equipment {n_equipment}; total {total} "
           f"(target {TARGETS[lod]})", flush=True)
     if lod == 0 and stage == "cost":   # the per-part table (build_lifts --stage cost)

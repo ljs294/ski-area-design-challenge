@@ -60,8 +60,8 @@ namespace MountainPlanner.World.Lifts
     public sealed class LiftRig : MonoBehaviour
     {
         public string AssetId;
-        /// <summary>"terminal", "terminal_footing", "chair", "tower_head", "tower_mast", "tower_base" or "snowgun"
-        /// (budgets.json kind).</summary>
+        /// <summary>"terminal", "terminal_footing", "chair", "tower_head", "tower_mast", "tower_base", "snowgun" or "fangun"
+        /// (budgets.json kind; others too: the carriers, the carpet's parts).</summary>
         public string Kind;
         /// <summary>The maker's code name (Sessellift, SLE); never a real maker (decision LP3).</summary>
         public string Maker;
@@ -90,6 +90,25 @@ namespace MountainPlanner.World.Lifts
         /// <summary>A fixed-grip terminal's heads (drive at either end), the default first; empty for every other asset.
         /// Only the shown head's pivots are active.</summary>
         public LiftHead[] Heads;
+        /// <summary>True where a pivot's part turns freely about its axis, round and round (a fan gun's propeller, task
+        /// 4.33; indexed like Pivots). Null on a prefab imported before it: nothing spins.</summary>
+        public bool[] PivotSpins;
+        /// <summary>The build's own numbers for the asset (lifts.json <c>dims</c>: mm, or degrees where the name says a tilt),
+        /// by name (<see cref="Dim"/>): a fan gun carriage's tilt range and rest (task 4.33). Null on older prefabs.</summary>
+        public string[] DimNames;
+        public float[] DimValues;
+
+        /// <summary>True when pivot <paramref name="i"/>'s part spins freely (<see cref="PivotSpins"/>).</summary>
+        public bool Spins(int i) => PivotSpins != null && i >= 0 && i < PivotSpins.Length && PivotSpins[i];
+
+        /// <summary>One of the build's numbers (<see cref="DimNames"/>), or <paramref name="fallback"/> where the asset has none.</summary>
+        public float Dim(string name, float fallback)
+        {
+            if (DimNames == null || DimValues == null) return fallback;
+            for (int i = 0; i < DimNames.Length && i < DimValues.Length; i++)
+                if (string.Equals(DimNames[i], name, System.StringComparison.Ordinal)) return DimValues[i];
+            return fallback;
+        }
 
         /// <summary>The head shown now: its index into <see cref="Heads"/>, or -1 (no heads).</summary>
         public int ShownHead = -1;

@@ -1,5 +1,13 @@
 {
  "_about": "CSE Super Lynx fan gun, the barrel head (task 4.33, build 1). mm; u back from the nozzle ring, lat + the gun's right, vert + up; clock angles seen from the rear (0 top, + toward the gun's right). Tags: M measured from photos, I inferred, G guessed. fittings: tube (pts, d, cap, smooth), box (c, size [along u, tangential, radial], clock), prism (poly in u-vert, t, lat). Generated from the spec Rev E (Gate 1 Rev D + Gate 2 round 2); arc: curved block on the skin (u range, clock range, offsets from the skin).",
+ "catalog": {
+  "maker": "CSE",
+  "name": "Super Lynx",
+  "parts": {
+   "cse_super_lynx_carriage": "Super Lynx",
+   "cse_super_lynx_head": "Super Lynx head"
+  }
+ },
  "ring": {
   "u": 20.0,
   "outer_d": 675,

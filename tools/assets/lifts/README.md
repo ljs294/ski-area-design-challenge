@@ -224,7 +224,7 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
 
 | Asset | Origin | What it is |
 |---|---|---|
-| `cse_super_lynx_head` | on the barrel's axis at the pivot | the barrel head: a gloss-black barrel (taper, lap seam, a middle carrying the livery band, a bell to a thin lip), the 30-nozzle ring, the domed guard (rim, two cross bars, a bold 10 × 10 grid), the motor, the 7-blade propeller and the fittings (plug, cable, ring tees, feed hoses into the curved valve bank, blue hoses, the seated water valve, rear water hose and coupling, pivot blocks, tilt and lifting lugs) |
+| `cse_super_lynx_head` | on the barrel's axis at the pivot | the barrel head: a gloss-black barrel (taper, lap seam, a constant middle, a bell to a thin lip; no livery band, owner 2026-11-30), the 30-nozzle ring, the domed guard (rim, two cross bars, a bold 10 × 10 grid), the motor, the 7-blade propeller and the fittings (plug, cable, ring tees, feed hoses into the curved valve bank, blue hoses, the seated water valve, rear water hose and coupling, pivot blocks, tilt and lifting lugs) |
 | `cse_super_lynx_carriage` | on the ground under the head's pivot | the wheeled carriage with the shared equipment: a galvanised A-frame (a square front cross tube, two members from its ends to an apex under the control box, a single beam to a plug-in tail with a steerable castor on a drawbar), three smooth, big wheels on dished rims (tycoon: 600 × 290 against the photo's 530 × 254), a round front bar, three side-wind jacks in their sleeves, and the two side frames (formed-plate hook, bolted cover plates, pivot plate) that carry the head's pivot |
 
 - **Mounts and equipment:** the same head goes on a carriage or on a tower (build 3), with the same equipment:
@@ -234,9 +234,20 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
   the spec's `carriage` block (tube, rhs, box, wheel, plate, quad, loop, cyl, lathe) and builds the equipment into a mount
   at a `Place`. The carriage's frame is the asset's own (x forward, y the gun's right, z up), so nothing flips.
 - **Head on the carriage:** the head sits on the carriage's `head` socket and only tilts there, about V (`tiltMin`
-  to `tiltMax` degrees in `dims`, `restTilt` at rest); its heading is the placement's yaw. The tilt spring is drawn to
-  the head's lug at the rest tilt (`tilt_base`, `tilt_top`). `power` is the plug's free end; the water goes to the
-  head's `hose` socket.
+  to `tiltMax` degrees in `dims`, `restTilt` at rest); its heading is the placement's yaw. The tilt spring and its rod
+  are the carriage's moving part `spring`, drawn to the head's lug at the rest tilt, on a pivot at `tilt_base` (its
+  free end at `tilt_top`) flagged `"aim": true`: the game points it at the lug and stretches it as the head tilts, so
+  the clash sweep gives it no range (as a plumb part). `power` is the plug's free end; the water goes to the head's
+  `hose` socket.
+- **In Unity (Gate 3):** `LiftImport` keeps `spin` (`LiftRig.PivotSpins`) and an asset's numeric `dims`
+  (`LiftRig.Dim`). `Presentation/Lifts/FanGun.Assemble` puts the head on a placed carriage, joins its renderers to the
+  carriage's LODGroup (the gun switches detail together at the carriage's distances), tilts it within the carriage's
+  range (`Tilt`, the spring following) and can turn the propeller (`Spin`, unused for now: the Lab's propellers stand
+  still, owner 2026-11-30); neither allocates. The Lift Lab shows it on
+  Shift+7 (close up, a row at 0 to 30 degrees, the SLE guns for scale) and Shift+8 (60 guns, the benchmark field):
+  demo 174. Placing fan guns on the mountain is the placement task's.
+- **Catalog:** `cse_super_lynx.json`'s `catalog` names the gun: maker CSE, "Super Lynx" (the carriage stands for the
+  whole gun) and "Super Lynx head".
 - **Whole-gun check:** `build_lifts.WHOLES` lists the assets drawn together as one thing. When all of a set build in
   one run, their triangles per LOD, summed, must fit the kind's budget; a run with only one of them skips the check.
 - **Carriage spec:** the `carriage` block of `cse_super_lynx.json`, in mm.

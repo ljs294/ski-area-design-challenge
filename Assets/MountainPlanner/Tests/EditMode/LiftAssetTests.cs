@@ -19,7 +19,9 @@ namespace MountainPlanner.Tests
     // fixed-grip terminal's heads (drive at either end): one shown at a time, each within budget and on the rope; and the
     // surface lifts (the Monta T-bar): their own kinds and budgets, each terminal's ropes at its own height; and the
     // Glidepath magic carpet: modules that join end to end at belt height, stations that meet them there, gallery
-    // panes on the clearer glass (owner C17), and every LOD group fading as its kind's budget says.
+    // panes on the clearer glass (owner C17), and every LOD group fading as its kind's budget says; and the CSE Super Lynx
+    // fan gun (task 4.33): its head's pivot, nozzle and spinning propeller, its carriage's head socket, tilt numbers and
+    // spring, and no livery.
     public sealed class LiftAssetTests
     {
         const string SetPath = "Assets/MountainPlanner/Art/Lifts/LiftModels.asset";
@@ -27,7 +29,7 @@ namespace MountainPlanner.Tests
         const float Mm = 0.001f;
         /// <summary>Our makers' code names, as asset id prefixes (decision LP3).</summary>
         static readonly string[] Makers = { "sessellift_fgq4_", "sessellift_fgd2_", "sessellift_fgt3_", "sessellift_d6_", "sessellift_d4_", "sessellift_g8_", "sessellift_stern", "sle_",
-            "monta_fg4_", "monta_fg3_", "monta_fg2_", "monta_tbar_", "chairworks_chair_", "glidepath_carpet" };
+            "monta_fg4_", "monta_fg3_", "monta_fg2_", "monta_tbar_", "chairworks_chair_", "glidepath_carpet", "cse_super_lynx_" };
         /// <summary>A carpet module's belt top above its origin at grade (glidepath_carpet.json section.beltTop).</summary>
         const float CarpetBelt = 0.35f;
 
@@ -37,7 +39,8 @@ namespace MountainPlanner.Tests
             public KindBudget terminal_detach; public KindBudget chair_detach; public KindBudget tower_head_wide;
             public KindBudget surface_terminal; public KindBudget surface_tower_head; public KindBudget surface_mast; public KindBudget surface_base;
             public KindBudget surface_hut; public KindBudget surface_carrier;
-            public KindBudget carpet_segment; public KindBudget carpet_station; public KindBudget carpet_gallery; public KindBudget carrier_cabin; }
+            public KindBudget carpet_segment; public KindBudget carpet_station; public KindBudget carpet_gallery; public KindBudget carrier_cabin;
+            public KindBudget fangun; }
         [Serializable] sealed class Common { public float ropeElevation; public float lineGauge; }
         [Serializable] sealed class Spec { public Common common; }
 
@@ -86,6 +89,7 @@ namespace MountainPlanner.Tests
             "carpet_station" => b.carpet_station,
             "carpet_gallery" => b.carpet_gallery,
             "carrier_cabin" => b.carrier_cabin,
+            "fangun" => b.fangun,
             _ => throw new ArgumentException(kind),
         };
 
@@ -230,7 +234,7 @@ namespace MountainPlanner.Tests
             if (rig.Kind == "tower_mast" || rig.Kind == "tower_base" || rig.Kind == "surface_mast" || rig.Kind == "surface_base")
                 Assert.Ignore("Mast sections and bases carry no rope.");
             if (rig.Kind == "surface_hut") Assert.Ignore("The operator hut carries no rope.");
-            if (rig.Kind == "snowgun") Assert.Ignore("Snow guns carry no rope.");
+            if (rig.Kind == "snowgun" || rig.Kind == "fangun") Assert.Ignore("Snow guns carry no rope.");
             if (rig.Kind == "terminal_footing") Assert.Ignore("A terminal's footing carries no rope.");
             if (rig.Kind.StartsWith("carpet_", StringComparison.Ordinal)) Assert.Ignore("A magic carpet carries no rope.");
             var common = LoadSpec(prefab.name).common;
@@ -648,6 +652,59 @@ namespace MountainPlanner.Tests
             Assert.That(Mathf.Abs(Vector3.Dot(rig.PivotAxes[i].normalized, Vector3.right)), Is.GreaterThan(0.999f), "hinged across the rope (X)");
             foreach (string s in new[] { "seat_1", "seat_2", "seat_3", "seat_4", "bar_hinge" })
                 Assert.That(rig.Socket(s).IsChildOf(hanger), s + " rides with the hanger");
+        }
+
+        [Test]
+        public void TheFanGunsHeadAndCarriageFit()
+        {
+            // Task 4.33: the head's origin is its pivot, the nozzle ring ahead of it (+Z, the way it fires) on the barrel's
+            // axis, the propeller spinning about that axis; the carriage's head socket on its centre line at the pivot's
+            // height, its tilt numbers (0 to 30 degrees, resting at 15) and its tilt spring on a pivot at the spring's base.
+            // The gun has no livery (owner, 2026-11-30: the band came off).
+            var head = Prefabs().FirstOrDefault(p => p.name == "cse_super_lynx_head");
+            var carriage = Prefabs().FirstOrDefault(p => p.name == "cse_super_lynx_carriage");
+            Assert.That(head, Is.Not.Null, "the head is imported");
+            Assert.That(carriage, Is.Not.Null, "the carriage is imported");
+            var h = head.GetComponent<LiftRig>();
+            var c = carriage.GetComponent<LiftRig>();
+            Assert.That(h.Kind, Is.EqualTo("fangun"));
+            Assert.That(c.Kind, Is.EqualTo("fangun"));
+            Assert.That(c.Maker + " " + c.CatalogName, Is.EqualTo("CSE Super Lynx"));
+            Assert.That(h.Socket("pivot").localPosition.magnitude, Is.LessThan(Mm), "the head's origin is its pivot");
+            var nozzle = h.Socket("nozzle").localPosition;
+            Assert.That(nozzle.z, Is.GreaterThan(0.3f), "the nozzle ring is ahead of the pivot");
+            Assert.That(new Vector2(nozzle.x, nozzle.y).magnitude, Is.LessThan(Mm), "the nozzle ring is on the barrel's axis");
+            int prop = Array.FindIndex(h.Pivots, p => p.name.EndsWith("_pivot_prop", StringComparison.Ordinal));
+            Assert.That(prop, Is.GreaterThanOrEqualTo(0), "the propeller is a moving part");
+            Assert.That(h.Spins(prop), Is.True, "the propeller spins freely");
+            Assert.That(Mathf.Abs(Vector3.Dot(h.PivotAxes[prop].normalized, Vector3.forward)), Is.GreaterThan(0.999f), "about the barrel's axis");
+            var at = h.Pivots[prop].localPosition;
+            Assert.That(new Vector2(at.x, at.y).magnitude, Is.LessThan(Mm), "the propeller is centred on the barrel's axis");
+            Assert.That(Enumerable.Range(0, h.Pivots.Length).Count(h.Spins), Is.EqualTo(1), "nothing else spins");
+
+            var socket = c.Socket("head").localPosition;
+            Assert.That(Mathf.Abs(socket.x), Is.LessThan(Mm), "the head socket is on the centre line");
+            Assert.That(socket.y, Is.EqualTo(c.Dim("pivotZ", float.NaN) / 1000f).Within(Mm), "at the pivot's height");
+            Assert.That(socket.y, Is.EqualTo(1.595f).Within(0.01f));
+            Assert.That(c.Dim("tiltMin", float.NaN), Is.EqualTo(0f));
+            Assert.That(c.Dim("tiltMax", float.NaN), Is.EqualTo(30f));
+            Assert.That(c.Dim("restTilt", float.NaN), Is.EqualTo(15f));
+            Assert.That(c.Dim("noSuchNumber", -1f), Is.EqualTo(-1f), "a missing number falls back");
+            var spring = c.Pivot("spring");
+            Assert.That(spring, Is.Not.Null, "the tilt spring is a moving part");
+            Assert.That((spring.position - c.Socket("tilt_base").position).magnitude, Is.LessThan(Mm), "on a pivot at its base");
+            Assert.That(Enumerable.Range(0, c.Pivots.Length).Count(c.Spins), Is.Zero, "nothing on the carriage spins");
+
+            foreach (var prefab in new[] { head, carriage })
+            {
+                Assert.That(prefab.GetComponent<LiftRig>().LiveryRenderers, Is.Empty, prefab.name);
+                foreach (var f in prefab.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var uv1 = new List<Vector2>();
+                    f.sharedMesh.GetUVs(1, uv1);
+                    Assert.That(uv1.All(v => v.y < 0.5f), f.name + " carries no livery (UV1 y)");
+                }
+            }
         }
 
         [Test]

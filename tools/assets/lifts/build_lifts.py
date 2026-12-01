@@ -79,6 +79,7 @@ CHAIRWORKS = ("chairworks_chair_detach", "chairworks_chair_fixed", "chairworks_c
 STERN = ("stern4_drive", "stern4_return")
 D6 = ("d6_drive", "d6_return", "d6_chair") + tuple(f"d6_tower_{h}" for h in ("s4", "s6", "s10", "b10", "d10", "c8"))
 G8 = ("g8_cabin",)
+CSE = ("cse_super_lynx_head", "cse_super_lynx_carriage")   # the fan gun (task 4.33): head and carriage
 # the Monta T-bar (surface lifts): towers (assets/tbar.py), terminals and carriers; ids monta_tbar_<name>
 MODULES.update({f"monta_tbar_{v}": ("tbar", v) for v in ("tower_s4", "tower_s6", "tower_d4", "mast", "base")})
 MODULES.update({"monta_tbar_drive": ("tbar_terminal", "drive"), "monta_tbar_return": ("tbar_terminal", "return"),
@@ -96,7 +97,8 @@ CARPET2 = {f"glidepath_carpet2_{v}": ("carpet", "glidepath_carpet2.json", v) for
 CARPET2.update({f"glidepath_carpet2_{v}": ("carpet_station", "glidepath_carpet2.json", v) for v in ("top", "bottom")})
 CARPET = tuple(k for k in MODULES if k.startswith("glidepath_carpet_")) + tuple(CARPET2)
 ALL = ("drive,return,terminal_footing,chair," + ",".join(TOWER) + "," + ",".join(SLE) + "," + ",".join(MONTA) + "," + ",".join(CHAIRWORKS)
-       + "," + ",".join(D6) + "," + ",".join(G8) + "," + ",".join(STERN) + "," + ",".join(OVERLAY) + "," + ",".join(TBAR) + "," + ",".join(CARPET))
+       + "," + ",".join(D6) + "," + ",".join(G8) + "," + ",".join(STERN) + "," + ",".join(OVERLAY) + "," + ",".join(TBAR) + "," + ",".join(CARPET)
+       + "," + ",".join(CSE))
 OVERLAY.update(CARPET2)
 
 
@@ -463,7 +465,9 @@ def main():
                            # a part that turns with another pivot in the world, whatever its parents do (a walkway on links)
                            **({"follow": a0.pivots[k]["follow"]} if a0.pivots[k].get("follow") else {}),
                            # a part that spins freely about its axis (a fan gun's propeller); opt-in, so no other asset changes
-                           **({"spin": True} if a0.pivots[k].get("spin") else {})}
+                           **({"spin": True} if a0.pivots[k].get("spin") else {}),
+                           # a part the game points at another (a fan gun's tilt spring at the head's lug); opt-in, as spin
+                           **({"aim": True} if a0.pivots[k].get("aim") else {})}
                        for k in export.pivot_order(a0.pivots)},
             "socketParents": dict(a0.socket_parents),
             "aoTiling": tiling,

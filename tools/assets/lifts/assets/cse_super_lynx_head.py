@@ -1,7 +1,7 @@
 """CSE Super Lynx fan gun: the barrel head (task 4.33, build 1 of 3; the carriage and the tower follow).
 
 The head, from photos of a manual fan gun: a gloss-black barrel (a linear taper from the mouth, a lap seam, a
-constant middle carrying the livery band, then a bell to a thin lip), the nozzle ring of 30 short nozzles just
+constant middle, then a bell to a thin lip; no livery band, owner 2026-11-30), the nozzle ring of 30 short nozzles just
 ahead of the mouth, the domed guard on the intake (rim, two cross bars and a bold 10 x 10 wire grid), the motor with
 its dome inside, the dark 7-blade propeller (a spinning part) and the fittings: plug, cable, ring tees, feed hoses
 into the curved valve bank on the skin, blue hoses, the seated water valve with gauge and handle, rear water hose with
@@ -24,13 +24,12 @@ from liftkit.mesh import MeshBuilder, Style
 KIND = "fangun"
 LODS = 4
 SPEC = "cse_super_lynx.json"
-TARGETS = (4200, 840, 80, 8)    # the head's share of the whole gun's 6,000 / 1,200 / 120 / 16; the build fails past it
+TARGETS = (4200, 840, 80, 8)    # the head's share of the whole gun's 7,600 / 1,340 / 120 / 16; the build fails past it
 
 
 def styles(lod):
     return {
         "barrel": Style("gloss_black", snow=0.4),
-        "band": Style("livery", livery=1.0, snow=0.4),
         "black": Style("paint_dark", snow=0.3),     # blocks, lugs
         "hose": Style("rubber", snow=0.2),
         "chrome": Style("machined", snow=0.2),
@@ -178,10 +177,6 @@ def barrel(mb, spec, H, st, lod):
     seg = {0: 30, 1: 12, 2: 8}[lod]
     c = H.p(0.0)
     out = outer_profile(spec, lod)
-    # the livery band on B (tycoon T3), 2 mm proud, its face only: at every level that draws the barrel (from 150 m
-    # the player's colour is what tells their guns apart)
-    b0, b1, rb = cy["u0"] + 60, cy["u1"] - 40, cy["d"] / 2 + 2
-    prims.lathe(mb, c, BACK, [(rb / 1000, b0 / 1000), (rb / 1000, b1 / 1000)], seg, st["band"], closed=False)
     if lod == 2:   # the outside only (mouth, seam, end of B, lip), and a dark disc inside the mouth so it isn't see-through
         prims.lathe(mb, c, BACK, [(r / 1000, u / 1000) for r, u in [out[0], out[1], out[2], out[-1]]], seg, st["barrel"],
                     closed=False, side=-1)

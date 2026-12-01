@@ -93,6 +93,7 @@ def revolve(mb, a, axis, profile, n, style, face="radial", flat=False, phase=0.0
     rad = [ey * math.cos(t) + ez * math.sin(t) for t in ang]
     rings = [[mb.vert(tuple(a + ax * t + e * r)) for e in rad] for r, t in profile]
     tm = sum(t for _, t in profile) / len(profile)
+    rm = sum(r for r, _ in profile) / len(profile)
     for j in range(len(profile) - 1):
         (r0, t0), (r1, t1) = profile[j], profile[j + 1]
         nr, nh = (t1 - t0), -(r1 - r0)
@@ -101,7 +102,13 @@ def revolve(mb, a, axis, profile, n, style, face="radial", flat=False, phase=0.0
             continue
         nr, nh = nr / ln, nh / ln
         if face == "radial":
-            flip = nr < 0 if abs(nr) > 1e-6 else nh * ((t0 + t1) / 2 - tm) < 0
+            # away from the section's middle where that decides it (a tyre's sidewall, whose profile runs back along the
+            # axle: away from the axis alone turned it inward, and the game culls it); else away from the axis
+            away = nr * ((r0 + r1) / 2 - rm) + nh * ((t0 + t1) / 2 - tm)
+            if abs(away) > 1e-6 and (t1 - t0) * (profile[-1][1] - profile[0][1]) < 0:
+                flip = away < 0
+            else:
+                flip = nr < 0 if abs(nr) > 1e-6 else nh * ((t0 + t1) / 2 - tm) < 0
         else:
             flip = nh * face < 0 if abs(nh) > 1e-6 else nr < 0
         if flip:
