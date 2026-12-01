@@ -137,6 +137,9 @@ namespace MountainPlanner.Simulation
         sealed class RateScratch
         {
             public readonly int[] TypeCount = new int[16];
+            /// <summary>Task 4.34: the segment the run of cells is on, and its sums by band so far (written to the shared
+            /// tables once per run: threads adding a cell at a time to neighbouring entries fought over their cache lines).</summary>
+            public long[] EdgeSum = Array.Empty<long>();
             public int[] ReachLo, ReachHi, CurLo, CurHi;
             public bool Event;
             public int EventTrail;
@@ -248,6 +251,7 @@ namespace MountainPlanner.Simulation
             int threads = Math.Min(n, SnowThreadsNow > 0 ? SnowThreadsNow : Pacing.SnowThreads);
             if (threads > 1 && EachSegmentOneTrail(edges))
             {
+                if (Profile != null) Profile.RateCrewHours++;
                 _rateJob ??= new TrailRateJob(this);
                 _rateJob.Threads = threads;
                 _rateJob.Units = n;
@@ -277,8 +281,19 @@ namespace MountainPlanner.Simulation
         /// <summary>One trail's hour: its surface and band means, then its line, walk and label.</summary>
         void RateOne(int t)
         {
+            var prof = Profile;
+            long t0 = prof?.Now ?? 0;
             RateEdgeTrail(t, _rateScratch[t]);
+            long t1 = prof?.Now ?? 0;
             RateTrail(t);
+            if (prof != null)
+            {
+                long t2 = prof.Now;
+                System.Threading.Interlocked.Add(ref prof.RateEdgeUs, t1 - t0);
+                System.Threading.Interlocked.Add(ref prof.RateLineUs, t2 - t1);
+                long cells = _trailStart[t + 1] - _trailStart[t];
+                if (cells > prof.RateBiggest) prof.RateBiggest = cells;
+            }
         }
 
         /// <summary>Task 4.34: the trails' ratings as the snow crew's units (one phase, a trail a unit).</summary>
@@ -395,27 +410,45 @@ namespace MountainPlanner.Simulation
             long cover = CoverUm(t);
             var typeCount = sc.TypeCount;
             Array.Clear(typeCount, 0, typeCount.Length);
-            int covered = 0, ice = 0, bumpy = 0;
-            for (int k = _trailStart[t]; k < _trailStart[t + 1]; k++)
+            int covered = 0, ice = 0, bumpy = 0, rain = 0;
+            long qSum = 0;
+            // The run's segment and its sums (integer sums: written once a run, the same totals).
+            if (sc.EdgeSum.Length != bands) sc.EdgeSum = new long[bands];
+            var edgeSum = sc.EdgeSum;
+            int runEdge = -1, runCells = 0;
+            var edgeQCells = _edgeQCells; var edgeQSum = _edgeQSum;
+            var order = _trailOrder; var edgeOf = L.Edge;
+            var swe = fine.Swe; var den = fine.Density; var types = fine.Type; var mogulsOf = fine.Moguls; var flags = fine.Flags;
+            var age = fine.Age; var passes = fine.Passes;
+            for (int k = _trailStart[t], kEnd = _trailStart[t + 1]; k < kEnd; k++)
             {
-                int f = _trailOrder[k];
-                int e = L.Edge[f];
-                bool onEdge = edges && e >= 0 && e < _edgeQCells.Length;
-                if (onEdge) _edgeQCells[e]++;
-                if (!CoveredCell(f, cover)) continue;
+                int f = order[k];
+                int e = edgeOf[f];
+                bool onEdge = edges && e >= 0 && e < edgeQCells.Length;
+                if (onEdge && e != runEdge)
+                {
+                    if (runEdge >= 0) FlushEdge(runEdge, runCells, edgeSum, edgeQCells, edgeQSum, bands);
+                    runEdge = e; runCells = 0;
+                }
+                if (onEdge) runCells++;
+                // CoveredCell, inline: floor(depth) >= cover without the division.
+                int w0 = swe[f];
+                if (w0 <= 0) continue;
+                int d0 = den[f];
+                if (!(d0 == 0 ? cover <= 0 : (long)w0 * 1000 * FineSnow.DensityOne >= cover * d0)) continue;
                 covered++;
-                typeCount[fine.Type[f] & 15]++;
-                if ((fine.Type[f] & 15) == (int)SnowType.IS) ice++;
-                if (fine.Moguls[f] >= Pacing.TasteMogulMin && fine.Moguls[f] > 0) bumpy++;
-                if ((fine.Flags[f] & FineSnow.RainWet) != 0) _trailRainCells[t]++;
+                int type = types[f];
+                typeCount[type & 15]++;
+                if ((type & 15) == (int)SnowType.IS) ice++;
+                int moguls = mogulsOf[f];
+                if (moguls >= mogulMin && moguls > 0) bumpy++;
+                if ((flags[f] & FineSnow.RainWet) != 0) rain++;
                 int posted = onEdge && e < _fitBand.Length ? _fitBand[e] : 0;
                 // Task 4.34: CellQuality's steps with the cell's base worked out once for every band (it was once a band).
-                int type = fine.Type[f];
                 if (type <= 0 || type > qb.Length) continue;   // every band 0: nothing to add
-                long q0 = (long)qb[type - 1] * Math.Max(ageFloor, 1000 - agePerHour * fine.Age[f]) / 1000;
-                q0 = q0 * Math.Max(passFloor, 1000 - (long)fine.Passes[f] * passTenths / 10) / 1000;
-                if ((fine.Flags[f] & FineSnow.PushedGreen) != 0) q0 = q0 * greenPush / 1000;
-                int moguls = fine.Moguls[f];
+                long q0 = (long)qb[type - 1] * Math.Max(ageFloor, 1000 - agePerHour * age[f]) / 1000;
+                q0 = q0 * Math.Max(passFloor, 1000 - (long)passes[f] * passTenths / 10) / 1000;
+                if ((flags[f] & FineSnow.PushedGreen) != 0) q0 = q0 * greenPush / 1000;
                 long qMogul = q0 * (1000 - (long)mogulPermille * moguls / 255) / 1000;
                 bool bumpyCell = moguls >= mogulMin && moguls > 0;
                 bool expert = type == (int)SnowType.P || bumpyCell, beginner = type == (int)SnowType.IS || bumpyCell;
@@ -427,10 +460,13 @@ namespace MountainPlanner.Simulation
                     else if (b == 0 && beginner) qb2 = qb2 * tasteBeginner / 1000;
                     int q = (int)qb2;
                     mean += q;
-                    if (onEdge) _edgeQSum[e * bands + b] += q;
+                    if (onEdge) edgeSum[b] += q;
                 }
-                _trailQSum[t] += mean / bands;
+                qSum += mean / bands;
             }
+            if (runEdge >= 0) FlushEdge(runEdge, runCells, edgeSum, edgeQCells, edgeQSum, bands);
+            _trailQSum[t] += qSum;
+            _trailRainCells[t] += rain;
             int cells = _trailStart[t + 1] - _trailStart[t];
             _trailQuality[t] = cells == 0 ? 0 : (int)(_trailQSum[t] / cells);
             // The main surface (SN-21's majority), and a change of it with its cause (WX-52): groomed tonight, rain, else nature.
@@ -450,6 +486,13 @@ namespace MountainPlanner.Simulation
                 }
                 _trailMainType[t] = (byte)main;
             }
+        }
+
+        /// <summary>A run of one segment's cells into the hour's sums (then its sums cleared for the next run).</summary>
+        static void FlushEdge(int e, int cells, long[] sum, int[] qCells, long[] qSum, int bands)
+        {
+            qCells[e] += cells;
+            for (int b = 0; b < bands; b++) { qSum[e * bands + b] += sum[b]; sum[b] = 0; }
         }
 
         /// <summary>The segments' ratings by band from the hour's sums (after every trail).</summary>

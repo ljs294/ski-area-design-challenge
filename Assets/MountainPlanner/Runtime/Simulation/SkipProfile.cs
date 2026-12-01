@@ -22,6 +22,10 @@ namespace MountainPlanner.Simulation
         internal int Hours, WetHours, DriftHours, OverlapHours;
         // ---- the trails' hour's parts, and the shed walk's work ----
         internal long WearUs, GroomUs, RollUpUs, SummariseUs, GroomSinceUs, RateUs;
+        /// <summary>The ratings' two parts summed over the crew (thread time), the hours they ran on the crew, the most fine cells
+        /// one trail has.</summary>
+        internal long RateEdgeUs, RateLineUs, RateBiggest;
+        internal int RateCrewHours;
         internal long Sheds, ShedSlideSteps, ShedFans;
         /// <summary>Phase C's band work summed over the crew (each band's own time), and the longest band's in all.</summary>
         internal long CWorkUs, CLongestUs;
@@ -77,7 +81,8 @@ namespace MountainPlanner.Simulation
                          $"  C's cells (≈): {CCount[0]:N0} visited, {CCount[1]:N0} on land, {CCount[2]:N0} bare, {CCount[3]:N0} stepped " +
                          $"({CCount[5]:N0} in sun, {CCount[4]:N0} with trail snow), {CCount[6]:N0} skipped in bare tiles\n");
             b.Append($"  trails' hour: wear {Ms(WearUs)}, grooming {Ms(GroomUs)}, roll-up {Ms(RollUpUs)}, summary {Ms(SummariseUs)}, " +
-                     $"since groomed {Ms(GroomSinceUs)}, ratings {Ms(RateUs)}");
+                     $"since groomed {Ms(GroomSinceUs)}, ratings {Ms(RateUs)} (thread time: surfaces {Ms(RateEdgeUs)}, lines {Ms(RateLineUs)}; " +
+                     $"{RateCrewHours} hours on the crew; the biggest trail {RateBiggest:N0} fine cells)");
             return b.ToString();
         }
     }
