@@ -765,6 +765,11 @@ Shader "MountainPlanner/Terrain"
                 float groundShown = SnowShownPixel(i.positionWS, i.snowBody.x, i.snowBody.zw, edgeInto, edgeLift, edgeTrail);
                 #endif
                 float3 n = normalize(i.normalWS);
+                #if defined(_SNOW_SHELL)
+                // Task 4.08 PR C-b: the tree wells' walls, per pixel (TreeWellSlope; a slope s tilts the normal by -s).
+                float2 wellSlope = TreeWellSlope(i.positionWS.xz, edgeLift);   // the well's depth from the snow before it
+                n = normalize(n / max(n.y, 1e-3) - float3(wellSlope.x, 0, wellSlope.y));
+                #endif
 
                 // Splat weights, sampled texel-centre to texel-centre as Unity lays them out.
                 float res = max(_ControlRes, 2);
@@ -1205,6 +1210,10 @@ Shader "MountainPlanner/Terrain"
                 half crease = 1 - 0.45 * saturate(fineBelow / 1.5);
                 half skyLight = TerrainSkyVisibility(i.positionWS) * crease;
                 skyLight *= lerp(1, cordSky, snowShare);   // Task 4.08 G1: the sky the corduroy's grooves don't see
+                #if defined(_SNOW_SHELL)
+                // Task 4.08 PR C-b: a tree well's floor sees less of the sky (the tree and the well's own walls).
+                skyLight *= 1 - TreeWellShade * TreeWellTinted(i.positionWS.xz, edgeLift);
+                #endif
                 // The crowns hide most of the sky from the ground below them (P2-09), and past the shadow cascades,
                 // where trees cast no shadows of their own, some of the sun too.
                 float under = saturate(crown);
@@ -1258,9 +1267,15 @@ Shader "MountainPlanner/Terrain"
                     lit += sun.color * (SnowSparkle(i.positionWS, normal, h, eyeDist, snowLook.density, snowLook.grain) * snowLook.sparkle * snowShare * sun.shadowAttenuation);
                     #endif
                 }
+                // Task 4.08 PR C-b: the tree wells' cool shade, on the shell and on the ground where a well reaches it.
+                lit *= lerp(1, TreeWellTint, TreeWellTinted(i.positionWS.xz, edgeLift) * snowShare);
                 lit += albedo * LampLight(i.positionWS, normal);   // task 4.50 slice 3 part 2: the building lamps' pools at night, on ground and snow alike (skipped by day)
                 // The earth's lines, on the ground and on the snow shell alike (owner, 2026-11-17: the real ground's contours show
                 // through the snow). earthY is the earth's height under the pixel, so a line is where the bare earth's is.
+                #if defined(_SNOW_SHELL)
+                // -wellsdebug: false colour, red the well's drop (to 0.5 m), green the lift (to 2 m), blue the well map
+                if (_TreeWellRect.w > 1.5) lit = float3(saturate(TreeWellDepth(edgeLift) * TreeWellAt(i.positionWS.xz) / 0.5), saturate(shellLift / 2), TreeWellAt(i.positionWS.xz) * 0.5);
+                #endif
                 lit = ApplyContours(lit, i.earthY, ContourElevation(i.uv, i.earthY));
                 #if defined(SNOW_MOGULS)
                 // -mogulsdebug (MogulRelief.Debug, dev): the trails show the moguls' height (red, ÷ 1 m), growth (green) and amount (blue).

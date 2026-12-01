@@ -64,6 +64,7 @@ The terrain's vertex shader lifts each vertex by the total depth there: natural 
 - **The lift (A3):** the natural depth × a keep that is 0 on lakes and ponds, within 16 m of a built lift's stations (dug out on screen until PR B's managed aprons) and on the ring's outer 3 cells, rising to 1 at 64 m. It goes to the GPU as its own `_SnowLiftMap` with the depth's dirty tiles and switches on once the live snow's tiles have all come in. The normal tilts by the lift's exact B-spline slope; contours keep the earth's height.
 
 - **Edges and smoothing (task 4.08 PR C-a, SE1-SE8):** the shell's lift is drawn, not the depth itself: a ragged edge low on the taper with a rounded bank (deep snow) or a 7 cm layer (thin snow), the ground's white ending on the same line with a foot shade and wet ground while it melts, and deep snow smoothing the earth's bumps (a ±2.5 m mean from the tile's heightmap in the vertex stage). `SnowEdge.hlsl` with the C# twin `SnowEdge`; the camera and picking stand on the drawn lift, skiers on the undrawn one.
+- **Tree wells (task 4.08 PR C-b, TW1-TW5):** a near-camera well map (0.5 m over 256 m, splatted from the trees by `ForestCull.compute`) lowers the shell into a bowl round each trunk, at least 40 cm and at most 1.5 m deep with 10 cm kept on the floor, its walls' slope per pixel and its floor in a cool shade. `TreeWells.hlsl` with the C# twin `TreeWells`; drawn only.
 
 ### 4.2 The look of the surface
 

@@ -138,6 +138,12 @@ namespace MountainPlanner.Presentation
             }
             _prototypeStart = new GraphicsBuffer(GraphicsBuffer.Target.Structured, prototypes, sizeof(uint));
             _prototypeStart.SetData(start);
+            // Task 4.08 PR C-b: each prototype's tree well (its crown's radius; a broadleaf tree's half as strong).
+            var wellShape = new Vector2[prototypes];
+            for (int p = 0; p < prototypes; p++)
+                wellShape[p] = new Vector2(_crownRadius[p], TreeWells.Strength(set.Prefabs[p].name));
+            _wellShape = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Mathf.Max(1, prototypes), sizeof(float) * 2);
+            _wellShape.SetData(wellShape);
             _visible = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Mathf.Max(1, trees.Length * Lods), sizeof(uint));
             _counts = new GraphicsBuffer(GraphicsBuffer.Target.Structured, _countSlots, sizeof(uint));
 
@@ -293,6 +299,78 @@ namespace MountainPlanner.Presentation
         {
             if (count <= 0) return;
             _trees.SetData(trees, start, start, count);
+            _wellDirty = true;
+        }
+
+        // Task 4.08 PR C-b: the near-camera tree well map (TreeWells.hlsl).
+        readonly GraphicsBuffer _wellShape;
+        GraphicsBuffer _wellMax;
+        RenderTexture _wellMap;
+        Vector2 _wellWest = new Vector2(float.NaN, float.NaN);
+        bool _wellDirty = true, _wellOnShown;
+        int _wellFrame = -1;
+        // SetInts takes params int[]: a cached array, so a re-splat allocates nothing (the Development benchmark caught 40 B
+        // a re-splat, 71 KB a run).
+        readonly int[] _wellSize = { TreeWells.Texels, TreeWells.Texels };
+
+        /// <summary>
+        /// Keeps the tree well map round the point the camera looks at: re-splats every tree into it when that point's
+        /// 32 m step changes or the trees did (a clearing), once a frame at most. Allocates nothing after the first.
+        /// </summary>
+        void FollowWells(Camera camera)
+        {
+            if (_wellFrame == Time.frameCount) return;
+            _wellFrame = Time.frameCount;
+            if (!TreeWells.On)
+            {
+                if (_wellOnShown) { Shader.SetGlobalVector(TreeWells.RectId, Vector4.zero); _wellOnShown = false; _wellWest = new Vector2(float.NaN, float.NaN); }
+                return;
+            }
+            Vector3 eye = camera.transform.position, forward = camera.transform.forward;
+            var flat = new Vector2(forward.x, forward.z);
+            var focus = new Vector2(eye.x, eye.z) + (flat.sqrMagnitude > 1e-6f ? flat.normalized * TreeWells.AheadMetres : Vector2.zero);
+            var west = TreeWells.WindowWest(focus);
+            if (!_wellDirty && west == _wellWest) return;
+            _wellDirty = false;
+            _wellWest = west;
+            int side = TreeWells.Texels;
+            if (_wellMap == null)
+            {
+                _wellMap = new RenderTexture(side, side, 0, GraphicsFormat.R16_UNorm)
+                {
+                    name = "Tree well map", enableRandomWrite = true, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+                };
+                _wellMap.Create();
+                _wellMax = new GraphicsBuffer(GraphicsBuffer.Target.Structured, side * side, sizeof(uint));
+                Shader.SetGlobalTexture(TreeWells.MapId, _wellMap);
+            }
+            int clear = _cull.FindKernel("WellClear"), splat = _cull.FindKernel("WellSplat"), resolve = _cull.FindKernel("WellResolve");
+            _cull.SetVector("_WellRect", new Vector4(west.x, west.y, TreeWells.TexelMetres, 0));
+            _cull.SetInts("_WellSize", _wellSize);
+            _cull.SetInt("_TreeCount", _treeCount);
+            _cull.SetBuffer(clear, "_WellMax", _wellMax);
+            _cull.SetBuffer(splat, "_WellMax", _wellMax);
+            _cull.SetBuffer(splat, "_Trees", _trees);
+            _cull.SetBuffer(splat, "_WellShape", _wellShape);
+            _cull.SetBuffer(resolve, "_WellMax", _wellMax);
+            _cull.SetTexture(resolve, "_WellMap", _wellMap);
+            _cull.Dispatch(clear, (side + 7) / 8, (side + 7) / 8, 1);
+            _cull.Dispatch(splat, (_treeCount + 63) / 64, 1, 1);
+            _cull.Dispatch(resolve, (side + 7) / 8, (side + 7) / 8, 1);
+            Shader.SetGlobalVector(TreeWells.RectId, new Vector4(west.x, west.y, 1f / TreeWells.WindowMetres, TreeWells.Debug ? 2 : 1));
+            _wellOnShown = true;
+            if (TreeWells.Debug)
+            {
+                var at = west;
+                AsyncGPUReadback.Request(_wellMap, 0, r =>
+                {
+                    if (r.hasError) { UnityEngine.Debug.Log("[TreeWells] readback failed"); return; }
+                    var data = r.GetData<ushort>();
+                    int max = 0, any = 0;
+                    for (int k = 0; k < data.Length; k++) { if (data[k] > max) max = data[k]; if (data[k] > 0) any++; }
+                    UnityEngine.Debug.Log($"[TreeWells] window {at.x:F0},{at.y:F0}: {any} texels with a well, max {max / 65535f:F3}, {_treeCount} trees");
+                });
+            }
         }
 
         /// <summary>
@@ -357,6 +435,7 @@ namespace MountainPlanner.Presentation
                         if (_windOn) m.EnableKeyword("_WIND"); else m.DisableKeyword("_WIND");
                 }
             }
+            FollowWells(camera);
             GeometryUtility.CalculateFrustumPlanes(camera, _planeScratch);
             for (int i = 0; i < 6; i++) _planes[i] = new Vector4(_planeScratch[i].normal.x, _planeScratch[i].normal.y, _planeScratch[i].normal.z, _planeScratch[i].distance);
             _cull.SetInt("_TreeCount", _treeCount);
@@ -398,7 +477,14 @@ namespace MountainPlanner.Presentation
 
         public void Dispose()
         {
-            foreach (var b in new[] { _trees, _nativeHeights, _reach, _prototypeStart, _visible, _counts, _args, _drawCounter, _crownRadiusBuffer, _crownSum }) b?.Dispose();
+            foreach (var b in new[] { _trees, _nativeHeights, _reach, _prototypeStart, _visible, _counts, _args, _drawCounter, _crownRadiusBuffer, _crownSum, _wellShape, _wellMax }) b?.Dispose();
+            if (_wellMap != null)
+            {
+                Shader.SetGlobalVector(TreeWells.RectId, Vector4.zero);
+                _wellMap.Release();
+                UnityEngine.Object.Destroy(_wellMap);
+                _wellMap = null;
+            }
             if (_crownCore != null)
             {
                 Shader.SetGlobalVector(CrownParamsId, Vector4.zero);
