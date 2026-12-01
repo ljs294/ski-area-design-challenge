@@ -500,3 +500,21 @@
     color: rgb(255, 255, 255);
     -unity-text-outline-color: rgb(255, 255, 255);
 }
+
+/* ---------- task 4.34: the skip's dialog over a still of the world ---------- */
+.hud .skip { position: absolute; left: 0; top: 0; right: 0; bottom: 0; align-items: center; justify-content: center; }
+.hud .skip__still { position: absolute; left: 0; top: 0; right: 0; bottom: 0; -unity-background-scale-mode: scale-and-crop; background-color: var(--knock); }
+.hud .skip__scrim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(10, 16, 26, 0.45); }
+.hud .skip__win { width: 440px; max-width: 92%; }
+.hud .skip__body { padding: 12px 16px 6px 16px; }
+.hud .skip__now { font-size: 15px; -unity-font-style: bold; color: var(--text); -unity-text-outline-color: var(--text); margin: 0 0 8px 0; padding: 0; }
+.hud .skip__bar { height: 8px; background-color: var(--knock); border-width: 1px; border-color: var(--hair); border-radius: 2px; }
+.hud .skip__fill { height: 100%; width: 0; background-color: var(--go-hover); }
+.hud .skip__time { font-size: 12.5px; color: var(--soft); -unity-text-outline-color: var(--soft); margin: 8px 0 0 0; padding: 0; }
+.hud .skip__note { font-size: 12px; white-space: normal; color: var(--muted); -unity-text-outline-color: var(--muted); margin: 6px 0 0 0; padding: 0; }
+.hud .skip__foot { flex-direction: row; justify-content: flex-end; padding: 8px 12px 12px 12px; }
+.hud .skip__cancel { height: 28px; padding: 0 14px; }
+/* task 4.34: the preview snow's flag, across the top and always up */
+.hud .hud-banner { position: absolute; top: 52px; left: 25%; right: 25%; padding: 6px 12px; -unity-text-align: middle-center; white-space: normal;
+    font-size: 13px; -unity-font-style: bold; color: rgb(255, 255, 255); -unity-text-outline-color: rgb(255, 255, 255);
+    background-color: rgb(178, 34, 34); border-radius: 3px; }

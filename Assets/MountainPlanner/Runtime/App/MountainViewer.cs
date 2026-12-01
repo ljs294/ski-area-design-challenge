@@ -255,6 +255,10 @@ namespace MountainPlanner.App
                 // Task 4.08 PR C-a: -snowedges off draws the snow without its edge and smoothing (the review's A/B).
                 int edges = Array.IndexOf(args, "-snowedges");
                 if (edges >= 0 && edges + 1 < args.Length && args[edges + 1] == "off") { Presentation.SnowEdge.SetOn(false); _resort.States.LiftChanged(); }
+                // Task 4.08 PR C-b: -treewells off draws the snow without the wells round trees (the review's A/B).
+                int wells = Array.IndexOf(args, "-treewells");
+                if (wells >= 0 && wells + 1 < args.Length && args[wells + 1] == "off") Presentation.TreeWells.SetOn(false);
+                if (Array.IndexOf(args, "-wellsdebug") >= 0) Presentation.TreeWells.Debug = true;
                 if (Array.IndexOf(args, "-plaingrass") >= 0) { GroundLayers.SetGrassVariation(false); _resort.States.PushTrailGrassParams(); }
                 ReadTrailGrassArgs(args);
                 _resort.States.ShowMoisture(Array.IndexOf(args, "-moisturemap") >= 0);

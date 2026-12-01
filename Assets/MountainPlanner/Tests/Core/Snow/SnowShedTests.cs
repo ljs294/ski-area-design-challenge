@@ -66,6 +66,76 @@ namespace MountainPlanner.Tests
             return (best / Math.Max(1, mean), best, bad);
         }
 
+        /// <summary>
+        /// Task 4.34: each shedding cell's route (worked out once for its ground) walks exactly as the old walk did: the same
+        /// bytes by November 30 on the cliff band, with the cliff reshaped by an edit on November 10 (the routes follow it).
+        /// </summary>
+        [Test]
+        public void SN06_TheShedsRoutesGiveTheSameBytesAsTheWalkAndFollowAnEdit()
+        {
+            byte[] Season(bool routesOff, out long sheds)
+            {
+                var p = Pacing.Default;
+                var m = CliffBand(p);
+                var w = new SimWorld(p, SeasonRunner.GoldenDesign(1, false), SnowFieldTests.Site, 2026, weather: SimWeatherTests.Golden())
+                {
+                    ShedRoutesOff = routesOff,
+                };
+                SnowFieldTests.SendInputs(w, m);
+                var prof = new SkipProfile(new Ticks());
+                w.Profile = prof;
+                SnowFieldTests.RunTo(w, 11, 10, p.IdleTickFactor);
+                // An edit: a 60 m wide notch cut 20 m into the face (its normals change; the old routes go stale).
+                var mm = (int[])m.Mm.Clone();
+                for (int j = 44; j < 76; j++)
+                    for (int i = 40; i < 48; i++) mm[j * W + i] -= 20_000;
+                w.JoinSnow();
+                w.ApplyNow(SimCommand.Of(SimCommandKind.SetSnowTerrain, 0, m.Snow.Patch(mm, m.Canopy, 40, 44, 48, 76)));
+                SnowFieldTests.RunTo(w, 11, 30, p.IdleTickFactor);
+                w.JoinSnow();
+                sheds = prof.Sheds;
+                return w.SaveState();
+            }
+            var walked = Season(true, out long walkedSheds);
+            var routed = Season(false, out long routedSheds);
+            Say($"[routes] {walkedSheds} sheds walked, {routedSheds} routed; sidecar {routed.Length} B");
+            Assert.That(walkedSheds, Is.GreaterThan(1000), "the cliff sheds all autumn");
+            Assert.That(routed, Is.EqualTo(walked), "the routes land every shed exactly where the walk does");
+        }
+
+        /// <summary>
+        /// Task 4.34: the shed's walk beside C (each band's C once the walk is past the reach of every shed still to come)
+        /// gives the same bytes as the walk then C, on the cliff band through November.
+        /// </summary>
+        [Test]
+        public void SN06_TheWalkBesideCGivesTheSameBytes()
+        {
+            byte[] Season(bool overlapOff, out int overlapped)
+            {
+                var p = Pacing.Default;
+                var m = CliffBand(p);
+                var w = new SimWorld(p, SeasonRunner.GoldenDesign(1, false), SnowFieldTests.Site, 2026, weather: SimWeatherTests.Golden())
+                {
+                    ShedOverlapOff = overlapOff,
+                };
+                SnowFieldTests.SendInputs(w, m);
+                var prof = new SkipProfile(new Ticks());
+                w.Profile = prof;
+                SnowFieldTests.RunTo(w, 11, 30, p.IdleTickFactor);
+                w.JoinSnow();
+                overlapped = prof.OverlapHours;
+                return w.SaveState();
+            }
+            var apart = Season(true, out int none);
+            var beside = Season(false, out int overlapped);
+            Say($"[beside] {overlapped} wet hours with the walk beside C ({none} with it off); sidecar {beside.Length} B");
+            Assert.That(none, Is.Zero);
+            Assert.That(overlapped, Is.GreaterThan(10), "November's wet hours without drift");
+            Assert.That(beside, Is.EqualTo(apart), "the walk beside C lands and melts every cell as the walk then C");
+        }
+
+        sealed class Ticks : IRealTime { long _t; public long Microseconds => ++_t; }
+
         [Test]
         public void SN06_ACliffFootsConeSpreadsOnceItStandsThreeTimesTheSnowRoundIt()
         {

@@ -159,6 +159,7 @@ namespace MountainPlanner.App.Flow
             "-paintwhale",   // task 4.08 PR A
             "-snowtypes", "-lookshots",    // task 4.08 PR B
             "-groomnever",   // task 4.08 B2a: a dev run with a run left ungroomed never saves it
+            "-shelfcheck", "-shelfkey", "-previewsnow",   // task 4.34: a shelf save is never autosaved over; a preview never saves
         };
 
         void UpdateSaves(Keyboard keys)
@@ -184,6 +185,8 @@ namespace MountainPlanner.App.Flow
         {
             var open = OpenDesign.Current;
             if (open == null) return;
+            // Task 4.34: a preview's snow was stamped, not simulated, so it never becomes a save (the BB29 trap).
+            if (MountainViewer.PreviewSnowWanted) { _saveHud?.Toast("Preview snow isn't simulated: this game can't be saved"); return; }
             if (open.HasName)
             {
                 if (TryWrite(() => open.Save(Now, GameVersion), open.SaveName)) { Saved(open.SaveName); then?.Invoke(); }
@@ -224,7 +227,7 @@ namespace MountainPlanner.App.Flow
         void AskBeforeLeaving(Action leave)
         {
             var open = OpenDesign.Current;
-            if (open == null || !open.Dirty || MountainViewer.TitleMode) { leave(); return; }
+            if (open == null || !open.Dirty || MountainViewer.TitleMode || MountainViewer.PreviewSnowWanted) { leave(); return; }
             string area = _saveHud != null ? _saveHud.SiteName : "This area";
             Screens.Alert("Save before leaving?", $"{area} has changes that aren't saved.", "Save and leave", () => SaveNow(leave),
                 "Keep playing", "Leave without saving", leave, error: false);
@@ -234,7 +237,7 @@ namespace MountainPlanner.App.Flow
         {
             if (_quitConfirmed || Application.isBatchMode) return true;
             var open = OpenDesign.Current;
-            if (open == null || !open.Dirty || MountainViewer.TitleMode) return true;
+            if (open == null || !open.Dirty || MountainViewer.TitleMode || MountainViewer.PreviewSnowWanted) return true;
             AskBeforeLeaving(() => { _quitConfirmed = true; Application.Quit(); });
             return false;
         }

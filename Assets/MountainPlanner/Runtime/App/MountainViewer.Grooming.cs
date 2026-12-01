@@ -69,7 +69,7 @@ namespace MountainPlanner.App
         {
             SayGrooming(_simNow);
             var doc = _simSent.Document;
-            if (_sim == null || doc == null) return;
+            if (_sim == null || doc == null || DesignInputsAhead) return;
             if (_groomSent != null && ReferenceEquals(doc, _groomDoc) && ReferenceEquals(_sections, _groomSections)) return;
             var g = GroomingFor(doc, _sections, _netGeometry);
             if (_groomSent != null && g.SameAs(_groomSent)) { _groomDoc = doc; _groomSections = _sections; return; }

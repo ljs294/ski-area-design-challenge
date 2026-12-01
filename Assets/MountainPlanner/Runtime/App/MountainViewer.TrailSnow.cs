@@ -88,6 +88,7 @@ namespace MountainPlanner.App
                 {
                     Debug.LogWarning($"[TrailSnow] the layout failed: {_trailSnowJob.Exception?.GetBaseException().Message}");
                     _trailSnowWait = false;   // the clock isn't left waiting for it
+                    _trailSnowFailed = true;  // nor a new game's (task 4.34)
                 }
                 _trailSnowJob = null;
             }

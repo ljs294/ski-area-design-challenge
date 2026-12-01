@@ -310,9 +310,11 @@ namespace MountainPlanner.Simulation
         /// own height (<paramref name="binPlace"/>: where it sits in its bin, 0–255; the pool band by its 10 ft height above the
         /// floor), and the wind reads the blended exposure (<paramref name="exposure8"/>, ‰ ÷ 8) instead of the class's. A pair
         /// the area doesn't have counts as the cell's own. So the rain/snow line and the depth don't step in 33 ft terraces.
-        /// <c>Feet</c> is the cell's own height. Allocates nothing; safe for several readers of one fill.
+        /// <c>Feet</c> is the cell's own height. Allocates nothing; safe for several readers of one fill. Task 4.34: only the
+        /// columns [<paramref name="x0"/>, <paramref name="x1"/>) (the snow hour's phase C reads a band in column chunks).
         /// </summary>
-        public void ReadRowsSmooth(int y0, int y1, WeatherCell[] dest, byte[] binPlace, byte[] exposure8, byte[] canopy, bool[] tileMask = null)
+        public void ReadRowsSmooth(int y0, int y1, WeatherCell[] dest, byte[] binPlace, byte[] exposure8, byte[] canopy, bool[] tileMask = null,
+                                   int x0 = 0, int x1 = int.MaxValue)
         {
             var t = Terrain;
             if (t == null || Hour < 0) return;
@@ -324,12 +326,142 @@ namespace MountainPlanner.Simulation
             {
                 int row = j * width, outRow = (j - first) * width;
                 OroRows(t, j, out var rowA, out var rowB);
-                for (int i = 0; i < width; i++)
+                for (int i = Math.Max(0, x0), end = Math.Min(width, x1); i < end; i++)
                 {
                     if (tileMask != null && !tileMask[j / 64 * tilesWide + i / 64]) { i = (i / 64 + 1) * 64 - 1; continue; }
                     int cell = row + i;
                     SmoothCell(t, cell, i, j, binPlace[cell], exposure8[cell], canopy == null ? -1 : canopy[cell], rowA, rowB, ref dest[outRow + i]);
                 }
+            }
+        }
+
+        // ================= task 4.34: the snow's own read =================
+
+        /// <summary>By the cell's place in its bin (0–255): the neighbour bin's way (+1 up, −1 down) and its weight (‰), as
+        /// <see cref="SmoothCell"/> works them out.</summary>
+        static readonly short[] PlaceWeight = BuildPlaceWeights();
+        /// <summary>By the cell's 10 ft height above the floor (0–255): its band, the neighbour band's way and its weight (‰).</summary>
+        static readonly short[] HvfWay = new short[256], HvfWeight = new short[256];
+        static readonly short[] HvfBand = BuildHvfBands();   // after HvfWay and HvfWeight: it fills them (statics initialise in order)
+
+        static short[] BuildPlaceWeights()
+        {
+            var w = new short[256];
+            for (int place = 0; place < 256; place++) w[place] = (short)(place >= 128 ? (place - 128) * 1000 / 256 : (128 - place) * 1000 / 256);
+            return w;
+        }
+
+        static short[] BuildHvfBands()
+        {
+            var band = new short[256];
+            for (int hvf = 0; hvf < 256; hvf++)
+            {
+                int b = WeatherTerrain.BandOf(hvf);
+                int pos = WeatherMath.Clamp((hvf * 10 + 5 - b * WeatherTerrain.BandFeet) * 1000 / WeatherTerrain.BandFeet, 0, 1000);
+                band[hvf] = (short)b;
+                if (pos >= 500) { if (b + 1 < WeatherTerrain.Bands) { HvfWay[hvf] = 1; HvfWeight[hvf] = (short)(pos - 500); } }
+                else if (b > 0) { HvfWay[hvf] = -1; HvfWeight[hvf] = (short)(500 - pos); }
+            }
+            return band;
+        }
+
+        /// <summary>Per column and per row of the map: the steering's two 96 m cells and the weight toward the second (the
+        /// bilinear read of <see cref="SteerWindSmooth"/>, worked out once per terrain).</summary>
+        int[] _steerCol = Array.Empty<int>(), _steerRow = Array.Empty<int>();
+        volatile WeatherTerrain _steerFor;
+        readonly object _steerLock = new object();
+
+        void SteerTables(WeatherTerrain t)
+        {
+            if (_steerFor == t) return;
+            lock (_steerLock) BuildSteerTables(t);
+        }
+
+        void BuildSteerTables(WeatherTerrain t)
+        {
+            if (_steerFor == t) return;
+            const int S = WeatherTerrain.SteerCells;
+            int sw = t.SteerWidth, sd = t.SteerDepth;
+            var col = new int[t.Width * 3];
+            for (int i = 0; i < t.Width; i++)
+            {
+                int fx = i * 2 + 1 - S, x0 = WeatherMath.Clamp(FloorDiv(fx, 2 * S), 0, sw - 1);
+                col[i * 3] = x0; col[i * 3 + 1] = Math.Min(sw - 1, x0 + 1); col[i * 3 + 2] = WeatherMath.Clamp(fx - x0 * 2 * S, 0, 2 * S);
+            }
+            var row = new int[t.Depth * 3];
+            for (int j = 0; j < t.Depth; j++)
+            {
+                int fy = j * 2 + 1 - S, y0 = WeatherMath.Clamp(FloorDiv(fy, 2 * S), 0, sd - 1);
+                row[j * 3] = y0 * sw; row[j * 3 + 1] = Math.Min(sd - 1, y0 + 1) * sw; row[j * 3 + 2] = WeatherMath.Clamp(fy - y0 * 2 * S, 0, 2 * S);
+            }
+            _steerCol = col; _steerRow = row;
+            _steerFor = t;
+        }
+
+        /// <summary>Builds the snow read's per-terrain tables now (the snow hour's launch, before its units read in parallel).</summary>
+        public void PrepareSnowRead() { var t = Terrain; if (t != null) SteerTables(t); }
+
+        /// <summary>
+        /// Task 4.34: <see cref="ReadRowsSmooth"/>'s row <paramref name="j"/> for the natural snow, with only what the snow reads:
+        /// <c>Known</c>, <c>Feet</c>, <c>Temp</c>, <c>Dew</c>, <c>WetBulb</c>, <c>SnowPermille</c>, <c>LiquidUm</c> and <c>Wind</c>,
+        /// each the smooth read's own integer (the bin and band weights come from tables, the steering's from per-terrain rows
+        /// and columns). Every other field of <paramref name="dest"/> is left as it was. Call <see cref="PrepareSnowRead"/> once
+        /// a fill before several threads read.
+        /// </summary>
+        public void ReadRowSnow(int j, WeatherCell[] dest, byte[] binPlace, byte[] exposure8, byte[] canopy, bool[] tileMask = null,
+                                int x0 = 0, int x1 = int.MaxValue)
+        {
+            var t = Terrain;
+            if (t == null || Hour < 0 || j < 0 || j >= t.Depth) return;
+            SteerTables(t);
+            const int S = WeatherTerrain.SteerCells, S2 = 2 * S, Bands = WeatherTerrain.Bands;
+            int width = t.Width, tilesWide = (width + 63) / 64, row = j * width;
+            OroRows(t, j, out var rowA, out var rowB);
+            var bins = t.Bin; var hvfs = t.Hvf;
+            var needed = _needed;
+            short[] temp = _temp, dew = _dew, wetBulb = _wetBulb, snow = _snow;
+            int minFeet = t.MinFeet, binFeet = t.BinFeet, liquid = _liquid;
+            var sc = _steerCol; var sw = _steerWind;
+            int sy0 = _steerRow[j * 3], sy1 = _steerRow[j * 3 + 1], uy = _steerRow[j * 3 + 2];
+            for (int i = Math.Max(0, x0), end = Math.Min(width, x1); i < end; i++)
+            {
+                if (tileMask != null && !tileMask[j / 64 * tilesWide + i / 64]) { i = (i / 64 + 1) * 64 - 1; continue; }
+                int cell = row + i;
+                ref var c = ref dest[i];
+                int bin = bins[cell];
+                if (bin == WeatherTerrain.NoData) { c = default; continue; }
+                int hvf = hvfs[cell], place = binPlace[cell];
+                int band = HvfBand[hvf], k = bin * Bands + band;
+                int binB = bin, wBin = 0;
+                if (place >= 128) { if (bin + 1 < WeatherTerrain.Bins - 1) { binB = bin + 1; wBin = PlaceWeight[place]; } }
+                else if (bin > 0) { binB = bin - 1; wBin = PlaceWeight[place]; }
+                int bandB = band + HvfWay[hvf], wBand = HvfWeight[hvf];
+                int kA = k, kB = binB * Bands + band, kC = bin * Bands + bandB, kD = binB * Bands + bandB;
+                if (!needed[kB]) kB = k;
+                if (!needed[kC]) kC = k;
+                if (!needed[kD]) kD = needed[kB] && kB != k ? kB : kC;
+                long wa = (1000L - wBin) * (1000 - wBand), wb = (long)wBin * (1000 - wBand), wc = (1000L - wBin) * wBand, wd = (long)wBin * wBand;
+                c.Known = true;
+                int feet = minFeet + bin * binFeet + place * binFeet / 256;
+                c.Feet = feet;
+                c.Temp = (int)WeatherMath.DivRound(temp[kA] * wa + temp[kB] * wb + temp[kC] * wc + temp[kD] * wd, 1_000_000);
+                c.Dew = (int)WeatherMath.DivRound(dew[kA] * wa + dew[kB] * wb + dew[kC] * wc + dew[kD] * wd, 1_000_000);
+                c.WetBulb = (int)WeatherMath.DivRound(wetBulb[kA] * wa + wetBulb[kB] * wb + wetBulb[kC] * wc + wetBulb[kD] * wd, 1_000_000);
+                c.SnowPermille = (int)WeatherMath.DivRound(snow[kA] * wa + snow[kB] * wb + snow[kC] * wc + snow[kD] * wd, 1_000_000);
+                if (liquid > 0)
+                {
+                    int oro = OroRow(t, rowA, rowB, i, j, feet);
+                    long precip = WeatherMath.DivRound(_precipBin[bin] * (1000L - wBin) + _precipBin[binB] * (long)wBin, 1000);
+                    c.LiquidUm = (int)WeatherMath.DivRound((long)liquid * precip * oro * 254, 1_000_000);
+                }
+                else c.LiquidUm = 0;
+                int ci = i * 3, x0s = sc[ci], x1s = sc[ci + 1], ux = sc[ci + 2];
+                long v = (long)sw[sy0 + x0s] * (S2 - ux) * (S2 - uy) + (long)sw[sy0 + x1s] * ux * (S2 - uy)
+                       + (long)sw[sy1 + x0s] * (S2 - ux) * uy + (long)sw[sy1 + x1s] * ux * uy;
+                int wind = (int)WeatherMath.DivRound(v, 4L * S * S) * (exposure8[cell] * 8) / 1000;
+                int can = canopy == null ? -1 : canopy[cell];
+                if (can > 0) wind = wind * (1000 - (1000 - DenseCanopyWind) * can / 255) / 1000;
+                c.Wind = Math.Min(5000, wind);
             }
         }
 
