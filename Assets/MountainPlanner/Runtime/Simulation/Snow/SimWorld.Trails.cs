@@ -150,13 +150,23 @@ namespace MountainPlanner.Simulation
             int day = (int)(hour / 24);
             if (day != _trailDay) { _trailDay = day; _trailRemovedToday = 0; _trailsGroomedToday = 0; }
             Array.Clear(_blockTouched, 0, _blockTouched.Length);
+            var prof = Profile;
+            long t = prof?.Now ?? 0;
             Wear();
+            if (prof != null) prof.WearUs += Lap(prof, ref t);
             GroomHour(hour);   // task 4.25: the shifts, Autopilot and the fleet (GO-03…GO-09)
+            if (prof != null) prof.GroomUs += Lap(prof, ref t);
             RollUpTouched();
+            if (prof != null) prof.RollUpUs += Lap(prof, ref t);
             Summarise();
+            if (prof != null) prof.SummariseUs += Lap(prof, ref t);
             GroomSince();   // task 4.25 PR B (GO-14): the hours since each trail's groom, for the screen
+            if (prof != null) prof.GroomSinceUs += Lap(prof, ref t);
             RateTrails();
+            if (prof != null) prof.RateUs += Lap(prof, ref t);
         }
+
+        static long Lap(SkipProfile prof, ref long t) { long now = prof.Now, d = now - t; t = now; return d; }
 
         /// <summary>The readout's trail numbers, once an hour.</summary>
         void Summarise()

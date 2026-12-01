@@ -64,6 +64,38 @@ namespace MountainPlanner.Simulation
         /// <summary>A skip batch's tick cap, for a real-time source that doesn't move (tests).</summary>
         public const int SkipBatchMaxSteps = 20_000;
 
+        /// <summary>
+        /// Task 4.34: a quiet skip stages no snow or fine tiles for the screen while it runs (the screen shows a dialog, not the
+        /// mountain) and stages every tile once when it ends, so the screen updates once. The rings are the screen's, not the
+        /// state (SI-17), so the bytes are the same either way (tests prove it). Set by the driver; read by the worker.
+        /// </summary>
+        public bool QuietSkips { get => _quietSkips; set => _quietSkips = value; }
+        volatile bool _quietSkips;
+
+        /// <summary>
+        /// Task 4.34: the snow hour's threads while a skip runs (0: <see cref="Pacing.SnowThreads"/>, as in play). Any count
+        /// gives the same bytes (BG-02 v4, <see cref="SnowHour"/>); a skip has the machine to itself, play shares it with the frame.
+        /// </summary>
+        public int SkipSnowThreads { get => _skipSnowThreads; set => _skipSnowThreads = Math.Max(0, value); }
+        volatile int _skipSnowThreads;
+
+        /// <summary>Task 4.34 (dev, -skipprofile): time each skip, and keep its report in <see cref="LastSkipProfile"/>.</summary>
+        public bool ProfileSkips { get => _profileSkips; set => _profileSkips = value; }
+        volatile bool _profileSkips;
+        SkipProfile _profile;
+        long _profileFromMs;
+        /// <summary>The last profiled skip's report (null: none yet), for the log.</summary>
+        public string LastSkipProfile => _lastSkipProfile;
+        volatile string _lastSkipProfile;
+
+        /// <summary>
+        /// Task 4.34: snow and trail tiles the screen hasn't taken yet: due on the worker, or staged and not released. After a
+        /// quiet skip the whole field is due at once and reaches the screen over several frames; a report waits for 0. Read
+        /// from the main thread (the due counts are plain ints: a moment stale at worst, so the caller asks again).
+        /// </summary>
+        public long ScreenOwed => _world.Snow.TilesDue + _world.FineTilesDue
+                                  + (Staging.Written - Staging.Released) + (FineStaging.Written - FineStaging.Released);
+
         /// <param name="held">Start held (as <see cref="SimCommandKind.Hold"/>, with no command to race the first Play).</param>
         public SimulationHost(SimWorld world, IRealTime time, bool threaded = true, bool held = false)
         {
@@ -154,14 +186,20 @@ namespace MountainPlanner.Simulation
             }
             UpdateSustained(now);
             // SI-17: the snow's due tiles to the screen, after the steps (and while paused, so an edit's snow still shows).
-            if (_world.StageSnow(Staging, _paused || _held || _skip != SkipKind.None) > 0) _dirty = true;
-            if (_world.StageFine(FineStaging) > 0) _dirty = true;
+            bool quiet = _quietSkips && _skip != SkipKind.None;
+            if (!quiet && _world.StageSnow(Staging, _paused || _held || _skip != SkipKind.None) > 0) _dirty = true;
+            if (!quiet && _world.StageFine(FineStaging) > 0) _dirty = true;
             // Task 4.15 (HY-08): a snowmaking solve asked for while paused lands now, not after ticks that never come.
             if ((_paused || _held) && _world.SolveSnowNow()) _dirty = true;
-            if (_dirty) PublishNow();
+            if (_dirty)
+            {
+                long p0 = _profile != null ? _time.Microseconds : 0;
+                PublishNow();
+                if (_profile != null) _profile.PublishUs += _time.Microseconds - p0;
+            }
             // Tiles still due (the ring is full, or a tile staged a moment ago): come back soon rather than sleep. Task 4.08: the
             // fine trail tiles too, or a paint while paused waits for the next command to reach the screen (finding PA-1).
-            if ((_world.Snow.TilesDue > 0 || _world.FineTilesDue > 0) && (wait < 0 || wait > 10)) wait = 10;
+            if (!quiet && (_world.Snow.TilesDue > 0 || _world.FineTilesDue > 0) && (wait < 0 || wait > 10)) wait = 10;
             return wait;
         }
 
@@ -262,11 +300,23 @@ namespace MountainPlanner.Simulation
         {
             long start = _time.Microseconds;
             int steps = 0;
-            while (_world.FaceMs < _skipTo && !_stop)
+            _world.SnowThreadsNow = _skipSnowThreads;   // task 4.34: the hour's threads while the skip runs
+            if (_profileSkips && _profile == null) { _profile = new SkipProfile(_time); _profileFromMs = _world.FaceMs; }
+            _world.Profile = _profile;
+            try
             {
-                RunStep(Pacing.IdleTickFactor);
-                if (++steps >= SkipBatchMaxSteps || _time.Microseconds - start >= SkipBatchMicros) break;
-                if (_queue.Count > 0) { TakeCommands(); if (_skip == SkipKind.None || _held) return; }
+                while (_world.FaceMs < _skipTo && !_stop)
+                {
+                    RunStep(Pacing.IdleTickFactor);
+                    if (++steps >= SkipBatchMaxSteps || _time.Microseconds - start >= SkipBatchMicros) break;
+                    if (_queue.Count > 0) { TakeCommands(); if (_skip == SkipKind.None || _held) return; }
+                }
+            }
+            finally
+            {
+                _world.SnowThreadsNow = 0;
+                _world.Profile = null;
+                if (_profile != null) { _profile.Batches++; _profile.BatchUs += _time.Microseconds - start; }
             }
             if (_world.FaceMs >= _skipTo)
             {
@@ -277,6 +327,13 @@ namespace MountainPlanner.Simulation
 
         void EndSkip()
         {
+            // Task 4.34: a quiet skip staged nothing; the screen takes the whole field (and the trails' fine snow) once, now.
+            if (_quietSkips) _world.StageEverything();
+            if (_profile != null)
+            {
+                _lastSkipProfile = _profile.Report((_world.FaceMs - _profileFromMs) / SimWorld.DayMs);
+                _profile = null;
+            }
             _skip = SkipKind.None;
             _accMicros = 0;   // the skip landed: nothing owed from before it (the player's speed and pause stay as they were)
             _dirty = true;
@@ -287,6 +344,7 @@ namespace MountainPlanner.Simulation
             long t0 = _time.Microseconds;
             int k = _world.Step(maxTicks);
             long t1 = _time.Microseconds;
+            if (_world.Profile != null) { _world.Profile.StepUs += t1 - t0; _world.Profile.Ticks += k; }
             int per = (int)Math.Min(int.MaxValue, (t1 - t0) / Math.Max(1, k));
             _timings[_timingNext] = per;
             _timingNext = (_timingNext + 1) & 255;

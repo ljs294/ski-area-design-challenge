@@ -20,7 +20,8 @@ namespace MountainPlanner.App
 
         void UpdateWeather()
         {
-            _weatherView.Enabled = !_wxOffSwitch && WeatherOptions.OnScreen;   // Settings › Weather › Weather on screen
+            _weatherView.Enabled = !_wxOffSwitch && WeatherOptions.OnScreen   // Settings › Weather › Weather on screen
+                                   && !Headless && !_ffFrozen;   // task 4.34: nothing to draw with no device or under the skip's dialog
             UpdateWeatherDemoKeys();   // demo 108 only (-wxdemo)
             if (TitleMode || _resort == null || Camera == null)
             {

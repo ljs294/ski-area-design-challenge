@@ -24,6 +24,11 @@ namespace MountainPlanner.App
         {
             int i = Array.IndexOf(args, "-simto");
             if (i < 0 || i + 1 >= args.Length) return;
+            if (PreviewSnowWanted)
+            {
+                Debug.LogWarning("[SimTo] -simto (and -savequit) don't run with -previewsnow: a preview's snow isn't simulated, so nothing runs on from it");
+                return;
+            }
             var parts = args[i + 1].Split('-');
             if (parts.Length != 2 || !int.TryParse(parts[0], out int month) || !int.TryParse(parts[1], out int day) || month < 1 || month > 12 || day < 1 || day > 31)
             {
@@ -108,11 +113,23 @@ namespace MountainPlanner.App
             int start = Now();
             Debug.Log($"[SimTo] from {Label(calendar, start)} (face day {start}) to {goal} (face day {target}), snow {(_simNow.SnowLive ? "live" : "not live")}");
 
+            // Task 4.34: the skip dialog freezes the world for the whole run (one dialog across the chain of skips);
+            // -plainskips keeps the run as it was (the camera off, a line of progress) for the before-and-after numbers.
             var cam = UnityEngine.Camera.main;
             bool camWas = cam != null && cam.enabled;
             int rateWas = Application.targetFrameRate;
-            if (cam != null) cam.enabled = false;
-            Application.targetFrameRate = 10;
+            if (PlainSkips)
+            {
+                if (cam != null) cam.enabled = false;
+                Application.targetFrameRate = 10;
+            }
+            else
+            {
+                FastForwardGoal = goal;
+                FastForwardFromMs = _simNow.FaceMs;
+                FastForwardToMs = (long)target * SimWorld.DayMs + (_simNow.FaceMs / SimWorld.DayMs / calendar.YearFaceDays) * calendar.YearFaceDays * SimWorld.DayMs;
+                FastForwardHeld = true;
+            }
             var clock = System.Diagnostics.Stopwatch.StartNew();
             int skips = 0;
             bool cancelled = false;
@@ -138,10 +155,14 @@ namespace MountainPlanner.App
                 while (_simNow.Tick == before || _simNow.Skip != SkipKind.None)
                 {
                     int done = Math.Max(0, Now() - start), all = Math.Max(1, target - start);
-                    _toast = $"Simulating to {goal} · now {Label(calendar, Now())} · {100 * done / all} % · {clock.Elapsed.TotalSeconds:F0} s · End cancels";
-                    _toastUntil = Time.unscaledTime + 1;
+                    if (PlainSkips)
+                    {
+                        _toast = $"Simulating to {goal} · now {Label(calendar, Now())} · {100 * done / all} % · {clock.Elapsed.TotalSeconds:F0} s · End cancels";
+                        _toastUntil = Time.unscaledTime + 1;
+                    }
                     var keys = Keyboard.current;
-                    if (keys != null && keys.endKey.wasPressedThisFrame)
+                    if (FastForwardCancelled) cancelled = true;   // the dialog's Cancel (it has sent the cancel itself)
+                    else if (keys != null && keys.endKey.wasPressedThisFrame)
                     {
                         SendSim(SimCommandKind.CancelSkip);
                         cancelled = true;
@@ -155,10 +176,16 @@ namespace MountainPlanner.App
                 }
             }
             SendSim(SimCommandKind.Pause);
-            if (cam != null) cam.enabled = camWas;
-            Application.targetFrameRate = rateWas;
-            // The worker stages every changed tile while paused; give the screen a moment to take them all.
-            for (int f = 0; f < 30 || (_resort.States.TilesWaiting > 0 && f < 600); f++) yield return null;
+            if (PlainSkips)
+            {
+                if (cam != null) cam.enabled = camWas;
+                Application.targetFrameRate = rateWas;
+            }
+            FastForwardHeld = false;   // the dialog closes and the world draws again
+            // The worker stages every changed tile while paused; give the screen a moment to take them all. Task 4.34: a quiet
+            // skip stages the whole field when it lands, so wait until the worker owes the screen nothing (the report and the
+            // save read the screen's snow).
+            for (int f = 0; f < 30 || ((_resort.States.TilesWaiting > 0 || (_sim?.ScreenOwed ?? 0) > 0) && f < 3000); f++) yield return null;
             Debug.Log($"[SimTo] {(cancelled ? "cancelled at" : "reached")} {Label(calendar, Now())} ({_simClock.Now}) in {clock.Elapsed.TotalSeconds:F0} s real time, {skips} skips, "
                       + $"{Math.Max(0, Now() - start)} face days; {SnowSummary()}; {BaseAndSummit()}");
             if (_simNow.TrailFineCells > 0)
@@ -193,6 +220,8 @@ namespace MountainPlanner.App
                 LogTrailMoguls($"{Label(calendar, Now())} {_simClock.Now}");
                 if (_saveQuitName == null && _cardShotsDir == null && Application.isBatchMode) { Application.Quit(); yield break; }
             }
+            // Task 4.34: the run's report and the shelf's key (with -savequit, or -ffreport).
+            WriteFastForwardReport(Label(calendar, Now()), $"{month:D2}-{day:D2}", clock.Elapsed.TotalSeconds, skips, Math.Max(0, Now() - start), cancelled);
             Toast(cancelled ? $"Stopped at {Label(calendar, Now())}" : $"{goal}: paused");
             _simToRunning = false;
             if (_saveQuitName != null && !cancelled) SaveAndQuit(Label(calendar, Now()));

@@ -51,6 +51,7 @@ namespace MountainPlanner.App
         /// </summary>
         internal static bool SnowSeedWanted => _snowSeedWanted ??= Array.IndexOf(Environment.GetCommandLineArgs(), "-snowseed") >= 0
                                                                     || SeedMetres != null || GunWhaleWanted.Nights > 0   // task 4.07 PR A3
+                                                                    || PreviewSnowWanted   // task 4.34: the preview stamps it
                                                                     || (Flow.AppFlow.CaptureRun && Array.IndexOf(Environment.GetCommandLineArgs(), "-snowlapse") < 0
                                                                         && Array.IndexOf(Environment.GetCommandLineArgs(), "-simto") < 0);
 
@@ -71,7 +72,8 @@ namespace MountainPlanner.App
             (!_simSourcesSent && !(CoverDone && _resort.WaterBodies == null)) ||
             (!_simSnowTerrainSent && !SnowTerrainFailed) ||
             SnowNetMissing ||   // task 4.15: a network that fills a pond (WS-11)
-            TrailSnowMissing;   // task 4.07 B1 part 2c: a reopened save's trail snow waits for its layout
+            TrailSnowMissing ||   // task 4.07 B1 part 2c: a reopened save's trail snow waits for its layout
+            DesignInputsMissing;   // task 4.34: every game's clock waits for its design's inputs (MountainViewer.SimSettle.cs)
         /// <summary>Said once the HUD shows: why a save's simulation didn't come back, or that its pacing differs.</summary>
         string _simNotice;
         OpenDesign _simSavesFor;
@@ -123,6 +125,13 @@ namespace MountainPlanner.App
                 ? SimDesign.From(history.Current, SimGraphFor(history.Current.Document), SimFactsFor(history.Current.Document))
                 : SimDesign.Empty(0);
             if (history != null) { _simSent = history.Current; NoteSkierDesign(design, history.Current.Document); NoteTrailSnow(design, history.Current.Document); }
+            ResetSettle();   // task 4.34
+            _simSentRevisionHash = design.RevisionHash;   // task 4.34: the shelf's key
+            _simResortSeed = design.ResortSeed;
+            _simSnowTerrainHash = 0;
+            _shelfChecked = false;
+            NoteShelfCheck(Environment.GetCommandLineArgs());
+            _simSentNetworked = history == null || design.Network != null || !HasBuiltWork(history.Current.Document);
             Hud?.ClearLive();
             var simSite = new SimSite(site.Latitude, site.Longitude);
             _simWeather = TypicalWeather.For(_resort.Manifest, _resort.PackageFolder, _resort.WeatherBaseFeet, _resort.WeatherSummitFeet);
@@ -160,6 +169,7 @@ namespace MountainPlanner.App
             bool hold = SimInputsMissing;
             _simHoldReleased = !hold;
             _sim = new SimulationHost(world, new StopwatchTime(), held: hold);
+            ConfigureSkips();   // task 4.34: quiet skips, the snow on the machine's cores
             _simTickSaved = world.Tick;
             _simMarkedChanged = false;
             _simTilesShown = 0;
@@ -362,6 +372,7 @@ namespace MountainPlanner.App
                         if (_whaleAdd != null) metres[c] += _whaleAdd[c];
                     }
             }
+            if (PreviewSnowWanted) metres = PreviewScaled(metres);   // task 4.34: a typical season's depth for the date
             var p = first
                 ? SimSnowpack.FromMetres(metres, mirror.Width, mirror.Height, 0, 0, mirror.Width, mirror.Height)
                 : SimSnowpack.FromMetres(metres, mirror.Width, mirror.Height, x, y, width, height);
@@ -404,6 +415,7 @@ namespace MountainPlanner.App
                 _simSnowTerrainSent = _sim.Send(SimCommandKind.SetSnowTerrain, 0, clone);
                 if (_simSnowTerrainSent)
                 {
+                    _simSnowTerrainHash = clone.Hash;   // task 4.34: the shelf's key
                     _simSnowPatches.Clear();
                     if (_simDesignFor?.Pipeline != null) _simDesignFor.Pipeline.LiveSnow = true;
                     Debug.Log($"[Simulation] the snow's inputs go to the worker (hash {clone.Hash:X16}): its snow is live" +
@@ -495,7 +507,17 @@ namespace MountainPlanner.App
             var design = SimDesign.From(snapshot, SimGraphFor(doc), SimFactsFor(doc));
             NoteSkierDesign(design, snapshot.Document);   // the dots' paths come from exactly this (task 4.13)
             NoteTrailSnow(design, snapshot.Document);     // and the trails' fine snow (task 4.07 B1 part 2a)
-            _sim.Send(SimCommandKind.SetDesign, 0, design);
+            // Task 4.34: while the clock is held for its inputs, a design with built work goes only with its network, so a
+            // new game takes the same designs whether its network landed before the worker started or after (the commands
+            // are counted in the state).
+            bool networked = design.Network != null || !HasBuiltWork(doc);
+            if (!networked && !_simHoldReleased && !_settleGaveUp) return;
+            if (_sim.Send(SimCommandKind.SetDesign, 0, design))
+            {
+                _simSentNetworked = networked;
+                _simSentRevisionHash = design.RevisionHash;
+                _simResortSeed = design.ResortSeed;
+            }
         }
 
         void SendSim(SimCommandKind kind, long a = 0) => _sim?.Send(kind, a);
@@ -538,12 +560,17 @@ namespace MountainPlanner.App
             var s = _sim.Latest;
             if (s == null) return;
             _simNow = s;
-            DrainSnowTiles(s);
-            DrainFineTiles(s);
-            ShowLakes(s);   // task 4.09 PR B: before the paused return, so a reopened save shows its ice while paused
-            ShowPondLevels(s);   // task 4.14 PR B: the same, for the water a pond or reservoir holds
-            ShowTrailGrass(s);   // task 4.29 PR B: each trail's grass on the ground
-            EaseSiteSnow();
+            // Task 4.34: while a skip runs quietly the world is frozen under its dialog; the screen catches up once it lands.
+            if (!UpdateFastForward(s))
+            {
+                DrainSnowTiles(s);
+                DrainFineTiles(s);
+                ShowLakes(s);   // task 4.09 PR B: before the paused return, so a reopened save shows its ice while paused
+                ShowPondLevels(s);   // task 4.14 PR B: the same, for the water a pond or reservoir holds
+                ShowTrailGrass(s);   // task 4.29 PR B: each trail's grass on the ground
+                EaseSiteSnow();
+            }
+            KeepPreviewStill(s);   // task 4.34: -previewsnow never runs the clock
             // SI-17: once the opening's snowpack is in, the worker gets the whole field (unless a save brought its own). Task 4.07
             // PR A2: only as a seed (-snowseed, captures) or when the snow's inputs failed; a new game otherwise starts bare.
             if (!_simSnowSent && !s.SnowSet && _resort.CoverReady != null && _resort.CoverReady.IsCompleted && _resort.States?.Snow != null
@@ -584,6 +611,7 @@ namespace MountainPlanner.App
             // Released with the inputs, or without one whose build ended with none (it failed): then the area plays B1's height
             // rule, has no lakes or keeps the static snow, and the clock is never left stuck.
             if (!_simHoldReleased && !SimInputsMissing) _simHoldReleased = _sim.Send(SimCommandKind.Release);
+            CheckShelf();   // task 4.34: -shelfcheck, once everything is in
             if (s.Held && !_simHoldSaid && (!s.Paused || s.Skip != SkipKind.None) && Hud != null && _hudShown)
             {
                 _simHoldSaid = true;
@@ -621,6 +649,7 @@ namespace MountainPlanner.App
 
         void OnSimEvent(SimEvent e)
         {
+            NoteSkipEvent(e);   // task 4.34: the skip dialog's goal, with or without a HUD
             if (Hud == null || !_hudShown) return;
             if (OnWeatherEvent(e)) return;
             if (OnWaterEvent(e)) return;

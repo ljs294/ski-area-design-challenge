@@ -840,6 +840,54 @@ namespace MountainPlanner.Tests
             Assert.That(one.TrailRemovedTotal, Is.EqualTo(four.TrailRemovedTotal));
         }
 
+        /// <summary>
+        /// Task 4.34: the trails rate side by side on the snow crew (a trail a unit): each trail's label, walk, cover and
+        /// surface, and the surface events in the trails' order, are the same on one thread as on three.
+        /// </summary>
+        [Test]
+        public void TS07_TheRatingsAreTheSameOnOneAndThreeThreads()
+        {
+            var layout = Layout(Run(11, 150_000, neverGroom: false), Run(12, -150_000, neverGroom: false, width: 20_000),
+                                Run(13, 0, neverGroom: true, width: 20_000));
+            var one = World(1500, layout, Pacing.Parse("SnowThreads = 1\nGroomWinchMaxGrade = 1000"));
+            var three = World(1500, layout, Pacing.Parse("SnowThreads = 3\nGroomWinchMaxGrade = 1000"));
+            string Ratings(SimWorld w)
+            {
+                var sb = new System.Text.StringBuilder();
+                for (int t = 0; t < layout.Trails; t++)
+                    sb.Append($"{w.TrailLabelOf(t)}/{w.TrailWalkMmOf(t)}/{w.TrailCoverPermilleOf(t)}/{w.TrailRatingOf(t)} ");
+                return sb.ToString();
+            }
+            string EventsOf(SimWorld w, long from)
+            {
+                var sb = new System.Text.StringBuilder();
+                for (long q = from; q < w.Events.Count; q++)
+                    if (w.Events.TryGet(q, out var ev) && ev.Type == SimEventType.TrailSurfaceChanged) sb.Append($"{ev.Tick}:{ev.Entity}:{ev.Value} ");
+                return sb.ToString();
+            }
+            int surfaces = 0;
+            for (int h = 0; h < 48; h++)
+            {
+                long s1 = one.Events.Count, s3 = three.Events.Count;
+                long next = (one.FaceMs / SimWorld.HourMs + 1) * SimWorld.HourMs;
+                while (one.FaceMs < next) one.Step(Pacing.Default.IdleTickFactor);
+                while (three.FaceMs < next) three.Step(Pacing.Default.IdleTickFactor);
+                one.JoinSnow(); three.JoinSnow();
+                string e1 = EventsOf(one, s1), e3 = EventsOf(three, s3);
+                Assert.That(Ratings(three), Is.EqualTo(Ratings(one)), $"hour {h}: the trails' ratings");
+                Assert.That(e3, Is.EqualTo(e1), $"hour {h}: the surface events, in order");
+                if (e1.Length > 0) surfaces++;
+            }
+            Say($"[rate threads] {Ratings(one)}; {surfaces} hours with surface events");
+            Assert.That(surfaces, Is.GreaterThan(0), "the trails' surfaces change (groomed overnight)");
+            // (Not the sidecar: its header carries the Pacing hash, and the two Pacings differ in SnowThreads.)
+            int differ = 0;
+            for (int f = 0; f < one.FineSnow.Cells; f++)
+                if (one.FineSnow.Swe[f] != three.FineSnow.Swe[f] || one.FineSnow.Type[f] != three.FineSnow.Type[f]
+                    || one.FineSnow.Flags[f] != three.FineSnow.Flags[f]) differ++;
+            Assert.That(differ, Is.Zero, "the fine field");
+        }
+
         /// <summary>Two weeks of December on two groomed runs (one 20 m wide) from 1.5 m of snow: each day's world hash and
         /// the fine field, folded. A behaviour change re-pins it, with the owner's OK.</summary>
         [Test]

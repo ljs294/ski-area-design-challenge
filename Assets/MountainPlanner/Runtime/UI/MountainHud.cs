@@ -58,7 +58,7 @@ namespace MountainPlanner.UI
         public bool AnalysisOpen => _analysisOpen;
         public bool StatsOpen => _statsOpen;
         /// <summary>The menu or the resort's stats: a window that keeps the keyboard until it closes.</summary>
-        public bool ModalOpen => MenuOpen || _statsOpen;
+        public bool ModalOpen => MenuOpen || _statsOpen || SkipShown;   // task 4.34: the skip's dialog too
 
         /// <summary>
         /// True while the HUD has the keyboard: the menu or the stats window is open, or a control was reached with the
