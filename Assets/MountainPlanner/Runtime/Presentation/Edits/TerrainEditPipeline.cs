@@ -153,6 +153,33 @@ namespace MountainPlanner.Presentation.Edits
 
         IReadOnlyDictionary<(int, int), World.CliffShells.Placed> _cliffs;
 
+        /// <summary>
+        /// Task 4.08 PR C-c: the wind lips and cornices, cut where built work stands (the lip map's score zeroed): ground an edit
+        /// moved by more than <see cref="CliffTrimMm"/> (trails' grading, roads, pads, the brush) or a cleared cell (trails, lift
+        /// lines). Trimmed to what's on screen now, and after every change.
+        /// </summary>
+        public void AttachLips(WindLips lips)
+        {
+            _lips = lips;
+            TrimLips(ShownGround, ShownClearing);
+        }
+
+        WindLips _lips;
+
+        void TrimLips(TerrainEdits ground, TerrainEdits clearing)
+        {
+            if (_lips == null) return;
+            if (ground.IsEmpty && clearing.IsEmpty) { _lips.Trim((x, z) => false); return; }
+            _lips.Trim((x, z) =>
+            {
+                var a = _frame.ToAlbers(x, z);
+                int c = (int)Math.Round(a.X - _lattice.West), r = (int)Math.Round(_lattice.North - a.Y);
+                if (Math.Abs(ground.DeltaMmAt(c, r)) > CliffTrimMm) return true;
+                _lattice.CellAt(a.X, a.Y, out int cc, out int cr);
+                return clearing.IsClearedAt(cc, cr);
+            });
+        }
+
         /// <summary>A shell stands on moved ground where the edit there is more than 10 cm (GR-13's smallest tie-ins keep theirs).</summary>
         public const int CliffTrimMm = 100;
 
@@ -319,6 +346,7 @@ namespace MountainPlanner.Presentation.Edits
                     });
                 }
             }
+            TrimLips(ground, clearing);
             ShownGround = ground;
             ShownClearing = clearing;
             if (commit)

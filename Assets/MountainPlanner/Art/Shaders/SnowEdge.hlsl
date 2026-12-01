@@ -13,6 +13,7 @@
 #ifndef MP_SNOW_EDGE_INCLUDED
 #define MP_SNOW_EDGE_INCLUDED
 #include "TreeWells.hlsl"   // task 4.08 PR C-b: the wells round trees lower the snow as drawn
+#include "WindLips.hlsl"    // task 4.08 PR C-c: the wind lips on the lee crests raise it
 
 float4 _SnowEdgeParams;   // x: on (1), 0 under -snowedges off (the review's A/B)
 
@@ -208,11 +209,16 @@ SnowBody SnowBodyEdgeAt(float3 positionWS, float2 uv, float2 earthSlope, bool sh
 }
 
 // Task 4.08 PR C-b: the shell's lift drops into the wells round trees (the walls' slope is the pixel's, TreeWellSlope).
+// PR C-c: and rises in the lips over the lee crests (their slope is the pixel's too, WindLipSlope).
 SnowBody SnowBodyAt(float3 positionWS, float2 uv, float2 earthSlope, bool shell)
 {
     SnowBody b = SnowBodyEdgeAt(positionWS, uv, earthSlope, shell);
     UNITY_BRANCH
-    if (shell) b.lift = TreeWellLowered(positionWS.xz, b.lift);
+    if (shell)
+    {
+        b.lift = TreeWellLowered(positionWS.xz, b.lift);
+        b.lift += WindLipLift(positionWS.xz, b.lift);
+    }
     return b;
 }
 
@@ -225,10 +231,11 @@ float SnowShownPixel(float3 positionWS, float fill, float2 grad, out float into,
     SnowLiftFull(positionWS, false, lift, trail, unused);
     into = 50;
     UNITY_BRANCH
-    if (_SnowEdgeParams.x < 0.5) return TreeWellLowered(positionWS.xz, lift);
+    if (_SnowEdgeParams.x < 0.5) { float bare = TreeWellLowered(positionWS.xz, lift); return bare + WindLipLift(positionWS.xz, bare); }
     float rise, fade;
     float shown = SnowEdgeShown(lift, length(grad), SnowEdgeAhead(positionWS, lift, grad), SnowEdgeNoise(positionWS.xz, true), trail, into, rise, fade);
-    return TreeWellLowered(positionWS.xz, shown > 0 ? max(0, shown + fill) : 0);
+    float drawn = TreeWellLowered(positionWS.xz, shown > 0 ? max(0, shown + fill) : 0);
+    return drawn + WindLipLift(positionWS.xz, drawn);
 }
 
 float SnowShownPixel(float3 positionWS, float fill, float2 grad, out float into, out float lift)

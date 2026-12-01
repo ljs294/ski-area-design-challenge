@@ -769,6 +769,9 @@ Shader "MountainPlanner/Terrain"
                 // Task 4.08 PR C-b: the tree wells' walls, per pixel (TreeWellSlope; a slope s tilts the normal by -s).
                 float2 wellSlope = TreeWellSlope(i.positionWS.xz, edgeLift);   // the well's depth from the snow before it
                 n = normalize(n / max(n.y, 1e-3) - float3(wellSlope.x, 0, wellSlope.y));
+                // Task 4.08 PR C-c: the wind lips' roll over the lee crests, per pixel too (WindLipSlope).
+                float2 lipSlope = WindLipSlope(i.positionWS.xz, edgeLift);
+                n = normalize(n / max(n.y, 1e-3) - float3(lipSlope.x, 0, lipSlope.y));
                 #endif
 
                 // Splat weights, sampled texel-centre to texel-centre as Unity lays them out.
@@ -1269,12 +1272,22 @@ Shader "MountainPlanner/Terrain"
                 }
                 // Task 4.08 PR C-b: the tree wells' cool shade, on the shell and on the ground where a well reaches it.
                 lit *= lerp(1, TreeWellTint, TreeWellTinted(i.positionWS.xz, edgeLift) * snowShare);
+                #if defined(_SNOW_SHELL)
+                // Task 4.08 PR C-c: the crack line behind each cornice, where it would break.
+                lit *= lerp(1, WindLipCrack(i.positionWS.xz, edgeLift, footprint), snowShare);
+                #endif
                 lit += albedo * LampLight(i.positionWS, normal);   // task 4.50 slice 3 part 2: the building lamps' pools at night, on ground and snow alike (skipped by day)
                 // The earth's lines, on the ground and on the snow shell alike (owner, 2026-11-17: the real ground's contours show
                 // through the snow). earthY is the earth's height under the pixel, so a line is where the bare earth's is.
                 #if defined(_SNOW_SHELL)
                 // -wellsdebug: false colour, red the well's drop (to 0.5 m), green the lift (to 2 m), blue the well map
                 if (_TreeWellRect.w > 1.5) lit = float3(saturate(TreeWellDepth(edgeLift) * TreeWellAt(i.positionWS.xz) / 0.5), saturate(shellLift / 2), TreeWellAt(i.positionWS.xz) * 0.5);
+                // -lipsdebug: false colour, red the lip's height (to 2 m), green the crest's score, blue the cornice's share
+                [branch] if (_LipParams.y > 0.5)
+                {
+                    float3 lipDbg = WindLipAt(i.positionWS.xz);
+                    lit = float3(saturate(WindLipLift(i.positionWS.xz, edgeLift) / 2), lipDbg.y, lipDbg.z) * (lipDbg.y > 0 ? 1 : 0.15);
+                }
                 #endif
                 lit = ApplyContours(lit, i.earthY, ContourElevation(i.uv, i.earthY));
                 #if defined(SNOW_MOGULS)

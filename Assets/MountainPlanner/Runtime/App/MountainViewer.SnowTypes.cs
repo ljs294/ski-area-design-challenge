@@ -82,6 +82,12 @@ namespace MountainPlanner.App
                 while (!_simToRunning && Time.unscaledTime < give) yield return null;
                 while (_simToRunning) yield return null;
             }
+            // Task 4.08 PR C-c: the lips and cornices build on a worker after open; the pictures wait for them (a minute at most).
+            {
+                float give = Time.unscaledTime + 60;
+                while (!WindLipsSettled && Time.unscaledTime < give) yield return null;
+                LogCrestDepths();
+            }
             Directory.CreateDirectory(folder);
             int taken = 0, number = 0;
             foreach (var raw in File.ReadAllLines(list))

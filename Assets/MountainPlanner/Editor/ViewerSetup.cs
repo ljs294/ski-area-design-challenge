@@ -169,6 +169,7 @@ namespace MountainPlanner.Editor
             viewer.LiftGlassMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/MountainPlanner/Art/Lifts/Materials/LiftGlass.mat");
             viewer.LiftChairMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/MountainPlanner/Art/Lifts/Materials/LiftChair.mat");
             viewer.CableShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/MountainPlanner/Art/Shaders/LiftCable.shader");
+            viewer.CorniceShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/MountainPlanner/Art/Shaders/Cornice.shader");   // task 4.08 PR C-c
             viewer.CliffMaterial = CliffMaterial();
             viewer.EdgeMaterial = EdgeMaterial();
             viewer.FarShadowCompute = AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/MountainPlanner/Art/Shaders/FarShadow.compute");

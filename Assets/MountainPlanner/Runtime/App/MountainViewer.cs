@@ -259,6 +259,7 @@ namespace MountainPlanner.App
                 int wells = Array.IndexOf(args, "-treewells");
                 if (wells >= 0 && wells + 1 < args.Length && args[wells + 1] == "off") Presentation.TreeWells.SetOn(false);
                 if (Array.IndexOf(args, "-wellsdebug") >= 0) Presentation.TreeWells.Debug = true;
+                ReadWindLipArguments(args);   // task 4.08 PR C-c: -windlips off, -lipsdebug (MountainViewer.WindLips.cs)
                 if (Array.IndexOf(args, "-plaingrass") >= 0) { GroundLayers.SetGrassVariation(false); _resort.States.PushTrailGrassParams(); }
                 ReadTrailGrassArgs(args);
                 _resort.States.ShowMoisture(Array.IndexOf(args, "-moisturemap") >= 0);
@@ -472,6 +473,7 @@ namespace MountainPlanner.App
             _resort?.States?.Sync();
             UpdateMoisture();   // task 4.28: the ground's moisture follows earthwork and ponds
             UpdateShellPad();
+            UpdateWindLips();   // task 4.08 PR C-c: the lee crests' lips and cornices, once the snowpack is in
             StartSimulationIfReady();   // an opened save's clock, once its network is in (finding B2c-5)
             RunClock();
             UpdateWeather();   // task 4.06: the weather on screen (MountainViewer.Weather.cs)

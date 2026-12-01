@@ -265,6 +265,7 @@ MonoBehaviour:
   LiftGlassMaterial: {fileID: 2100000, guid: e76214511235fcc4a86eb86a789af2e2, type: 2}
   LiftChairMaterial: {fileID: 2100000, guid: 647087dd2f0bb084bb7eb1b0abeec574, type: 2}
   CableShader: {fileID: 4800000, guid: 98f7900b90cea424db82e364c69f5932, type: 3}
+  CorniceShader: {fileID: 4800000, guid: 6daab60ce77a46dfb528a6d18f6cfe1b, type: 3}
   Detail: 2
   TerrainMaterial: {fileID: 2100000, guid: 7c108c9abb6bed448b026bc7fe126a85, type: 2}
   Camera: {fileID: 1783688403}
