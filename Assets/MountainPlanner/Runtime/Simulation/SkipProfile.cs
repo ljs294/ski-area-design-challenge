@@ -18,7 +18,7 @@ namespace MountainPlanner.Simulation
         internal int Batches;
         internal long Ticks;
         // ---- the snow hour, on the crew (wall time from launch to done, and per phase) ----
-        internal long HourUs, AUs, ShedUs, DriftUs, CUs, ShedCUs;
+        internal long HourUs, AUs, ShedUs, DriftUs, CUs, ShedCUs, CapUs;
         internal int Hours, WetHours, DriftHours, OverlapHours;
         // ---- the trails' hour's parts, and the shed walk's work ----
         internal long WearUs, GroomUs, RollUpUs, SummariseUs, GroomSinceUs, RateUs;
@@ -66,7 +66,7 @@ namespace MountainPlanner.Simulation
             b.Append($"  snapshots {Ms(PublishUs)} ({Pct(PublishUs, BatchUs)}); the rest of the batch {Ms(BatchUs - StepUs - PublishUs)}\n");
             if (Hours > 0)
                 b.Append($"  snow hours {Hours} ({WetHours} wet, {DriftHours} drifting): {HourUs / 1000.0 / Hours:F1} ms each on the crew; " +
-                         $"A {Ms(AUs)}, shed walk {Ms(ShedUs)}, drift {Ms(DriftUs)}, C {Ms(CUs)}, the walk and C side by side " +
+                         $"A {Ms(AUs)}, pile caps {Ms(CapUs)}, shed walk {Ms(ShedUs)}, drift {Ms(DriftUs)}, C {Ms(CUs)}, the walk and C side by side " +
                          $"{Ms(ShedCUs)} ({OverlapHours} hours); in all {Ms(HourUs)}\n" +
                          $"  sheds {Sheds} ({(WetHours > 0 ? Sheds / WetHours : 0)} a wet hour): {ShedSlideSteps} slide steps, {ShedFans} fans\n" +
                          $"  C's bands: {Ms(CWorkUs)} of work in {Ms(CUs + ShedCUs)} on {CThreads} threads; " +
