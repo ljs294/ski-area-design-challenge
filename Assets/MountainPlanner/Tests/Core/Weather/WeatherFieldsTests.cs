@@ -396,6 +396,60 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>
+        /// Task 4.34: the snow's own read gives the smooth read's integers in every field the snow reads, at every cell of the
+        /// hills over 200 generated hours (wet and dry, every storm direction), canopy or not, and over a tile mask and a
+        /// column range as the snow hour's phase C reads.
+        /// </summary>
+        [Test]
+        public void TheSnowsReadIsTheSmoothReadsNumbers()
+        {
+            const int n = 300;
+            var t = WeatherTerrain.Build(n, n, Hills(n), -n * 4000, -n * 4000, (25, 25, n - 25, n - 25), n / 2 * n + n / 2, Tuning);
+            var gen = new WeatherGenerator(SimWeatherTests.Golden().Rows, SimWeather.Tuning(P));
+            gen.Reset(42, 2026);
+            var place = new byte[n * n]; var exposure8 = new byte[n * n]; var canopy = new byte[n * n];
+            for (int k = 0; k < place.Length; k++)
+            {
+                place[k] = (byte)(k * 37 + k / n * 11);
+                exposure8[k] = (byte)(t.Exposure[k] * 16 + 10 + k % 7);
+                canopy[k] = (byte)(k % 5 == 0 ? 0 : k * 13 % 256);
+            }
+            int tilesWide = (n + 63) / 64;
+            var mask = new bool[tilesWide * tilesWide];
+            for (int k = 0; k < mask.Length; k++) mask[k] = k % 3 != 1;
+            var f = new WeatherFields();
+            var smooth = new WeatherCell[n]; var snow = new WeatherCell[n];
+            int wet = 0, compared = 0;
+            var h = new WeatherHour();
+            for (int hour = 0; hour < 200; hour++)
+            {
+                gen.Step(ref h);
+                f.Fill(hour, h, t, 7000, P, 0);
+                if (f.LiquidAtZref > 0) wet++;
+                bool masked = hour % 4 == 3;
+                int x0 = masked ? 70 : 0, x1 = masked ? 250 : n;
+                byte[] can = hour % 2 == 0 ? canopy : null;
+                for (int j = 0; j < n; j++)
+                {
+                    Array.Clear(smooth, 0, n); Array.Clear(snow, 0, n);
+                    f.ReadRowsSmooth(j, j + 1, smooth, place, exposure8, can, masked ? mask : null, x0, x1);
+                    f.ReadRowSnow(j, snow, place, exposure8, can, masked ? mask : null, x0, x1);
+                    for (int i = 0; i < n; i++)
+                    {
+                        WeatherCell a = smooth[i], b = snow[i];
+                        if (a.Known != b.Known || a.Feet != b.Feet || a.Temp != b.Temp || a.Dew != b.Dew || a.WetBulb != b.WetBulb
+                            || a.SnowPermille != b.SnowPermille || a.LiquidUm != b.LiquidUm || a.Wind != b.Wind)
+                            Assert.Fail($"hour {hour}, cell ({i}, {j}): smooth {a.Temp}/{a.Dew}/{a.WetBulb}/{a.SnowPermille}/{a.LiquidUm}/{a.Wind}/{a.Feet}, " +
+                                        $"snow {b.Temp}/{b.Dew}/{b.WetBulb}/{b.SnowPermille}/{b.LiquidUm}/{b.Wind}/{b.Feet}");
+                        if (a.Known) compared++;
+                    }
+                }
+            }
+            TestContext.Progress.WriteLine($"[snow read] {compared:N0} cells compared, {wet} wet hours of 200");
+            Assert.That(wet, Is.GreaterThan(10), "wet hours, so the water's read is compared");
+        }
+
+        /// <summary>
         /// Task 4.26 BB9: the reads' time limits, in a fixture of their own that runs with nothing beside it (a test's own
         /// Parallelizable(None) still shares the machine with the other fixtures: the snow's read measured 332 ms that way).
         /// </summary>

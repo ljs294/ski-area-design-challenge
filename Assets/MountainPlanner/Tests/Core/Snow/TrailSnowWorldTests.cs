@@ -840,6 +840,97 @@ namespace MountainPlanner.Tests
             Assert.That(one.TrailRemovedTotal, Is.EqualTo(four.TrailRemovedTotal));
         }
 
+        /// <summary>
+        /// Task 4.34: the trails rate side by side on the snow crew (a trail a unit): each trail's label, walk, cover and
+        /// surface, and the surface events in the trails' order, are the same on one thread as on three.
+        /// </summary>
+        [Test]
+        public void TS07_TheRatingsAreTheSameOnOneAndThreeThreads()
+        {
+            var layout = Layout(Run(11, 150_000, neverGroom: false), Run(12, -150_000, neverGroom: false, width: 20_000),
+                                Run(13, 0, neverGroom: true, width: 20_000));
+            var one = World(1500, layout, Pacing.Parse("SnowThreads = 1\nGroomWinchMaxGrade = 1000"));
+            var three = World(1500, layout, Pacing.Parse("SnowThreads = 3\nGroomWinchMaxGrade = 1000"));
+            string Ratings(SimWorld w)
+            {
+                var sb = new System.Text.StringBuilder();
+                for (int t = 0; t < layout.Trails; t++)
+                    sb.Append($"{w.TrailLabelOf(t)}/{w.TrailWalkMmOf(t)}/{w.TrailCoverPermilleOf(t)}/{w.TrailRatingOf(t)} ");
+                return sb.ToString();
+            }
+            string EventsOf(SimWorld w, long from)
+            {
+                var sb = new System.Text.StringBuilder();
+                for (long q = from; q < w.Events.Count; q++)
+                    if (w.Events.TryGet(q, out var ev) && ev.Type == SimEventType.TrailSurfaceChanged) sb.Append($"{ev.Tick}:{ev.Entity}:{ev.Value} ");
+                return sb.ToString();
+            }
+            int surfaces = 0;
+            for (int h = 0; h < 48; h++)
+            {
+                long s1 = one.Events.Count, s3 = three.Events.Count;
+                long next = (one.FaceMs / SimWorld.HourMs + 1) * SimWorld.HourMs;
+                while (one.FaceMs < next) one.Step(Pacing.Default.IdleTickFactor);
+                while (three.FaceMs < next) three.Step(Pacing.Default.IdleTickFactor);
+                one.JoinSnow(); three.JoinSnow();
+                string e1 = EventsOf(one, s1), e3 = EventsOf(three, s3);
+                Assert.That(Ratings(three), Is.EqualTo(Ratings(one)), $"hour {h}: the trails' ratings");
+                Assert.That(e3, Is.EqualTo(e1), $"hour {h}: the surface events, in order");
+                if (e1.Length > 0) surfaces++;
+            }
+            Say($"[rate threads] {Ratings(one)}; {surfaces} hours with surface events");
+            Assert.That(surfaces, Is.GreaterThan(0), "the trails' surfaces change (groomed overnight)");
+            // (Not the sidecar: its header carries the Pacing hash, and the two Pacings differ in SnowThreads.)
+            int differ = 0;
+            for (int f = 0; f < one.FineSnow.Cells; f++)
+                if (one.FineSnow.Swe[f] != three.FineSnow.Swe[f] || one.FineSnow.Type[f] != three.FineSnow.Type[f]
+                    || one.FineSnow.Flags[f] != three.FineSnow.Flags[f]) differ++;
+            Assert.That(differ, Is.Zero, "the fine field");
+        }
+
+        /// <summary>
+        /// Task 4.34: the wear and the trails' summary run on the snow crew in runs of whole blocks; a day of uneven traffic
+        /// (every lane of every segment its own count, keyed) leaves every fine cell and the summary as on one thread.
+        /// </summary>
+        [Test]
+        public void TS07_TheWearAndSummaryAreTheSameOnOneAndFourThreads()
+        {
+            var layout = Layout(Run(11, 150_000, neverGroom: false), Run(12, -150_000, neverGroom: false, width: 20_000),
+                                Run(13, 0, neverGroom: true, width: 20_000));
+            Assume.That(layout.Blocks, Is.GreaterThanOrEqualTo(64), "enough blocks for the crew");
+            var one = World(1500, layout, Pacing.Parse("SnowThreads = 1\nGroomWinchMaxGrade = 1000"));
+            var four = World(1500, layout, Pacing.Parse("SnowThreads = 4\nGroomWinchMaxGrade = 1000"));
+            one.JoinSnow(); four.JoinSnow();
+            int lanes = Pacing.Default.WearBands, edges = 0;
+            foreach (int e in layout.Edge) edges = Math.Max(edges, e + 1);
+            Assume.That(edges, Is.GreaterThan(0), "the layout has segments");
+            var passes = new int[edges * lanes];
+            for (int h = 0; h < 24; h++)
+            {
+                for (int k = 0; k < passes.Length; k++) passes[k] = (int)((uint)((k + 1) * 2654435761u ^ (uint)(h * 40503)) % 60);
+                one.ApplyWear(passes, edges);
+                four.ApplyWear(passes, edges);
+            }
+            var a = one.FineSnow; var b = four.FineSnow;
+            int differ = 0, worn = 0;
+            for (int f = 0; f < a.Cells; f++)
+            {
+                if (a.Swe[f] != b.Swe[f] || a.Type[f] != b.Type[f] || a.Flags[f] != b.Flags[f] || a.Passes[f] != b.Passes[f]
+                    || a.Moguls[f] != b.Moguls[f] || a.Density[f] != b.Density[f]) differ++;
+                if (a.Passes[f] > 0) worn++;
+            }
+            Say($"[wear threads] {layout.Blocks} blocks, {edges} segments, {worn} worn cells");
+            Assert.That(worn, Is.GreaterThan(0), "the traffic wears the trails");
+            Assert.That(differ, Is.Zero, "the fine field");
+            one.SummariseNow(); four.SummariseNow();
+            var s1 = Snap(one); var s4 = Snap(four);
+            Assert.That(s4.TrailDepthMm, Is.EqualTo(s1.TrailDepthMm));
+            Assert.That(s4.TrailPackedPermille, Is.EqualTo(s1.TrailPackedPermille));
+            Assert.That(s1.TrailPackedPermille, Is.GreaterThan(0), "the wear packed some");
+            Assert.That(s4.TrailBlocksGroomed, Is.EqualTo(s1.TrailBlocksGroomed));
+            Assert.That(s4.TrailBlocksPowder, Is.EqualTo(s1.TrailBlocksPowder));
+        }
+
         /// <summary>Two weeks of December on two groomed runs (one 20 m wide) from 1.5 m of snow: each day's world hash and
         /// the fine field, folded. A behaviour change re-pins it, with the owner's OK.</summary>
         [Test]

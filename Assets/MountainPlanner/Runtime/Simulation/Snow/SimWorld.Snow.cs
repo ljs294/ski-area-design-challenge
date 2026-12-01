@@ -82,13 +82,38 @@ namespace MountainPlanner.Simulation
 
         int FaceDayNow => (int)(FaceMs / DayMs);
 
+        /// <summary>
+        /// Task 4.34: the snow hour's threads for the hours launched now (0: <see cref="Pacing.SnowThreads"/>). The host sets it
+        /// for a skip's batches. Not the state: any count gives the same bytes (BG-02 v4).
+        /// </summary>
+        internal int SnowThreadsNow;
+
+        /// <summary>Task 4.34 (dev, -skipprofile): the skip's timings, or null (the host sets it for a skip's batches).</summary>
+        internal SkipProfile Profile;
+
+        /// <summary>Task 4.34, tests: the shed walks without their routes (the old walk, for the same-bytes proof).</summary>
+        internal bool ShedRoutesOff;
+
+        /// <summary>Task 4.34, tests: the shed's walk then C, never side by side (the same-bytes proof).</summary>
+        internal bool ShedOverlapOff;
+
+        /// <summary>Task 4.34: every snow tile and every fine trail tile to the screen again (a quiet skip's one update).</summary>
+        internal void StageEverything()
+        {
+            Snow.StageAll();
+            FineAllDue();
+        }
+
         /// <summary>The hour roll's snow (after the weather, WX-06): the job starts with the hour's inputs.</summary>
         void HourStepSnow(long hour)
         {
             if (!Snow.Live || _snowTerrain == null || _wxTerrain == null || _wxFields == null || _wxFields.Hour != hour) return;
             if (_snowTerrain.Width != Snow.Width || _snowTerrain.Depth != Snow.Height || _wxTerrain.Width != Snow.Width) return;
             LandSnowNow();
+            var prof = Profile;
+            long r0 = prof?.Now ?? 0;
             HourStepTrails(hour);
+            if (prof != null) prof.TrailHourUs += prof.Now - r0;
             var sun = default(SunVector);
             if (Site.Known)
             {
@@ -106,11 +131,15 @@ namespace MountainPlanner.Simulation
             _snowJob ??= new SnowHour(Snow);
             _snowJob.Fine = _fine;
             _snowJob.PackedFloor = Pacing.PackedMeltFloor;
+            _snowJob.Profile = prof;
+            _snowJob.RoutesOff = ShedRoutesOff;
+            _snowJob.OverlapOff = ShedOverlapOff;
             _snowJob.Launch(_wxFields, _wxTerrain, _snowTerrain, water, Snow.Rules, sun, _wxHour.Clearness, _wxHour.Cloud,
-                            seconds, (int)(hour / 24), Pacing.SnowThreads);
+                            seconds, (int)(hour / 24), SnowThreadsNow > 0 ? SnowThreadsNow : Pacing.SnowThreads);
             _snowRunning = true;
             _snowHour = hour;
             _snowLandAt = FaceMs + Pacing.SnowLandFaceMs;
+            if (prof != null) prof.HourRollUs += prof.Now - r0;
             if (Pacing.SnowLandFaceMs == 0) LandSnowNow();
         }
 
@@ -118,7 +147,10 @@ namespace MountainPlanner.Simulation
         internal void JoinSnow()
         {
             if (!_snowRunning) return;
+            var prof = Profile;
+            long w0 = prof?.Now ?? 0;
             _snowJob.Done.Wait();
+            if (prof != null) prof.SnowWaitUs += prof.Now - w0;
             _snowRunning = false;
             if (_snowJob.Error != null)
             {
@@ -136,6 +168,8 @@ namespace MountainPlanner.Simulation
         {
             if (_snowLandAt < 0) return;
             JoinSnow();
+            var prof = Profile;
+            long l0 = prof?.Now ?? 0;
             Snow.Land();
             FineAllDue();   // task 4.08: the hour's fine snow (job, wear, grooming) to the screen
             CollectRunoff();   // WS-04 (task 4.14 PR B): the landed hour's runoff into the sources
@@ -144,6 +178,7 @@ namespace MountainPlanner.Simulation
             _snowToday.End = _snowPendingWater;
             _snowPending = default;
             _snowLandAt = -1;
+            if (prof != null) prof.LandUs += prof.Now - l0;
         }
 
         void RollSnowLedger(int day)

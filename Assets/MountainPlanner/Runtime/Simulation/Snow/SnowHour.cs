@@ -22,6 +22,11 @@ namespace MountainPlanner.Simulation
     ///   conditions (SN-13, SN-14 v2, SN-16 v2, SN-18 v2), the planes and the tile's hash.
     /// A dry hour runs C alone, and skips a tile with no snow (bare ground in a dry hour stays bare: nothing to do).
     /// No unit reads what another writes, so any thread count gives the same bytes.
+    ///
+    /// Task 4.34: a wet hour with no drift runs the shed's walk and C side by side (phase 5). The walk is one unit, in cell
+    /// order as always; a shed lands no farther than <see cref="ShedReachRows"/> rows from its cell, so once the walk has
+    /// passed that far beyond a band, no shed will touch the band or read its snow again, and the band's C units run. They
+    /// wait for it (<see cref="WaitForWalk"/>), so the bytes are the same as the walk then C.
     /// </summary>
     internal sealed class SnowHour : SnowJob
     {
@@ -33,12 +38,18 @@ namespace MountainPlanner.Simulation
         byte[] _water;
         SnowRules _rules;
         SunVector _sun;
+        SlopeSun.Hour _sunHour;   // task 4.34: the sun's part of the slope's light, once an hour
         int _clear, _cloud, _seconds, _faceDay, _sunA, _sunB, _sunWB;
         bool _wet;
         int _phase;
         // ---- scratch, allocated once ----
         WeatherCell[][] _rows = Array.Empty<WeatherCell[]>();
         int[] _export = Array.Empty<int>(), _import = Array.Empty<int>(), _drift = Array.Empty<int>();
+        /// <summary>Task 4.34: the drift's own tallies, apart from the shed's: what it lands on each cell, and what finds no
+        /// shelter and stays where it fell. So the drift and the shed's walk never read each other's numbers and may run in
+        /// either order; C adds them (integer sums, the same bytes as the drift writing into the shed's).</summary>
+        int[] _driftIn = Array.Empty<int>(), _driftKept = Array.Empty<int>();
+        bool _driftFirst;
         // SN-07 v3: the hour's drift footprint (cell offsets downwind and their weights, of 65,536), the same for every cell.
         readonly int[] _kx = new int[MaxKernel], _ky = new int[MaxKernel], _kw = new int[MaxKernel];
         long[] _kernelScratch = Array.Empty<long>();
@@ -47,7 +58,24 @@ namespace MountainPlanner.Simulation
         const int MaxKernel = 1024;
         bool[] _readMask = Array.Empty<bool>();
         SnowLedger[] _bandLedger = Array.Empty<SnowLedger>();
+        /// <summary>
+        /// Task 4.34: phase C runs each band as <see cref="CChunks"/> units of whole tile columns, so the crew's threads share
+        /// the hour more evenly (22 bands on 11 threads ran as two uneven rounds, and a dry hour's bare bands cost nothing).
+        /// Each unit has its own ledger and scratch; a tile's cells still run in order within it, and the ledgers are integer
+        /// sums, so the bytes are the same.
+        /// </summary>
+        const int CChunks = 4;
+        SnowLedger[] _cLedger = Array.Empty<SnowLedger>();
         bool[] _bandDrifts = Array.Empty<bool>();
+        /// <summary>Task 4.34: each cell's room for the hour's shed (worked out once per wet hour with a shed, on every thread,
+        /// before the walk: a fan read the lake, the map's edge, the snow and the pile cap up to nine times a step, on the walk's
+        /// one thread): the least of the pile max and the pile cap less the snow standing at the hour's start, so a fan's share
+        /// is capped at the room less the hour's import (the same integers as the pile max less the import, and the cap less
+        /// the standing snow and the import). <see cref="RoomOffMap"/> and <see cref="RoomLake"/> mark the cells a share leaves
+        /// by. And which bands shed this hour.</summary>
+        long[] _pileCap = Array.Empty<long>();
+        const long RoomOffMap = long.MinValue, RoomLake = long.MaxValue;
+        bool[] _bandSheds = Array.Empty<bool>();
         // SN-06 v3: the mean water (µm) on each 128 m block's land at the hour's start, so a run-out fan's cone stays in scale.
         int[] _blockMean = Array.Empty<int>();
         int _blocksX, _blocksY;
@@ -58,6 +86,9 @@ namespace MountainPlanner.Simulation
         /// packed floor. Each 8 m cell with a block shares its hour with it (<see cref="FineHour"/>).</summary>
         internal FineSnow Fine;
         internal int PackedFloor = FineSnow.WeightOne;
+        /// <summary>Task 4.34 (dev, -skipprofile): the phases' wall time, or null.</summary>
+        internal SkipProfile Profile;
+        long _profStart, _profMark;
         int[][] _fineWeights = Array.Empty<int[]>();
 
         /// <summary>What the hour did, summed over the bands (read by the world once the job is done).</summary>
@@ -84,6 +115,7 @@ namespace MountainPlanner.Simulation
         {
             _fields = fields; _wx = wx; _t = terrain; _water = water; _rules = rules;
             _sun = sun; _clear = sun.Up > 0 ? clearness : 0; _cloud = cloud; _seconds = seconds; _faceDay = faceDay;
+            _sunHour = new SlopeSun.Hour(sun, _clear);
             _wet = fields.LiquidAtZref > 0;
             SunDirections(sun, out _sunA, out _sunB, out _sunWB);
             int bands = _snow.TilesY, tiles = _snow.TilesX * _snow.TilesY, n = _snow.Width * _snow.Height;
@@ -92,12 +124,19 @@ namespace MountainPlanner.Simulation
                 _rows = new WeatherCell[bands][];
                 for (int b = 0; b < bands; b++) _rows[b] = new WeatherCell[_snow.Width];
                 _bandLedger = new SnowLedger[bands];
+                _cLedger = new SnowLedger[bands * CChunks];
                 _bandDrifts = new bool[bands];
+                _bandSheds = new bool[bands];
                 _blocksX = (_snow.Width + Block - 1) / Block; _blocksY = (_snow.Height + Block - 1) / Block;
                 _blockMean = new int[_blocksX * _blocksY];
                 _readMask = new bool[tiles];
             }
-            if (_wet && _export.Length != n) { _export = new int[n]; _import = new int[n]; _drift = new int[n]; }
+            if (_wet && _export.Length != n)
+            {
+                _export = new int[n]; _import = new int[n]; _drift = new int[n]; _pileCap = new long[n];
+                _driftIn = new int[n]; _driftKept = new int[n];
+            }
+            _driftFirst = false;
             if (_wet)
             {
                 int to = ((_wx.GridDegrees(fields.HourDirection) + 180) % 360 + 360) % 360;
@@ -106,52 +145,185 @@ namespace MountainPlanner.Simulation
                 _kn = DriftKernel(to, rules.DriftSteps, _kx, _ky, _kw, _kernelScratch);
             }
             _drifting = false;
-            for (int b = 0; b < bands; b++) { _bandLedger[b] = default; _bandDrifts[b] = false; }
+            for (int b = 0; b < bands; b++) { _bandLedger[b] = default; _bandDrifts[b] = false; _bandSheds[b] = false; }
+            for (int u = 0; u < _cLedger.Length; u++) _cLedger[u] = default;
             _scatterLedger = default;
             for (int k = 0; k < tiles; k++) _readMask[k] = _wet || _snow.TileSnowy[k];
-            if (Fine != null && (_fineWeights.Length != bands || _fineWeights[0].Length != Fine.BlockCells))
+            if (Fine != null && (_fineWeights.Length != bands * CChunks || _fineWeights[0].Length != Fine.BlockCells))
             {
-                _fineWeights = new int[bands][];
-                for (int b = 0; b < bands; b++) _fineWeights[b] = new int[Fine.BlockCells];
+                _fineWeights = new int[bands * CChunks][];
+                for (int u = 0; u < _fineWeights.Length; u++) _fineWeights[u] = new int[Fine.BlockCells];
             }
             Threads = Math.Max(1, threads);
-            Units = bands;
+            fields.PrepareSnowRead();   // task 4.34: the snow read's per-terrain tables, before the units read side by side
             _phase = _wet ? 0 : 1;
+            Units = _phase == 1 ? bands * CChunks : bands;
+            if (Profile != null)
+            {
+                _profStart = _profMark = Profile.Now; Profile.Hours++; if (_wet) Profile.WetHours++;
+                Profile.CThreads = Threads;
+                if (_cBandUs.Length != bands * CChunks || Profile.Hours == 1) _cBandUs = new long[bands * CChunks];
+            }
             SnowCrew.Start(this);
         }
 
         internal override void RunUnit(int band)
         {
+            var prof = Profile;
+            if (_phase == 5)
+            {
+                if (band == 0) { WalkBesideC(); return; }
+                band--;
+                WaitForWalk(band / CChunks);
+            }
+            bool c = _phase == 1 || _phase == 5;
+            long u0 = prof != null && c ? prof.Now : 0;
             switch (_phase)
             {
                 case 0: PassA(band); break;
+                case 6: PassCaps(band); break;
                 case 2: case 3: case 4: if (band % 3 == _phase - 2) PassDrift(band); break;
                 default: PassC(band); break;
             }
+            if (prof != null && c)
+            {
+                long d = prof.Now - u0;
+                System.Threading.Interlocked.Add(ref prof.CWorkUs, d);
+                System.Threading.Interlocked.Add(ref _cBandUs[band], d);
+            }
         }
+
+        // ================= task 4.34: the shed's walk beside C =================
+
+        /// <summary>Tests: the walk then C, one after the other (the overlap must give the same bytes).</summary>
+        internal bool OverlapOff;
+        readonly object _walkGate = new object();
+        /// <summary>Rows the walk has finished: every shed from a cell above this row has landed.</summary>
+        volatile int _walkRows;
+
+        /// <summary>How many rows from its cell a shed can land or read the snow: the slide, the run-on (the fall line moves
+        /// a row a step at most), the lake or end cell one step on, and the fan's 3 × 3.</summary>
+        int ShedReachRows => _rules.DriftSteps + RunOnSteps * _rules.ShedSteps + 2;
+
+        /// <summary>Unit 0 of phase 5: the walk, telling the waiting C units how far it has got.</summary>
+        void WalkBesideC()
+        {
+            var prof = Profile;
+            long t0 = prof?.Now ?? 0;
+            try { ShedScatter(publish: true); }
+            finally
+            {
+                // Done (or failed: the job's error stops the hour, and no unit may wait for ever).
+                lock (_walkGate) { _walkRows = int.MaxValue; System.Threading.Monitor.PulseAll(_walkGate); }
+                if (prof != null) prof.ShedUs += prof.Now - t0;
+            }
+        }
+
+        /// <summary>Waits until no shed still to come can touch band <paramref name="band"/>: the walk is
+        /// <see cref="ShedReachRows"/> rows past its last row.</summary>
+        void WaitForWalk(int band)
+        {
+            int need = Math.Min(_snow.Height, (band + 1) * SimSnow.TileCells + ShedReachRows);
+            if (_walkRows >= need) return;
+            lock (_walkGate)
+                while (_walkRows < need) System.Threading.Monitor.Wait(_walkGate);
+        }
+
+        /// <summary>The walk has finished every row above <paramref name="rows"/>: the waiting units look again every 16 rows.</summary>
+        void WalkPassed(int rows)
+        {
+            _walkRows = rows;
+            if ((rows & 15) == 0) lock (_walkGate) System.Threading.Monitor.PulseAll(_walkGate);
+        }
+
+        long[] _cBandUs = Array.Empty<long>();
 
         internal override bool PhaseDone()
         {
+            var prof = Profile;
+            long now = prof?.Now ?? 0;
+            if (prof != null)
+            {
+                long spent = now - _profMark;
+                if (_phase == 0) prof.AUs += spent; else if (_phase == 5) prof.ShedCUs += spent; else if (_phase == 6) prof.CapUs += spent;
+                else if (_phase >= 2) prof.DriftUs += spent; else prof.CUs += spent;
+                _profMark = now;
+            }
             if (_phase == 0)
             {
-                ShedScatter();
+                bool sheds = false;
+                for (int b = 0; b < _bandSheds.Length && !sheds; b++) sheds |= _bandSheds[b];
+                if (sheds)
+                {
+                    // Task 4.34: the hour's pile caps first, a band a unit (the walk then reads them).
+                    _phase = 6;
+                    Units = _bandLedger.Length;
+                    SnowCrew.Run(this);
+                    return false;
+                }
+                _phase = 6;   // nothing sheds: on as if the caps were done (no fan will read one)
+            }
+            if (_phase == 6)
+            {
                 // The drift's two passes run only in an hour some cell drifts.
                 for (int b = 0; b < _bandDrifts.Length && !_drifting; b++) _drifting |= _bandDrifts[b];
+                if (_drifting && Threads > 1 && !OverlapOff)
+                {
+                    // Task 4.34: a drifting hour runs its drift first (it no longer touches the shed's tallies), then the walk
+                    // beside C as a calm hour does.
+                    if (prof != null) prof.DriftHours++;
+                    _driftFirst = true;
+                    _phase = 2;
+                    Units = _bandLedger.Length;
+                    SnowCrew.Run(this);
+                    return false;
+                }
+                if (!_drifting && Threads > 1 && !OverlapOff)
+                {
+                    // Task 4.34: the walk and C side by side (the walk unit 0, then each band's C units as it passes them).
+                    if (prof != null) prof.OverlapHours++;
+                    _walkRows = 0;
+                    _phase = 5;
+                    Units = 1 + _bandLedger.Length * CChunks;
+                    SnowCrew.Run(this);
+                    return false;
+                }
+                ShedScatter();
+                if (prof != null) { long t = prof.Now; prof.ShedUs += t - _profMark; _profMark = t; if (_drifting) prof.DriftHours++; }
                 _phase = _drifting ? 2 : 1;
+                Units = _phase == 1 ? _bandLedger.Length * CChunks : _bandLedger.Length;
                 SnowCrew.Run(this);
                 return false;
             }
-            if (_phase >= 2)
+            if (_phase == 4 && _driftFirst)
+            {
+                if (prof != null) prof.OverlapHours++;
+                _walkRows = 0;
+                _phase = 5;
+                Units = 1 + _bandLedger.Length * CChunks;
+                SnowCrew.Run(this);
+                return false;
+            }
+            if (_phase >= 2 && _phase <= 4)
             {
                 _phase = _phase == 4 ? 1 : _phase + 1;
+                Units = _phase == 1 ? _bandLedger.Length * CChunks : _bandLedger.Length;
                 SnowCrew.Run(this);
                 return false;
             }
             var sum = _scatterLedger;
             long water = 0;
             for (int b = 0; b < _bandLedger.Length; b++) { sum.Add(_bandLedger[b]); water += _bandLedger[b].End; }
+            for (int u = 0; u < _cLedger.Length; u++) { sum.Add(_cLedger[u]); water += _cLedger[u].End; }
             Ledger = sum;
             WaterOnField = water;
+            if (prof != null)
+            {
+                prof.HourUs += now - _profStart;
+                long most = 0;
+                for (int b = 0; b < _cBandUs.Length; b++) most = Math.Max(most, _cBandUs[b]);
+                prof.CLongestUs = most;   // summed over the hours so far: the band that costs most
+            }
             return true;
         }
 
@@ -181,11 +353,11 @@ namespace MountainPlanner.Simulation
             var t = _t;
             for (int j = y0; j < y1; j++)
             {
-                _fields.ReadRowsSmooth(j, j + 1, row, t.BinPlace, t.Exposure, t.Canopy);
+                _fields.ReadRowSnow(j, row, t.BinPlace, t.Exposure, t.Canopy);
                 for (int i = 0; i < w; i++)
                 {
                     int c = j * w + i;
-                    _export[c] = 0; _import[c] = 0; _drift[c] = 0;
+                    _export[c] = 0; _import[c] = 0; _drift[c] = 0; _driftIn[c] = 0; _driftKept[c] = 0;
                     ref var wc = ref row[i];
                     if (!wc.Known) continue;
                     Incoming(wc, t.Canopy[c], out int water, out int snow, out _, out int held);
@@ -205,6 +377,7 @@ namespace MountainPlanner.Simulation
                     }
                     int export = shed + drift;
                     if (export <= 0) continue;
+                    if (shed > 0) _bandSheds[band] = true;
                     _export[c] = export;
                     _drift[c] = drift;
                     if (drift > 0) _bandDrifts[band] = true;
@@ -245,14 +418,132 @@ namespace MountainPlanner.Simulation
             return s;
         }
 
-        void ShedScatter()
+        void ShedScatter(bool publish = false)
         {
-            int n = _snow.Width * _snow.Height;
-            for (int c = 0; c < n; c++)
+            int w = _snow.Width, h = _snow.Height;
+            if (!RoutesOff && RoutesStale) BuildRoutes();
+            var src = RoutesOff ? Array.Empty<int>() : _routeSrc;
+            int r = 0, count = src.Length;
+            for (int j = 0; j < h; j++)
             {
-                int shed = _export[c] - _drift[c];
-                if (shed > 0) ShedWalk(c, shed);
+                for (int c = j * w, end = c + w; c < end; c++)
+                {
+                    int shed = _export[c] - _drift[c];
+                    if (shed <= 0) continue;
+                    while (r < count && src[r] < c) r++;
+                    if (r < count && src[r] == c) ShedWalkRouted(r, shed);
+                    else ShedWalk(c, shed);   // a cell the routes don't hold (none should shed): the walk as it always was
+                }
+                if (publish) WalkPassed(j + 1);
             }
+        }
+
+        // ================= task 4.34: each shedding cell's walk, worked out once for its ground =================
+        // A walk's path never depends on the snow: its slide, the fall line its fan runs on, the map's edge and the lakes are
+        // all the ground's (the normals, the lake mask, the weather's map). So each cell steep enough to shed keeps where its
+        // slide ends and where its run-on ends. A walk lands its fans as before, step by step; once what it carries is under
+        // 4 µm no fan's share can land again (Fan), and it goes straight to the route's end instead of walking the rest of
+        // the run-on for nothing (most of a wet hour's fan steps on the 11 km Jackson Hole, 2026-11-30). The same bytes.
+
+        const byte SlideFans = 0, SlideLeaves = 1, SlideIntoLake = 2;   // the route's kind, low 2 bits
+        const byte EndsAt = 0, EndsOffMap = 4, EndsInLake = 8;          // and how its run-on ends, the next 2
+
+        int[] _routeSrc = Array.Empty<int>(), _routeFan = Array.Empty<int>(), _routeEnd = Array.Empty<int>();
+        byte[] _routeDir = Array.Empty<byte>(), _routeKind = Array.Empty<byte>();
+        SnowTerrain _routeTerrain;
+        ulong _routeTerrainHash;
+        byte[] _routeWater;
+        WeatherTerrain _routeWx;
+        int _routeStart = -1, _routeSlide = -1, _routeFanSteps = -1;
+        bool _routesBuilt;
+        /// <summary>Tests: every walk the old way (the routes must give the same bytes).</summary>
+        internal bool RoutesOff;
+
+        bool RoutesStale => !_routesBuilt || _routeTerrain != _t || _routeTerrainHash != _t.Hash || _routeWater != _water || _routeWx != _wx
+                            || _routeStart != _rules.ShedStartGrade || _routeSlide != _rules.DriftSteps || _routeFanSteps != _rules.ShedSteps;
+
+        bool CanShed(int c) => !Lake(c) && Grade(c) > _rules.ShedStartGrade;   // ShedShare(c) > 0
+
+        /// <summary>Every shedding cell's route over the ground (allocates: only when the ground, the lakes or the rules change).</summary>
+        void BuildRoutes()
+        {
+            int n = _snow.Width * _snow.Height, count = 0;
+            for (int c = 0; c < n; c++) if (CanShed(c)) count++;
+            if (_routeSrc.Length != count)
+            {
+                _routeSrc = new int[count]; _routeFan = new int[count]; _routeEnd = new int[count];
+                _routeDir = new byte[count]; _routeKind = new byte[count];
+            }
+            int r = 0;
+            for (int c = 0; c < n; c++) if (CanShed(c)) Trace(c, r++);
+            _routeTerrain = _t; _routeTerrainHash = _t.Hash; _routeWater = _water; _routeWx = _wx;
+            _routeStart = _rules.ShedStartGrade; _routeSlide = _rules.DriftSteps; _routeFanSteps = _rules.ShedSteps;
+            _routesBuilt = true;
+        }
+
+        /// <summary>ShedWalk's path from <paramref name="c"/> with nothing landed (its steps exactly: the slide, then the run-on).</summary>
+        void Trace(int c, int r)
+        {
+            _routeSrc[r] = c;
+            int w = _snow.Width, h = _snow.Height, x = c % w, y = c / w, at = c, dx = 0, dy = 0;
+            for (int s = 0; s < _rules.DriftSteps; s++)
+            {
+                if (!FallStep(at, ref dx, ref dy, false)) break;
+                int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h || OffMap(ny * w + nx)) { _routeKind[r] = SlideLeaves; _routeFan[r] = -1; _routeEnd[r] = -1; return; }
+                x = nx; y = ny; at = ny * w + nx;
+                if (Lake(at) || Grade(at) < _rules.ShedStartGrade) break;
+            }
+            if (Lake(at)) { _routeKind[r] = SlideIntoLake; _routeFan[r] = at; _routeEnd[r] = -1; return; }
+            _routeFan[r] = at;
+            _routeDir[r] = (byte)((dx + 1) * 3 + dy + 1);
+            int most = RunOnSteps * _rules.ShedSteps;
+            for (int s = 0; s < most; s++)
+            {
+                if (s == most - 1 || !FallStep(at, ref dx, ref dy, true)) break;
+                int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h || OffMap(ny * w + nx)) { _routeKind[r] = SlideFans | EndsOffMap; _routeEnd[r] = -1; return; }
+                int next = ny * w + nx;
+                if (Lake(next)) { _routeKind[r] = SlideFans | EndsInLake; _routeEnd[r] = next; return; }
+                x = nx; y = ny; at = next;
+            }
+            _routeKind[r] = SlideFans | EndsAt;
+            _routeEnd[r] = at;
+        }
+
+        /// <summary>ShedWalk over route <paramref name="r"/>: the same landings, and the run-on's dead tail in one step.</summary>
+        void ShedWalkRouted(int r, int amount)
+        {
+            var prof = Profile;
+            if (prof != null) prof.Sheds++;
+            int kind = _routeKind[r];
+            if ((kind & 3) == SlideLeaves) { Leave(amount); return; }
+            if ((kind & 3) == SlideIntoLake) { Deposit(_routeFan[r], amount); return; }
+            int w = _snow.Width, h = _snow.Height, at = _routeFan[r], x = at % w, y = at / w;
+            int dir = _routeDir[r], dx = dir / 3 - 1, dy = dir % 3 - 1;
+            long carry = amount;
+            int steps = _rules.ShedSteps, most = RunOnSteps * steps;
+            for (int s = 0; s < most && carry > 0; s++)
+            {
+                if (carry < 4)
+                {
+                    // Nothing can land on the rest of the run-on (each fan's share of under 4 µm rounds to none): its end.
+                    int ends = kind & 12;
+                    if (ends == EndsOffMap) Leave(carry);
+                    else Deposit(_routeEnd[r], carry);   // the lake that takes it, or the run-on's last cell (its fan lands none)
+                    return;
+                }
+                if (prof != null) prof.ShedFans++;
+                carry -= Fan(x, y, s < steps ? carry / (steps - s) : carry, true);
+                if (s == most - 1 || carry <= 0 || !FallStep(at, ref dx, ref dy, true)) break;
+                int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h || OffMap(ny * w + nx)) { Leave(carry); return; }
+                int next = ny * w + nx;
+                if (Lake(next)) { Deposit(next, carry); return; }
+                x = nx; y = ny; at = next;
+            }
+            if (carry > 0) carry -= Fan(x, y, carry, false);
+            Deposit(at, carry);
         }
 
         void Deposit(int c, long amount)
@@ -282,8 +573,11 @@ namespace MountainPlanner.Simulation
         void ShedWalk(int c, int amount)
         {
             int w = _snow.Width, h = _snow.Height, x = c % w, y = c / w, at = c, dx = 0, dy = 0;
+            var prof = Profile;
+            if (prof != null) prof.Sheds++;
             for (int s = 0; s < _rules.DriftSteps; s++)
             {
+                if (prof != null) prof.ShedSlideSteps++;
                 if (!FallStep(at, ref dx, ref dy, false)) break;
                 int nx = x + dx, ny = y + dy;
                 if (nx < 0 || ny < 0 || nx >= w || ny >= h || OffMap(ny * w + nx)) { Leave(amount); return; }
@@ -295,6 +589,7 @@ namespace MountainPlanner.Simulation
             int steps = _rules.ShedSteps, most = RunOnSteps * steps;
             for (int s = 0; s < most && carry > 0; s++)
             {
+                if (prof != null) prof.ShedFans++;
                 carry -= Fan(x, y, s < steps ? carry / (steps - s) : carry, true);
                 if (s == most - 1 || carry <= 0 || !FallStep(at, ref dx, ref dy, true)) break;
                 int nx = x + dx, ny = y + dy;
@@ -350,6 +645,18 @@ namespace MountainPlanner.Simulation
 
         static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
 
+        /// <summary>Task 4.34: the band's cells' <see cref="PileCap"/> for the hour (the block means are A's, all done).</summary>
+        void PassCaps(int band)
+        {
+            int w = _snow.Width, y0 = band * SimSnow.TileCells, y1 = Math.Min(_snow.Height, y0 + SimSnow.TileCells);
+            var room = _pileCap;
+            var pack = _snow.Field.Pack;
+            long max = _rules.ShedPileMax;
+            for (int j = y0; j < y1; j++)
+                for (int i = 0, c = j * w; i < w; i++, c++)
+                    room[c] = OffMap(c) ? RoomOffMap : Lake(c) ? RoomLake : Math.Min(max, PileCap(i, j) - pack[c].Swe);
+        }
+
         /// <summary>The fall line's step from a cell (its normal's downhill octant); where the ground is flat a fan keeps its
         /// heading (<paramref name="keep"/>), a slide stops.</summary>
         bool FallStep(int at, ref int dx, ref int dy, bool keep)
@@ -370,6 +677,9 @@ namespace MountainPlanner.Simulation
             // of them read the pile cap nine times for nothing.
             if (amount < 4) return 0;
             int w = _snow.Width, h = _snow.Height;
+            bool inside = x > 0 && y > 0 && x < w - 1 && y < h - 1;
+            var room = _pileCap;
+            var import = _import;
             long landed = 0;
             for (int b = -1; b <= 1; b++)
             {
@@ -377,20 +687,20 @@ namespace MountainPlanner.Simulation
                 for (int a = -1; a <= 1; a++)
                 {
                     int nx = x + a;
-                    long take = amount * ((2 - Math.Abs(a)) * (2 - Math.Abs(b))) / 16;
+                    // amount is at least 4 here, so the share's floor is its shift (the weights 1-2-1 by 1-2-1, of 16).
+                    long take = (amount << ((a == 0 ? 1 : 0) + (b == 0 ? 1 : 0))) >> 4;
                     if (take <= 0) continue;   // a share that rounds to nothing lands and leaves nothing
-                    if (ny < 0 || ny >= h || nx < 0 || nx >= w || OffMap(ny * w + nx)) { Leave(take); landed += take; continue; }
+                    if (!inside && (ny < 0 || ny >= h || nx < 0 || nx >= w)) { Leave(take); landed += take; continue; }
                     int n = ny * w + nx;
-                    if (capped && !Lake(n))
+                    long r = room[n];
+                    if (r == RoomOffMap) { Leave(take); landed += take; continue; }
+                    if (r == RoomLake) { _scatterLedger.ToWater += take; landed += take; continue; }
+                    if (capped)
                     {
-                        // The hour's pile max first: a cell that has taken it needs no pile cap read.
-                        long left = _rules.ShedPileMax - (long)_import[n];
-                        if (left <= 0) continue;
-                        long standing = _snow.Field.Pack[n].Swe + (long)_import[n];
-                        take = Math.Min(take, Math.Max(0, Math.Min(left, PileCap(nx, ny) - standing)));
+                        take = Math.Min(take, r - import[n]);
+                        if (take <= 0) continue;
                     }
-                    if (take <= 0) continue;
-                    Deposit(n, take);
+                    import[n] += (int)take;
                     landed += take;
                 }
             }
@@ -489,24 +799,28 @@ namespace MountainPlanner.Simulation
                         int take = Take(n);
                         if (take <= 0) continue;
                         long s = Share(drift, _kw[k], take);
-                        _import[n] += (int)s; sent += s;
+                        _driftIn[n] += (int)s; sent += s;
                     }
-                    _export[c] -= (int)(drift - sent);   // what finds no shelter stays where it fell
+                    _driftKept[c] = (int)(drift - sent);   // what finds no shelter stays where it fell
                 }
         }
 
         // ================= C: the energy and the conditions =================
 
-        void PassC(int band)
+        void PassC(int unit)
         {
             var s = _snow;
             var f = s.Field;
             var t = _t;
+            int band = unit / CChunks, chunk = unit % CChunks;
+            int txA = chunk * s.TilesX / CChunks, txB = (chunk + 1) * s.TilesX / CChunks;   // the unit's tile columns
+            if (txB <= txA) return;
             int w = s.Width, y0 = band * SimSnow.TileCells, y1 = Math.Min(s.Height, y0 + SimSnow.TileCells);
-            var row = _rows[band];
-            ref var L = ref _bandLedger[band];
+            int xA = txA * SimSnow.TileCells, xB = Math.Min(w, txB * SimSnow.TileCells);
+            var row = _rows[band];   // the band's row of weather: each unit reads and writes only its own columns
+            ref var L = ref _cLedger[unit];
             int tx0 = band * s.TilesX;
-            for (int tx = 0; tx < s.TilesX; tx++)
+            for (int tx = txA; tx < txB; tx++)
             {
                 int k = tx0 + tx;
                 s.TileChanged[k] = false;
@@ -518,22 +832,31 @@ namespace MountainPlanner.Simulation
             var runoff = f.RunoffHour;
             var fine = Fine;
             int[] blockCell = fine?.Layout.BlockCell;
-            // The cells run in increasing index within a band, so one cursor finds each cell's block.
-            int blk = blockCell == null ? 0 : LowerBound(blockCell, y0 * w);
+            // The cells run in increasing index within a unit (row by row over its columns), so one cursor finds each cell's block.
+            int blk = blockCell == null ? 0 : LowerBound(blockCell, y0 * w + xA);
+            // Task 4.34 (-skipprofile): every 8th cell's parts timed (the clock's microseconds average out over millions).
+            var prof = Profile;
+            long pRead = 0, pIn = 0, pSky = 0, pStep = 0, pKeep = 0, pCond = 0, pFine = 0, pTail = 0;
+            long nCells = 0, nLand = 0, nBare = 0, nStep = 0, nFine = 0, nSun = 0, nMasked = 0;
             for (int j = y0; j < y1; j++)
             {
-                _fields.ReadRowsSmooth(j, j + 1, row, t.BinPlace, t.Exposure, t.Canopy, _readMask);
+                long tr = prof != null ? prof.Now : 0;
+                _fields.ReadRowSnow(j, row, t.BinPlace, t.Exposure, t.Canopy, _readMask, xA, xB);
+                if (prof != null) pRead += prof.Now - tr;
                 int lb0 = j >> 1, lb1 = (j & 1) != 0 ? Math.Min(ld - 1, lb0 + 1) : lb0;
-                for (int tx = 0; tx < s.TilesX; tx++)
+                for (int tx = txA; tx < txB; tx++)
                 {
                     int k = tx0 + tx;
                     int x0 = tx * SimSnow.TileCells, x1 = Math.Min(w, x0 + SimSnow.TileCells);
-                    if (!_readMask[k]) { Array.Clear(runoff, j * w + x0, x1 - x0); continue; }
+                    if (!_readMask[k]) { Array.Clear(runoff, j * w + x0, x1 - x0); if (prof != null) nMasked += x1 - x0; continue; }
                     ulong hash = s.TileHashNext[k];
                     bool snowy = s.TileSnowy[k], changed = s.TileChanged[k];
                     for (int i = x0; i < x1; i++)
                     {
                         int c = j * w + i;
+                        bool smp = prof != null && (i & 7) == 0;
+                        long tp = smp ? prof.Now : 0;
+                        if (smp) nCells++;
                         ref var p = ref f.Pack[c];
                         ref var wc = ref row[i];
                         runoff[c] = 0;
@@ -550,14 +873,18 @@ namespace MountainPlanner.Simulation
                             {
                                 Incoming(wc, t.Canopy[c], out _, out snow, out rain, out _);
                                 snow = snow - _export[c] + _import[c];
+                                if (_drifting) snow += _driftKept[c] + _driftIn[c];
                             }
+                            if (smp) nLand++;
                             if (p.Swe <= 0 && snow <= 0)
                             {
                                 if (rain > 0) { L.Runoff += rain; runoff[c] = rain; }
                                 if (f.Type[c] != 0 || p.Swe != 0) f.Clear(c);
+                                if (smp) nBare++;
                             }
                             else
                             {
+                                if (smp) { long n = prof.Now; pIn += n - tp; tp = n; nStep++; }
                                 int la0 = i >> 1, la1 = (i & 1) != 0 ? Math.Min(lw - 1, la0 + 1) : la0;
                                 int l00 = lb0 * lw + la0, l10 = lb0 * lw + la1, l01 = lb1 * lw + la0, l11 = lb1 * lw + la1;
                                 var os = t.OpenSky;
@@ -569,8 +896,9 @@ namespace MountainPlanner.Simulation
                                     long sum = Sky(hz, l00) + Sky(hz, l10) + Sky(hz, l01) + Sky(hz, l11);   // sin × 255 × 4000
                                     long skyline = sum * 1000 / 1020;                                         // millionths
                                     int visible = (int)Math.Max(0, Math.Min(1000, 500 + (_sun.Up - skyline) * 1000 / _rules.SkylineFade));
-                                    (beam, diffuse) = SlopeSun.At(_sun, _clear, SnowTerrain.Micro(t.NormalX[c]), SnowTerrain.Micro(t.NormalY[c]),
+                                    (beam, diffuse) = SlopeSun.At(_sunHour, SnowTerrain.Micro(t.NormalX[c]), SnowTerrain.Micro(t.NormalY[c]),
                                                                   t.NormalZMicro(c), open, visible);
+                                    if (smp) nSun++;
                                 }
                                 var x = new SnowInput
                                 {
@@ -580,12 +908,17 @@ namespace MountainPlanner.Simulation
                                 };
                                 int swe0 = p.Swe, rho0 = p.Density;
                                 byte type0 = f.Type[c], age0 = f.Age[c];
+                                if (smp) { long n = prof.Now; pSky += n - tp; tp = n; }
                                 var o = SnowEnergy.Step(ref p, x, energy);
-                                if (b >= 0) KeepPacked(ref p, ref o, b, band);
+                                if (smp) { long n = prof.Now; pStep += n - tp; tp = n; }
+                                if (b >= 0) KeepPacked(ref p, ref o, b, unit);
+                                if (smp) { long n = prof.Now; pKeep += n - tp; tp = n; }
                                 L.Runoff += o.Runoff; L.Sublimated += o.Sublimated; L.Melt += o.Melt;
                                 runoff[c] = (int)o.Runoff;
                                 Conditions(_rules, _faceDay, f, c, o.Thawed, o.Skin, x.Snow, rain, wc.WetBulb);
-                                if (b >= 0) FineHour(b, c, swe0, rho0, type0, age0, x.Snow, x.SnowDensity, rain, band);
+                                if (smp) { long n = prof.Now; pCond += n - tp; tp = n; }
+                                if (b >= 0) FineHour(b, c, swe0, rho0, type0, age0, x.Snow, x.SnowDensity, rain, unit);
+                                if (smp) { long n = prof.Now; pFine += n - tp; tp = n; if (b >= 0) nFine++; }
                             }
                         }
                         else if (p.Swe != 0)
@@ -599,9 +932,15 @@ namespace MountainPlanner.Simulation
                         snowy |= p.Swe > 0;
                         changed |= Planes(c);
                         hash = f.MixCell(hash, c);
+                        if (smp) pTail += prof.Now - tp;
                     }
                     s.TileHashNext[k] = hash; s.TileSnowy[k] = snowy; s.TileChanged[k] = changed;
                 }
+            }
+            if (prof != null)
+            {
+                prof.AddC(pRead, pIn, pSky, pStep, pKeep, pCond, pFine, pTail);
+                prof.CountC(nCells, nLand, nBare, nStep, nFine, nSun, nMasked);
             }
         }
 

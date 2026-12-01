@@ -19,6 +19,37 @@ namespace MountainPlanner.Tests
 
         // ---------------- The integer sun ----------------
 
+        /// <summary>Task 4.34: the slope's light with the hour's part worked out once is the same integers as the whole read,
+        /// over a sweep of sun positions, clearness, slopes, open sky and skyline fades.</summary>
+        [Test]
+        public void TheHourlySunIsTheSlopesOwnNumbers()
+        {
+            int checks = 0;
+            for (int ea = -1_000_000; ea <= 1_000_000; ea += 250_000)
+                for (int up = -100_000; up <= 1_000_000; up += 55_000)
+                {
+                    var sun = new SunVector(ea, (ea * 7 + up * 3) % 1_000_000, up);
+                    for (int clear = 0; clear <= 1000; clear += 125)
+                    {
+                        var h = new SlopeSun.Hour(sun, clear);
+                        for (int nx = -900_000; nx <= 900_000; nx += 300_000)
+                            for (int ny = -900_000; ny <= 900_000; ny += 450_000)
+                            {
+                                int nz = 1_000_000 - Math.Abs(nx) / 2 - Math.Abs(ny) / 3;
+                                for (int open = 0; open <= 1000; open += 333)
+                                    for (int vis = -10; vis <= 1010; vis += 255)
+                                    {
+                                        int v = Math.Max(0, Math.Min(1000, vis));
+                                        Assert.That(SlopeSun.At(h, nx, ny, nz, open, v), Is.EqualTo(SlopeSun.At(sun, clear, nx, ny, nz, open, v)),
+                                                    $"sun ({ea}, {up}), clear {clear}, normal ({nx}, {ny}, {nz}), open {open}, visible {v}");
+                                        checks++;
+                                    }
+                            }
+                    }
+                }
+            Assert.That(checks, Is.GreaterThan(100_000));
+        }
+
         [Test]
         public void WX60_TheIntegerSunIsWithinAFifthOfADegreeOfTheFloatSun()
         {

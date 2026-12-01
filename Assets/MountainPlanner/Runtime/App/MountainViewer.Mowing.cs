@@ -29,7 +29,7 @@ namespace MountainPlanner.App
         void SendMowing()
         {
             var doc = _simSent.Document;
-            if (_sim == null || doc == null) return;
+            if (_sim == null || doc == null || DesignInputsAhead) return;
             if (_mowSent != null && ReferenceEquals(doc, _mowDoc) && ReferenceEquals(_sections, _mowSections)) return;
             var m = MowingFor(doc, _sections, _netGeometry);
             if (_mowSent != null && m.SameAs(_mowSent)) { _mowDoc = doc; _mowSections = _sections; return; }

@@ -541,5 +541,42 @@ namespace MountainPlanner.Domain.Weather
             var (beam, diffuse) = At(sun, clearness, nx, ny, nz, openSky, visiblePermille > 0);
             return (visiblePermille >= 1000 ? beam : (int)((long)beam * visiblePermille / 1000), diffuse);
         }
+
+        /// <summary>Task 4.34: the hour's part of <see cref="At(in Sky.SunVector, int, int, int, int, int, bool)"/>, the same for
+        /// every cell (the sun's height and the sky's clearness), worked out once an hour.</summary>
+        public readonly struct Hour
+        {
+            public readonly bool Lit;
+            public readonly long Up, East, North, Diffuse, BeamFlat;
+
+            public Hour(in Sky.SunVector sun, int clearness)
+            {
+                Lit = sun.Up > 0 && clearness > 0;
+                Up = sun.Up; East = sun.East; North = sun.North;
+                Diffuse = BeamFlat = 0;
+                if (!Lit) return;
+                long s = sun.Up;
+                long trans = 750L * s / (s + 50_000);
+                long global = 1361L * trans * s / 1000 * clearness / 1000 / Sky.SunVector.One;
+                long diffuseShare = 1000 - 850L * clearness / 1000;
+                Diffuse = global * diffuseShare / 1000;
+                BeamFlat = global - Diffuse;
+            }
+        }
+
+        /// <summary>The soft-skyline read with the hour's part already worked out: the same integers as
+        /// <see cref="At(in Sky.SunVector, int, int, int, int, int, int)"/>.</summary>
+        public static (int Beam, int Diffuse) At(in Hour h, int nx, int ny, int nz, int openSky, int visiblePermille)
+        {
+            if (!h.Lit) return (0, 0);
+            long beam = 0;
+            if (visiblePermille > 0)
+            {
+                long cosInc = ((long)nx * h.East + (long)ny * h.North + (long)nz * h.Up) / Sky.SunVector.One;
+                if (cosInc > 0) beam = Math.Min(4 * h.BeamFlat, h.BeamFlat * cosInc / h.Up);
+            }
+            int b = (int)beam;
+            return (visiblePermille >= 1000 ? b : (int)((long)b * visiblePermille / 1000), (int)(h.Diffuse * openSky / 1000));
+        }
     }
 }

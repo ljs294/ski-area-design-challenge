@@ -468,6 +468,14 @@ echo        price beside it; Ctrl+wheel turns it 15 degrees, Ctrl+Shift+wheel 1 
 echo        still zooms. Page Up/Down raise or lower it a foot. Click places it on a level pad (the tool stays armed; Esc closes it, Ctrl+Z
 echo        takes one back). Snowmaking, Pump house: the same feel, one click, always a level pad. New lift:
 echo        the bottom terminal turns with Ctrl+wheel too. Save and reopen to see them kept.
+echo   4.34 season fast-forward: skips run headless, benchmark saves, preview snow (rebuild the game with 166 or 170)
+echo     170 Benchmark saves: builds the shelf of mid-season saves of the test mountain (the drawn resort,
+echo        mountain open) on January 5, February 15 and March 25, with no game window, and prints each one's
+echo        real time. Rebuild it whenever the simulation changes (171 also notices and rebuilds by itself).
+echo     171 Opens the game on a benchmark save (refreshed first when it's out of date), or with preview snow
+echo        at a date: stamped at once, a red banner, the clock stopped and no saving (dev, not simulated).
+echo     172 Headless skip: any date, no window; writes a save and a short report (snow, trails, lifts, guests,
+echo        real time) and prints the report. In the game, every skip now freezes the world behind a dialog.
 echo        With no tool armed, click a placed building: its card shows its size, level and pad. Move
 echo        picks it up at its turn and level (click where it goes); Remove takes it and its pad away.
 echo     168 Rebuilds the game (close the editor first) and opens the test mountain by the open grass.
@@ -736,6 +744,9 @@ if /i "%CHOICE%"=="162" goto liftextras450
 if /i "%CHOICE%"=="163" goto lights450
 if /i "%CHOICE%"=="165" goto t3import450
 if /i "%CHOICE%"=="166" goto place432
+if /i "%CHOICE%"=="170" goto shelf434
+if /i "%CHOICE%"=="171" goto shelfopen434
+if /i "%CHOICE%"=="172" goto headless434
 if /i "%CHOICE%"=="168" goto place432
 if /i "%CHOICE%"=="142" goto crashnotice
 if /i "%CHOICE%"=="143" goto typing
@@ -3417,6 +3428,120 @@ echo Building the Development game (about 2 minutes)...
 "%UNITY%" -batchmode -projectPath "%~dp0." -executeMethod MountainPlanner.Editor.ViewerSetup.BuildWindowsDev -logFile "%~dp0test-results\build-dev.log" <nul
 if errorlevel 1 (echo   The build failed - see test-results\build-dev.log) else (echo   Built %GAMEDEV%)
 exit /b 0
+
+rem ---------- task 4.34: the season fast-forward ----------
+:shelf434
+rem 4.34: the benchmark shelf, one data root per date (a rebuild replaces just that save); never in Git or LFS.
+call :shelfvars
+if not exist "%GAME%" call :buildplayer
+if not exist "%GAME%" goto done
+echo.
+echo   Building the benchmark saves with no game window (the real simulation, every hour of it). Each prints the
+echo   real time it took; the reports are in %SHELF%\jh-MMDD\FastForward\.
+for %%d in (01-05 02-15 03-25) do call :shelfbuild %%d
+pause
+goto menu
+
+:shelfvars
+set "SHELF=%LOCALAPPDATA%\SkiAreaDesignChallenge-shelf"
+exit /b 0
+
+:shelfbuild
+rem %1 = MM-DD
+set "SDATE=%~1"
+set "SNAME=jh-%SDATE:-=%"
+set "SROOT=%SHELF%\%SNAME%"
+if exist "%SROOT%" rmdir /s /q "%SROOT%"
+mkdir "%SROOT%"
+echo.
+echo   %SNAME%: the test mountain to %SDATE%, mountain open...
+start "" /wait "%GAME%" -batchmode -nographics -data "%SROOT%" -notitle -offline -drawnresort -simto %SDATE% -simopen -savequit %SNAME% -logFile "%SROOT%\build.log"
+if not exist "%SROOT%\FastForward\%SNAME%.key" (echo     It didn't finish - see %SROOT%\build.log& exit /b 1)
+findstr /c:"Real time:" "%SROOT%\FastForward\%SNAME%.md"
+exit /b 0
+
+:shelfopen434
+rem 4.34: a benchmark save, checked against this build first (171 rebuilds a stale one), opened in a copy so the
+rem shelf's own save stays as built; or preview snow (dev only, never saved).
+call :shelfvars
+if not exist "%GAME%" call :buildplayer
+if not exist "%GAME%" goto done
+echo.
+echo   1  January 5      2  February 15      3  March 25      4  Preview snow at a date (not simulated)
+set "SCH="
+set /p "SCH=Which: "
+if "%SCH%"=="1" set "SDATE=01-05"
+if "%SCH%"=="2" set "SDATE=02-15"
+if "%SCH%"=="3" set "SDATE=03-25"
+if "%SCH%"=="4" goto preview434
+if not defined SDATE goto menu
+set "SNAME=jh-%SDATE:-=%"
+set "SROOT=%SHELF%\%SNAME%"
+start "" /wait "%GAME%" -batchmode -nographics -shelfkey "%SHELF%\build.key" -logFile "%SHELF%\shelfkey.log"
+set "STALE="
+if not exist "%SROOT%\FastForward\%SNAME%.key" set "STALE=1"
+if not defined STALE findstr /v /x /g:"%SROOT%\FastForward\%SNAME%.key" "%SHELF%\build.key" >nul && set "STALE=1"
+if defined STALE (
+  echo   %SNAME% is missing or was built by another version of the simulation: building it again first.
+  call :shelfbuild %SDATE%
+)
+:shelfopenagain
+set "SSAVE="
+for /d %%s in ("%SROOT%\Saves\*") do for /d %%t in ("%%s\*") do set "SSAVE=%%t"
+if not defined SSAVE (echo   No save in %SROOT% - see %SROOT%\build.log& pause& goto menu)
+set "SPLAY=%SHELF%\play"
+if exist "%SPLAY%" rmdir /s /q "%SPLAY%"
+robocopy "%SROOT%\Saves" "%SPLAY%\Saves" /e /njh /njs /nfl /ndl >nul
+for /d %%s in ("%SPLAY%\Saves\*") do for /d %%t in ("%%s\*") do set "SSAVE=%%t"
+echo.
+echo   Opening %SNAME% (a copy in %SPLAY%; the shelf's save is only read). It opens paused on its date: fly round,
+echo   switch the Snow layers, open the trail and lift cards. If its inputs moved since it was built (the design's
+echo   network, the trails' snow layout, the weather...), the game quits at once and it is built again.
+start "" /wait "%GAME%" -data "%SPLAY%" -notitle -offline -opensave "%SSAVE%" -shelfcheck "%SROOT%\FastForward\%SNAME%.key"
+if errorlevel 3 if not errorlevel 4 (
+  echo   The save was out of date with this build's inputs: building it again, then opening it.
+  call :shelfbuild %SDATE%
+  goto shelfopenagain
+)
+goto menu
+
+:preview434
+echo.
+set "PDATE="
+set /p "PDATE=Preview date (MM-DD, e.g. 02-15): "
+if not defined PDATE set "PDATE=02-15"
+echo   Preview snow on %PDATE%: the opening's snowpack scaled to a typical %PDATE%, stamped at once. A red banner stays
+echo   up, the clock won't start, and Save is refused. For looking at buildings, lifts and scenery in winter only.
+start "" "%GAME%" -data "%SHELF%\preview" -notitle -offline -drawnresort -previewsnow %PDATE%
+goto menu
+
+:headless434
+rem 4.34: a headless skip to any date: the real simulation with no window, a normal save and a short report.
+if not exist "%GAME%" call :buildplayer
+if not exist "%GAME%" goto done
+echo.
+set "HDATE="
+set /p "HDATE=Skip the test mountain to (MM-DD, e.g. 01-20): "
+if not defined HDATE goto menu
+set "HOPEN="
+set /p "HOPEN=Mountain open (guests ski)? y/n [y]: "
+set "HSWITCH=-simopen"
+if /i "%HOPEN%"=="n" set "HSWITCH="
+set "HNAME=ff-%HDATE:-=%"
+set "HROOT=%LOCALAPPDATA%\SkiAreaDesignChallenge-headless\%HNAME%"
+if exist "%HROOT%" rmdir /s /q "%HROOT%"
+mkdir "%HROOT%"
+echo   Running with no window (the log is %HROOT%\run.log)...
+start "" /wait "%GAME%" -batchmode -nographics -data "%HROOT%" -notitle -offline -drawnresort -simto %HDATE% %HSWITCH% -savequit %HNAME% -logFile "%HROOT%\run.log"
+if not exist "%HROOT%\FastForward\%HNAME%.md" (echo   It didn't finish - see %HROOT%\run.log& pause& goto menu)
+chcp 65001 >nul
+type "%HROOT%\FastForward\%HNAME%.md"
+chcp %OLDCP% >nul
+echo.
+echo   The save is in %HROOT%\Saves. To look at it in the game:
+echo     "%GAME%" -data "%HROOT%" -notitle -offline -opensave ^<that save's folder^>
+pause
+goto menu
 
 :buildplayer
 if not exist "%UNITY%" (
