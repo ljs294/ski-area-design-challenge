@@ -499,6 +499,9 @@ echo   4.08 snow look C-a: snow edges and deep snow smoothing (rebuilds the game
 echo     173 The snow edge tests (Unity's EditMode), then the drawn resort in late April (thin snow in patches
 echo        with ragged edges, wet ground at their feet) and mid-March (rocks buried smooth), each with the
 echo        edges on, then off to compare.
+echo   4.08 snow look C-b: tree wells (rebuilds the game; close the editor first)
+echo     176 The tree well tests (Unity's EditMode), then the drawn resort in late February (deep snow: a bowl
+echo        round every tree's trunk, in a cool shade) with the wells on, then off, and mid-March (shallower).
 echo   4.26 bug bash PR E: trail hover and a groomer's path (builds the game if there is none)
 echo     145 The hover and map tests, then the drawn resort on January 15 with two groomers: hover trails, then
 echo        Analysis, Grooming, Equipment and a groomer's card (only its path lit).
@@ -722,6 +725,7 @@ if /i "%CHOICE%"=="119" goto snowlook408a
 if /i "%CHOICE%"=="120" goto snowlook408b
 if /i "%CHOICE%"=="164" goto moguls408
 if /i "%CHOICE%"=="173" goto edges408
+if /i "%CHOICE%"=="176" goto wells408
 if /i "%CHOICE%"=="155" goto grass429
 if /i "%CHOICE%"=="156" goto grassb429
 if /i "%CHOICE%"=="157" goto cardb429
@@ -1694,6 +1698,37 @@ if exist "%SE408%" rmdir /s /q "%SE408%"
 start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30
 if exist "%SE408%" rmdir /s /q "%SE408%"
 start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30 -snowedges off
+pause
+goto menu
+
+:wells408
+rem 4.08 C-b: tree wells (TW), on and off (-treewells off, a dev switch).
+chcp 65001 >nul
+echo.
+echo   Part 1 (Unity's EditMode, a few minutes; close Unity first): the shader's numbers match the C# twin, a well
+echo   is a flat floor out to 30 %% of the crown with walls to its edge, at least 40 cm deep and at most 1.5 m, its
+echo   floor keeping 10 cm of snow, and the near-camera window moves in 32 m steps.
+"%UNITY%" -batchmode -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "TreeWellsTests|SnowEdgeTests" -testResults "%~dp0test-results\wells408.xml" -logFile "%~dp0test-results\wells408.log"
+findstr /r /c:"testcasecount=.* result=" "%~dp0test-results\wells408.xml"
+echo.
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "TW408=%LOCALAPPDATA%\SkiAreaDesignChallenge-wells408demo"
+echo.
+echo   Three openings of the drawn resort at 1 pm in a scratch folder (your saves aren't touched); each takes a few
+echo   minutes to run the season before the view opens. Close the game to go on to the next.
+echo     1. February 20, wells on: deep snow. Each tree stands in a bowl, its floor in a cool blue shade; fly
+echo        low round a few trunks, then up to a lift's height. Wells show within about 150 m of the camera.
+echo     2. February 20, wells off: the snow runs flat up to every trunk.
+echo     3. Mid-March, wells on: shallower snow under the trees, shallower wells, never down to bare earth.
+pause
+if exist "%TW408%" rmdir /s /q "%TW408%"
+start "" /wait "%GAME%" -data "%TW408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 02-20 -view 640,470,30,30,30
+if exist "%TW408%" rmdir /s /q "%TW408%"
+start "" /wait "%GAME%" -data "%TW408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 02-20 -view 640,470,30,30,30 -treewells off
+if exist "%TW408%" rmdir /s /q "%TW408%"
+start "" /wait "%GAME%" -data "%TW408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30
 pause
 goto menu
 

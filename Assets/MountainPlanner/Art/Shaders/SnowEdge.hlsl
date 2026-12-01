@@ -12,6 +12,7 @@
 //   the same line (one edge), with a thin shade at the bank's foot and, while the snow is melting, a metre of wet ground.
 #ifndef MP_SNOW_EDGE_INCLUDED
 #define MP_SNOW_EDGE_INCLUDED
+#include "TreeWells.hlsl"   // task 4.08 PR C-b: the wells round trees lower the snow as drawn
 
 float4 _SnowEdgeParams;   // x: on (1), 0 under -snowedges off (the review's A/B)
 
@@ -170,7 +171,7 @@ void EarthBox(float2 uv, out float h, out float mean, out float2 slope, out floa
 // the smoothing adds to the lift (negative over a bump); smooth: how far the smoothing holds (0-1).
 struct SnowBody { float lift; float2 slope; float fill; float smooth; float2 grad; };   // grad: the undrawn lift's slope
 
-SnowBody SnowBodyAt(float3 positionWS, float2 uv, float2 earthSlope, bool shell)
+SnowBody SnowBodyEdgeAt(float3 positionWS, float2 uv, float2 earthSlope, bool shell)
 {
     SnowBody b;
     float lift, trail;
@@ -206,6 +207,15 @@ SnowBody SnowBodyAt(float3 positionWS, float2 uv, float2 earthSlope, bool shell)
     return b;
 }
 
+// Task 4.08 PR C-b: the shell's lift drops into the wells round trees (the walls' slope is the pixel's, TreeWellSlope).
+SnowBody SnowBodyAt(float3 positionWS, float2 uv, float2 earthSlope, bool shell)
+{
+    SnowBody b = SnowBodyEdgeAt(positionWS, uv, earthSlope, shell);
+    UNITY_BRANCH
+    if (shell) b.lift = TreeWellLowered(positionWS.xz, b.lift);
+    return b;
+}
+
 // The lift as drawn at a pixel (the shell's clip and shine, the ground's cover), the same for the shell and the ground: the
 // edge from the pixel's own lift and the lift's slope the vertex stage found (grad, interpolated; gate 4: the slope from
 // screen derivatives was noisy enough to speckle the clip), plus the vertex stage's fill. lift: the pixel's undrawn lift.
@@ -215,10 +225,10 @@ float SnowShownPixel(float3 positionWS, float fill, float2 grad, out float into,
     SnowLiftFull(positionWS, false, lift, trail, unused);
     into = 50;
     UNITY_BRANCH
-    if (_SnowEdgeParams.x < 0.5) return lift;
+    if (_SnowEdgeParams.x < 0.5) return TreeWellLowered(positionWS.xz, lift);
     float rise, fade;
     float shown = SnowEdgeShown(lift, length(grad), SnowEdgeAhead(positionWS, lift, grad), SnowEdgeNoise(positionWS.xz, true), trail, into, rise, fade);
-    return shown > 0 ? max(0, shown + fill) : 0;
+    return TreeWellLowered(positionWS.xz, shown > 0 ? max(0, shown + fill) : 0);
 }
 
 float SnowShownPixel(float3 positionWS, float fill, float2 grad, out float into, out float lift)

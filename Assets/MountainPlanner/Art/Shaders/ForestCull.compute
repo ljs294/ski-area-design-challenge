@@ -81,6 +81,9 @@ void WriteArgs(uint3 id : SV_DispatchThreadID)
 #pragma kernel CrownClear
 #pragma kernel CrownSplat
 #pragma kernel CrownResolve
+#pragma kernel WellClear
+#pragma kernel WellSplat
+#pragma kernel WellResolve
 
 StructuredBuffer<float> _CrownRadius;       // per prototype: crown radius at scale 1 (m)
 RWStructuredBuffer<uint> _CrownSum;         // per texel: coverage × 256
@@ -135,4 +138,53 @@ void CrownResolve(uint3 id : SV_DispatchThreadID)
 {
     if (any(id.xy >= _CrownSize)) return;
     _CrownMap[id.xy] = saturate(_CrownSum[id.y * _CrownSize.x + id.x] / 256.0);
+}
+
+// Task 4.08 PR C-b (tree wells): the near-camera well map. Each tree's well is a bowl as wide as its crown (clamped to
+// WellRadiusLeast-WellRadiusMost metres): a flat floor out to WellFloor of it, smooth walls to its edge, times its
+// prototype's strength (1 conifers, 0.5 broadleaf);
+// a texel keeps the largest well over it, so a forest's wells merge without stacking deeper than one.
+StructuredBuffer<float2> _WellShape;        // per prototype: well radius at scale 1 (m), strength
+RWStructuredBuffer<uint> _WellMax;          // per texel: the largest well × 65535
+RWTexture2D<float> _WellMap;
+float4 _WellRect;                           // west, south, metres per texel, unused
+uint2 _WellSize;                            // texels
+
+static const float WellRadiusLeast = 0.8;
+static const float WellRadiusMost = 4.5;
+static const float WellFloor = 0.3;
+
+[numthreads(8, 8, 1)]
+void WellClear(uint3 id : SV_DispatchThreadID)
+{
+    if (all(id.xy < _WellSize)) _WellMax[id.y * _WellSize.x + id.x] = 0;
+}
+
+[numthreads(64, 1, 1)]
+void WellSplat(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _TreeCount) return;
+    Tree t = _Trees[id.x];
+    if (t.flags != 0) return;
+    float2 shape = _WellShape[t.prototype];
+    if (shape.y <= 0) return;
+    float r = clamp(shape.x * t.widthScale, WellRadiusLeast, WellRadiusMost) / _WellRect.z;   // texels
+    float2 p = (t.position.xz - _WellRect.xy) / _WellRect.z - 0.5;                            // texel-centre coordinates
+    if (p.x + r < 0 || p.y + r < 0 || p.x - r > _WellSize.x || p.y - r > _WellSize.y) return;
+    int2 lo = max((int2)floor(p - r), 0), hi = min((int2)ceil(p + r), (int2)_WellSize - 1);
+    for (int y = lo.y; y <= hi.y; y++)
+        for (int x = lo.x; x <= hi.x; x++)
+        {
+            float d = length(float2(x, y) - p) / r;
+            if (d >= 1) continue;
+            float q = smoothstep(1, WellFloor, d);
+            InterlockedMax(_WellMax[y * _WellSize.x + x], (uint)(shape.y * q * 65535 + 0.5));
+        }
+}
+
+[numthreads(8, 8, 1)]
+void WellResolve(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= _WellSize)) return;
+    _WellMap[id.xy] = _WellMax[id.y * _WellSize.x + id.x] / 65535.0;
 }

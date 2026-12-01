@@ -767,6 +767,11 @@ edge for thin snow too ("Let's do it"), and approved demo 173 ("Looks good, comm
 | SE6 | **Deep snow smooths the ground:** the lift adds the earth's mean over ±2.5 m (16 heightmap taps in the vertex stage, drawn in at a tile's side) less the earth there, from 10 cm of snow, in full from 60 cm, at most 1.5 m and never more than the snow; a bump taller than the snow pokes through bare. Not on the trails (their fine field sets their surface) |
 | SE7 | **What stands on it:** the camera, picking and the cursor take the drawn lift (`SnowCursor.LiftAt`, the C# twin `SnowEdge`); skiers keep the undrawn lift (`SnowCursor.Undrawn`), the same on the trails, where they ski |
 | SE8 | **A dev switch:** `-snowedges off` draws today's look, for comparisons and demo 173; not saved, no format change, no simulation change |
+| TW1 | **Tree wells (task 4.08 PR C-b):** the snow sinks into a bowl round every tree near the camera: as wide as its crown (0.65 × the impostor's half-width, 0.8-4.5 m), a flat floor out to 30 % of it, smooth walls to its edge; a broadleaf tree's half as strong, krummholz none (A3-2: it lies under the snow) |
+| TW2 | **How deep (the owner's tycoon read, 2026-11-30):** 60 % of the snow, at least 40 cm and at most 1.5 m, the floor always keeping 10 cm of snow (no bare pits); none in a dusting (from 10 cm, in full from 30 cm) |
+| TW3 | **How it reads:** the shell's vertices take the drop and each pixel the walls' slope (the vertices stand metres apart at a lift's height); the floor sees half the sky and takes a cool shade, (0.50, 0.58, 0.78) at the trunk |
+| TW4 | **Where:** a near-camera well map, 0.5 m texels over 256 m centred 64 m ahead, moved in 32 m steps and re-splatted after terrain edits (`ForestCull.compute` WellSplat); fading out over its outer eighth. Past it no wells, only the crowns' thinner snow as before. Drawn only: the camera, cursor and skiers stand on the snow without its wells |
+| TW5 | **Dev switches:** `-treewells off` (demo 176's A/B) and `-wellsdebug` (false colour); not saved, no format change, no simulation change |
 
 ## Base art style: decided 2026-11-27
 
