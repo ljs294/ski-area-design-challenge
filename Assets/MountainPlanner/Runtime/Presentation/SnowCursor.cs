@@ -24,11 +24,28 @@ namespace MountainPlanner.Presentation
         public static float LiftAt(SurfaceStates states, Rect ring, float x, float z)
         {
             if (states == null || !states.LiftOn) return 0;
+            float lift = Undrawn(states, ring, x, z, out float trail);
+            if (!SnowEdge.On || lift <= 0) return lift;
+            // Task 4.08 PR C-a: the edge and the smoothing, as SnowEdge.hlsl draws them (the slope by central differences).
+            const float h = 0.5f;
+            float sx = (Undrawn(states, ring, x + h, z, out _) - Undrawn(states, ring, x - h, z, out _)) / (2 * h);
+            float sz = (Undrawn(states, ring, x, z + h, out _) - Undrawn(states, ring, x, z - h, out _)) / (2 * h);
+            float len = Mathf.Sqrt(sx * sx + sz * sz);
+            float ahead = len < 1e-4f ? lift : LiftAt8(states, ring, x + sx / len * SnowEdge.AheadMetres, z + sz / len * SnowEdge.AheadMetres);
+            float fill = SnowEdge.Fill(states.Earth, x, z, lift, trail);
+            return SnowEdge.Drawn(lift, len, ahead, trail, fill, x, z);
+        }
+
+        /// <summary>The lift before the edge and the smoothing: the 8 m curve with the fine trail snow over it, as Snow.hlsl
+        /// blends them (task 4.08 PR A), and how far the trail snow holds the point.</summary>
+        public static float Undrawn(SurfaceStates states, Rect ring, float x, float z, out float trail)
+        {
+            trail = 0;
+            if (states == null || !states.LiftOn) return 0;
             var field = states.Snow;
             float d = Smooth(states.Lift, field.Width, field.Height, field.CellMetres, ring, x, z);
             if (float.IsNaN(d)) return 0;
-            // Task 4.08 PR A: the fine trail snow over the 8 m curve, as Snow.hlsl blends them.
-            return states.Fine.LiftAt(x, z, d * states.LiftScale, states.LiftScale);
+            return states.Fine.LiftAt(x, z, d * states.LiftScale, states.LiftScale, out trail);
         }
 
         /// <summary>Task 4.08 PR A: the 8 m curve alone (as drawn before the fine trail snow came to the screen; the review's

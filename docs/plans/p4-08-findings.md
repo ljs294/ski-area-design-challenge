@@ -558,3 +558,36 @@ last sentence is wrong), 2 runs each interleaved, and the mogul views over Easy 
 | SP3 | **Where moguls are drawn, their code costs about 0.25 ms** (GPU p95, the code on against `-nomogulcode`: 15 m 4.72 → 5.04, 100 m 7.81 → 8.08, 400 m 6.62 → 6.70). SNOW_MOGULS is global, so once any trail has moguls every terrain pixel pays it; a per-tile or masked branch could keep it to the mogul tiles | Recorded |
 | SP4 | **The keyword-off variant is main's** (0.0's checks, compiled D3D11 forward fragment, shell + cascade + soft shadows + sparkle): 3,911 instructions against main's 3,902, 25 temps against 24, the same 101 samples, 58 loads, 23 resources, 11 samplers; on, 4,287 instructions, 26 temps, 109 samples, 28 resources, 13 samplers. So SP2's +0.48 ms is most likely the keyword on in the benchmark (the drawn resort's 20 runs, no groomers: skiers grow moguls during the lap), the whole screen paying SP3's cost. A per-tile switch (a third terrain material, the shell with SNOW_MOGULS, only on tiles over slots with moguls) would keep it to the mogul tiles. `[Moguls] terrain code on/off` now logs each switch | Recorded: per-tile switch is the owner's call |
 
+## Round 11: tree wells (PR C-b, 2026-11-30)
+
+Stills on the render lane, the drawn resort at 1 pm (bluebird), wells on against `-treewells off` in one build: gates 1-8 in
+`test-results/cb-gate*`. Decisions TW1-TW5.
+
+| # | Finding | Status |
+|---|---|---|
+| W1 | Gate 1: no wells to see. The debug showed the map right, but at a lift's height the shell's vertices stand metres apart, too coarse for a 1-4 m bowl | Fixed: the walls' slope per pixel (TW3) |
+| W2 | Gates 3-5: still faint. Mid-March snow under these trees is 25-50 cm, so the wells were 15-30 cm; the slope was also taken from the already lowered snow | Owner 2026-11-30 ("Looks good to me" to a bolder tycoon look plus a deep-snow view): at least 40 cm and a cool shade (TW2, TW3); the slope from the snow before the well |
+| W3 | Gate 6: the first shade (0.70, 0.76, 0.88) darkened bright snow only about 10 % after tone mapping | Fixed: (0.50, 0.58, 0.78) (gate 7) |
+| W4 | Gate 7: in shallow March snow under aspens the 40 cm minimum dug to the earth: black pits | Fixed: the floor keeps 10 cm (TW2) |
+| W6 | A3-2 (krummholz above 6 ft of snow): a well round it would dig it out further | Krummholz takes no well (TW1). Its burial itself (trees stand on the earth, the shell covers their base) is A3-2's own check, not C-b |
+| W5 | Deep snow for review: February 20 has about 1.5 m and more on the drawn resort, mid-March much less (the gate 6 debug scout) | Demo 176 shows February 20 |
+| W7 | **Garbage:** the Development benchmark (demo 41 High) caught 40 B on every well re-splat (`ComputeShader.SetInts`' params array), 71 KB in 1,781 of 23,813 frames; main 3b7ba9de 0 B | Fixed: a cached array; 0 B with the wells on and off |
+| W8 | The owner's demo 176 | Approved 2026-11-30: "Looks good, speed test please" |
+| W9 | **Speed:** demo 41 High, 1920 × 1080, RTX 3060 Ti. Development game: main 3b7ba9de 8.36 ms frame p95, the branch 8.55 ms with the wells on and 8.40 ms with `-treewells off`, so about +0.15-0.19 ms (GPU p95 +0.13-0.15 ms). The release game, four interleaved runs on against off: +0.24 and +0.18 ms. The February 20 tree views (`-lookbench`, 600 frames each): +0.2 to +0.4 ms p95. Zero garbage, every run inside the 20 ms budget. About the 0.15 ms target | Measured 2026-11-30 |
+
+## Round 10: snow edges and deep snow smoothing (PR C-a, 2026-11-29)
+
+Stills on the render lane, the drawn resort at 1 pm (bluebird), edges on against `-snowedges off` in one build: gates 1-7 in
+`test-results/ca-gate*`, the owner's pairs from gate 7 (`test-results/ca-gate7/p_*.png`). Decisions SE1-SE8.
+
+| # | Finding | Status |
+|---|---|---|
+| C1 | Gate 1: thin spring snow spread in blocks once the ground's cover took the drawn lift's | Fixed: the cover is only ever lowered (SE4) |
+| C2 | Gate 3: a bare ring round a top terminal's kept-off disc | Fixed: the edge holds only where the lift is the snow's own (SE4) |
+| C3 | Gate 4: speckled dots along the clip, the lift's slope taken from screen derivatives | Fixed: the vertex stage's slope, interpolated |
+| C4 | Gate 5, the owner: "the images don't really show any difference": spring snow under 5 cm is painted on the ground and the deep edge never touched it | Fixed: thin snow is a layer (SE3) |
+| C5 | Gate 6: straight lines and steps along the trails' sides in April (the trails kept the painted dusting beside the new layer) | Fixed: thin snow is a layer on the trails too (SE3, gate 7) |
+| C6 | Gate 6: blocky white rectangles and rows of white dots on the trails in spring, the same with the edges off (fine-cell trail snow, whale remnants) | Recorded: before C-a, not part of it |
+| C7 | From far off the April patches read speckled (gate 7, a run at 180 m) | Recorded: asked the owner whether to soften them with distance; no answer, kept as is |
+| C8 | The owner's demo 173 | Approved 2026-11-29: "Looks good, commit" |
+| C9 | **Speed:** demo 41 High, 1920 × 1080, RTX 3060 Ti, edges on against `-snowedges off` in one build (33a9b383), four interleaved pairs: frame p95 +0.01, +0.59, +0.52, +0.44 ms (the first pair's off run slow); about +0.5 ms, every view +0.2 to +1.2 ms (cliffs most); GPU p95 +0.4-0.55 ms; zero garbage; every run passes the 20 ms budget. Over the 0.15 ms target, like the shelved tracks | Accepted by the owner 2026-11-30 ("Accept, open PR"); slimming (no smoothing taps in the shadow passes or thin snow, no edge detail far off) left as an option |

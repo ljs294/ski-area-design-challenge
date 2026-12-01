@@ -99,6 +99,7 @@ Shader "MountainPlanner/Terrain"
         // fully from _SnowDepthParams.x metres deep; .w = 0 (not set yet) is full cover. Task 4.07 PR A2: read through
         // Snow.hlsl's curved filter (SN-29 v2), with the live snow's surface for the conditions layer.
         #include "Snow.hlsl"
+        #include "SnowEdge.hlsl"   // task 4.08 PR C-a: the snow's edge and body (needs _Heightmap, above)
         // Each water body's surface state (task 4.09 PR B, SurfaceStates): the body map is body index + 1 per 8 m cell on
         // the snow map's grid (R8, linear, dilated one cell; 0 no body), and the states texture has one texel per body:
         // x = state + 1 (1 open water, 2 ice, 3 snow-covered ice; 0 not set yet, drawn as snow-covered ice), y ice and
@@ -345,6 +346,7 @@ Shader "MountainPlanner/Terrain"
                 float fog : TEXCOORD3;
                 float earthY : TEXCOORD4;      // task 4.07 PR A3: the earth's height (the shell's is above it; the contours follow the earth)
                 float2 liftSlope : TEXCOORD5;  // the snow's slope on the shell, 0 on the ground (graded trails' smoothed normal adds it)
+                float4 snowBody : TEXCOORD6;   // task 4.08 PR C-a: the smoothing's fill (m), how far it holds, the lift's slope (SnowBodyAt)
             };
 
             Varyings Vert(Attributes v)
@@ -356,16 +358,21 @@ Shader "MountainPlanner/Terrain"
                 o.earthY = o.positionWS.y;
                 // Task 4.07 PR A3 round 3: the ground never moves; the snow shell (a second terrain on the same data) stands on
                 // the snow's depth, and the snow's slope tilts its normal (a pile shades as a pile).
-                #if defined(_SNOW_SHELL)
-                o.positionWS.y += SnowLiftAt(o.positionWS);
-                o.liftSlope = SnowLiftSlope(o.positionWS);
-                #else
-                o.liftSlope = 0;
-                #endif
-                o.positionWS.y += _ShellForce;   // -shelldebug only (0 in play)
-                o.positionCS = TransformWorldToHClip(o.positionWS);
+                // Task 4.08 PR C-a: the snow's body (SnowEdge.hlsl): deep snow smooths the earth, and the shell's edge is a bank.
+                // The ground takes the smoothing's fill too, so its white ends where the shell does.
                 float3 ground = TransformObjectToWorldNormal(v.normalOS);
                 float up = max(ground.y, 1e-3);
+                #if defined(_SNOW_SHELL)
+                SnowBody body = SnowBodyAt(o.positionWS, v.uv, -ground.xz / up, true);
+                o.positionWS.y += body.lift;
+                o.liftSlope = body.slope;
+                #else
+                SnowBody body = SnowBodyAt(o.positionWS, v.uv, -ground.xz / up, false);
+                o.liftSlope = 0;
+                #endif
+                o.snowBody = float4(body.fill, body.smooth, body.grad);
+                o.positionWS.y += _ShellForce;   // -shelldebug only (0 in play)
+                o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = normalize(float3(ground.x / up - o.liftSlope.x, 1, ground.z / up - o.liftSlope.y));
                 o.uv = v.uv;
                 o.fog = ComputeFogFactor(o.positionCS.z);
@@ -747,13 +754,22 @@ Shader "MountainPlanner/Terrain"
                 // The shell is only where the snow is deeper than ShellMinMetres (thinner snow stays painted on the ground,
                 // so the shell's edge meets white ground), and never over the cover-map overlay.
                 if (_ShellDebug > 0.5) return half4(0, 1, 1, 1);   // -shelldebug: the shell variant ran here
-                float shellLift = SnowLiftAt(i.positionWS);
+                // Task 4.08 PR C-a: the lift as drawn (the edge's line and bank, the smoothing's fill), the ground's twin below.
+                float edgeInto, edgeLift;
+                float shellLift = SnowShownPixel(i.positionWS, i.snowBody.x, i.snowBody.zw, edgeInto, edgeLift);
                 clip(shellLift - ShellMinMetres);
                 clip(0.5 - _Overlay);
                 #else
                 if (_ShellDebug > 0.5) return half4(1, 0, 1, 1);   // -shelldebug: the plain variant ran on a debug material
+                float edgeInto, edgeLift, edgeTrail;
+                float groundShown = SnowShownPixel(i.positionWS, i.snowBody.x, i.snowBody.zw, edgeInto, edgeLift, edgeTrail);
                 #endif
                 float3 n = normalize(i.normalWS);
+                #if defined(_SNOW_SHELL)
+                // Task 4.08 PR C-b: the tree wells' walls, per pixel (TreeWellSlope; a slope s tilts the normal by -s).
+                float2 wellSlope = TreeWellSlope(i.positionWS.xz, edgeLift);   // the well's depth from the snow before it
+                n = normalize(n / max(n.y, 1e-3) - float3(wellSlope.x, 0, wellSlope.y));
+                #endif
 
                 // Splat weights, sampled texel-centre to texel-centre as Unity lays them out.
                 float res = max(_ControlRes, 2);
@@ -811,6 +827,25 @@ Shader "MountainPlanner/Terrain"
                 float painted = saturate(composed * 50);
                 float land = 1 - c1.g;
                 float cover = SnowCover(i.positionWS);
+                float edgeOwn = 0;   // task 4.08 PR C-a: how far the lift here is the snow's own (1), not kept off (a pad, a lake)
+                #if !defined(_SNOW_SHELL)
+                // Task 4.08 PR C-a (one edge): the ground's white ends on the shell's line, and where a bump pokes through deep
+                // snow it is bare. Only ever less white than the depth says (gate 1: taking the drawn lift's cover spread the
+                // thin spring snow in blocks); where the lift is kept off (lakes, the ring's edge) the depth's cover stands.
+                UNITY_BRANCH
+                if (_SnowEdgeParams.x > 0.5 && cover > 0 && edgeLift > 0)
+                {
+                    // Gate 3: a station's kept-off disc is not the snow's end (it drew a bare ring round a top terminal);
+                    // the edge holds only where the lift is the snow's own depth.
+                    edgeOwn = smoothstep(0.6, 0.9, edgeLift / max(SnowDepthAt(i.positionWS) * _SnowLiftParams.x, 1e-3));
+                    // Gate 6: a trail's fine snow is its own (groomed, it melts apart from the 8 m depth), but not a kept-off pad's.
+                    edgeOwn = max(edgeOwn, edgeTrail * smoothstep(0.005, 0.01, edgeLift));
+                    float edgeLine = smoothstep(-0.05, 0.10, edgeInto);
+                    float poke = edgeLift > ShellMinMetres ? saturate(groundShown / ShellMinMetres) : 1;
+                    float edgeNear = smoothstep(-EdgeBareFar, -EdgeBareNear, edgeInto);   // the dusting comes back away from an edge
+                    cover *= lerp(1, edgeLine * poke, edgeOwn * edgeNear);
+                }
+                #endif
                 float snowWeight = c0.r * lerp(1, cover, painted);
                 // Under the crowns only (P2-09): SplatTexels thinned the snow over a whole stand (ForestShade, 45% at
                 // full canopy); with the crown map the snow between trees comes back and the trees keep their wells.
@@ -1144,6 +1179,9 @@ Shader "MountainPlanner/Terrain"
                     albedo = wetView < 0 ? lerp(float3(0.30, 0.50, 0.22), float3(0.85, 0.72, 0.35), -wetView)
                                          : lerp(float3(0.30, 0.50, 0.22), float3(0.10, 0.25, 0.75), wetView);
                 }
+                #if !defined(_SNOW_SHELL)
+                albedo *= lerp(SnowEdgeGround(i.positionWS, edgeOwn > 0.5 ? edgeInto : 50), 1, snowShare);   // task 4.08 PR C-a: the bank's foot, wet ground
+                #endif
                 albedo = ApplyPaint(albedo, i.positionWS.xz);
                 normal = normalize(normal);
                 smooth /= total;
@@ -1166,9 +1204,16 @@ Shader "MountainPlanner/Terrain"
                 float spec = pow(saturate(dot(normal, h)), exp2(10 * smooth + 1)) * smooth * 0.5;
                 // Ambient occlusion (beauty pass, item 2): the sky light dims in valleys (8 m sky map) and creases
                 // (1 m heightmap); creases also take a little off the sun.
+                #if defined(_SNOW_SHELL)
+                fineBelow *= 1 - i.snowBody.y;   // task 4.08 PR C-a: deep snow has filled the earth's creases
+                #endif
                 half crease = 1 - 0.45 * saturate(fineBelow / 1.5);
                 half skyLight = TerrainSkyVisibility(i.positionWS) * crease;
                 skyLight *= lerp(1, cordSky, snowShare);   // Task 4.08 G1: the sky the corduroy's grooves don't see
+                #if defined(_SNOW_SHELL)
+                // Task 4.08 PR C-b: a tree well's floor sees less of the sky (the tree and the well's own walls).
+                skyLight *= 1 - TreeWellShade * TreeWellTinted(i.positionWS.xz, edgeLift);
+                #endif
                 // The crowns hide most of the sky from the ground below them (P2-09), and past the shadow cascades,
                 // where trees cast no shadows of their own, some of the sun too.
                 float under = saturate(crown);
@@ -1222,9 +1267,15 @@ Shader "MountainPlanner/Terrain"
                     lit += sun.color * (SnowSparkle(i.positionWS, normal, h, eyeDist, snowLook.density, snowLook.grain) * snowLook.sparkle * snowShare * sun.shadowAttenuation);
                     #endif
                 }
+                // Task 4.08 PR C-b: the tree wells' cool shade, on the shell and on the ground where a well reaches it.
+                lit *= lerp(1, TreeWellTint, TreeWellTinted(i.positionWS.xz, edgeLift) * snowShare);
                 lit += albedo * LampLight(i.positionWS, normal);   // task 4.50 slice 3 part 2: the building lamps' pools at night, on ground and snow alike (skipped by day)
                 // The earth's lines, on the ground and on the snow shell alike (owner, 2026-11-17: the real ground's contours show
                 // through the snow). earthY is the earth's height under the pixel, so a line is where the bare earth's is.
+                #if defined(_SNOW_SHELL)
+                // -wellsdebug: false colour, red the well's drop (to 0.5 m), green the lift (to 2 m), blue the well map
+                if (_TreeWellRect.w > 1.5) lit = float3(saturate(TreeWellDepth(edgeLift) * TreeWellAt(i.positionWS.xz) / 0.5), saturate(shellLift / 2), TreeWellAt(i.positionWS.xz) * 0.5);
+                #endif
                 lit = ApplyContours(lit, i.earthY, ContourElevation(i.uv, i.earthY));
                 #if defined(SNOW_MOGULS)
                 // -mogulsdebug (MogulRelief.Debug, dev): the trails show the moguls' height (red, ÷ 1 m), growth (green) and amount (blue).
@@ -1253,18 +1304,21 @@ Shader "MountainPlanner/Terrain"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             float3 _LightDirection;
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; float3 body : TEXCOORD1; };   // fill, the lift's slope
 
             Varyings Vert(Attributes v)
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
-                float2 uv = 0;
+                float2 uv = v.uv;
                 TerrainInstancing(v.positionOS, v.normalOS, uv);
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.body = 0;
                 #if defined(_SNOW_SHELL)
-                o.positionWS.y += SnowLiftAt(o.positionWS);   // task 4.07 PR A3: the shell's lift, as the picture
+                SnowBody body = SnowBodyAt(o.positionWS, uv, 0, true);   // task 4.07 PR A3, 4.08 PR C-a: the shell's lift, as the picture
+                o.positionWS.y += body.lift;
+                o.body = float3(body.fill, body.grad);
                 #endif
                 o.positionWS.y += _ShellForce;   // -shelldebug only (0 in play)
                 float3 n = TransformObjectToWorldNormal(v.normalOS);
@@ -1282,7 +1336,9 @@ Shader "MountainPlanner/Terrain"
             {
                 ClipToRing(i.positionWS);
                 #if defined(_SNOW_SHELL)
-                if (_ShellDebug < 0.5) clip(SnowLiftAt(i.positionWS) - ShellMinMetres);
+                float into, lift;
+                float shown = SnowShownPixel(i.positionWS, i.body.x, i.body.yz, into, lift);
+                if (_ShellDebug < 0.5) clip(shown - ShellMinMetres);
                 #endif
                 return 0;
             }
@@ -1303,19 +1359,22 @@ Shader "MountainPlanner/Terrain"
             #pragma multi_compile_local _ _SNOW_SHELL
             #pragma multi_compile_instancing
             #pragma instancing_options assumeuniformscaling nomatrices nolightprobe nolightmap
-            struct Attributes { float4 positionOS : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; };
+            struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; float3 body : TEXCOORD1; };   // fill, the lift's slope
 
             Varyings Vert(Attributes v)
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
                 float3 n = 0;
-                float2 uv = 0;
+                float2 uv = v.uv;
                 TerrainInstancing(v.positionOS, n, uv);
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.body = 0;
                 #if defined(_SNOW_SHELL)
-                o.positionWS.y += SnowLiftAt(o.positionWS);   // task 4.07 PR A3: the shell's lift, as the picture
+                SnowBody body = SnowBodyAt(o.positionWS, uv, 0, true);   // task 4.07 PR A3, 4.08 PR C-a: the shell's lift, as the picture
+                o.positionWS.y += body.lift;
+                o.body = float3(body.fill, body.grad);
                 #endif
                 o.positionWS.y += _ShellForce;   // -shelldebug only (0 in play)
                 o.positionCS = TransformWorldToHClip(o.positionWS);
@@ -1326,7 +1385,9 @@ Shader "MountainPlanner/Terrain"
             {
                 ClipToRing(i.positionWS);
                 #if defined(_SNOW_SHELL)
-                if (_ShellDebug < 0.5) clip(SnowLiftAt(i.positionWS) - ShellMinMetres);
+                float into, lift;
+                float shown = SnowShownPixel(i.positionWS, i.body.x, i.body.yz, into, lift);
+                if (_ShellDebug < 0.5) clip(shown - ShellMinMetres);
                 #endif
                 return 0;
             }
