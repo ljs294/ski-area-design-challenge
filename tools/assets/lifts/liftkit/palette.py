@@ -46,6 +46,8 @@ CLASSES = [
     # the Sessellift G8 cabin's benches (task 4.24, Gate 2): a matte warm light grey, as painted grey in the shaded
     # cabin read navy from the sky's reflection
     ("cabin_grey", "#A9A59D", 0, 0.12),
+    # the CSE Super Lynx fan gun's barrel (task 4.33, Gate 2): gloss black paint, as photographed
+    ("gloss_black", "#161719", 0, 0.78),
 ]
 INDEX = {name: i for i, (name, *_) in enumerate(CLASSES)}
 

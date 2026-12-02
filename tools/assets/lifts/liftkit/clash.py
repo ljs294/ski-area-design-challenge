@@ -108,8 +108,10 @@ def sweep(a, limit=60.0, step=1.0, tol=0.1, flush=0.001):
         if export.spins(name, piv):
             result[name] = {"range": [-180.0, 180.0], "by": ["spins", "spins"]}
             continue
-        if piv.get("plumb") or piv.get("follow"):   # turned by the game to hang plumb or to follow its train: no range
-            result[name] = {"range": [-180.0, 180.0], "by": ["plumb" if piv.get("plumb") else "follows"] * 2}
+        if piv.get("plumb") or piv.get("follow") or piv.get("aim"):   # turned by the game to hang plumb, to follow its
+            # train or to point at another part (a fan gun's tilt spring at the head's lug): no range
+            by = "plumb" if piv.get("plumb") else "aimed" if piv.get("aim") else "follows"
+            result[name] = {"range": [-180.0, 180.0], "by": [by, by]}
             continue
         u, v, w = piv["axis"]
         axis = Vector((v, w, u)).normalized()

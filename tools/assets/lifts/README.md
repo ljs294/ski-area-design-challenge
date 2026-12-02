@@ -220,6 +220,45 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
 - **Lance lengths:** one module builds all three (`MODULES` maps each id to the module and its variant); the head
   rides on the pipe's end, and the channel stops 5 ft short of it.
 
+## CSE Super Lynx fan gun (task 4.33)
+
+| Asset | Origin | What it is |
+|---|---|---|
+| `cse_super_lynx_head` | on the barrel's axis at the pivot | the barrel head: a gloss-black barrel (taper, lap seam, a constant middle, a bell to a thin lip; no livery band, owner 2026-11-30), the 30-nozzle ring, the domed guard (rim, two cross bars, a bold 10 × 10 grid), the motor, the 7-blade propeller and the fittings (plug, cable, ring tees, feed hoses into the curved valve bank, blue hoses, the seated water valve, rear water hose and coupling, pivot blocks, tilt and lifting lugs) |
+| `cse_super_lynx_carriage` | on the ground under the head's pivot | the wheeled carriage with the shared equipment: a galvanised A-frame (a square front cross tube, two members from its ends to an apex under the control box, a single beam to a plug-in tail with a steerable castor on a drawbar), three smooth, big wheels on dished rims (tycoon: 600 × 290 against the photo's 530 × 254), a round front bar, three side-wind jacks in their sleeves, and the two side frames (formed-plate hook, bolted cover plates, pivot plate) that carry the head's pivot |
+
+- **Mounts and equipment:** the same head goes on a carriage or on a tower (build 3), with the same equipment:
+  the air compressor lying across under a sloped stainless shield (a fan cowl, a finned motor with its terminal box, a bell housing, a drum of ring fins, the compressor's body, a dark intake cap), a low panel behind, the control box
+  (isolator, buttons, e-stop, a blank number plate), the hanger rail, the beacon, the work light and the power
+  cable to a red plug. `assets/cse_super_lynx_equipment.py` is a library, not an asset: it draws every part kind of
+  the spec's `carriage` block (tube, rhs, box, wheel, plate, quad, loop, cyl, lathe) and builds the equipment into a mount
+  at a `Place`. The carriage's frame is the asset's own (x forward, y the gun's right, z up), so nothing flips.
+- **Head on the carriage:** the head sits on the carriage's `head` socket and only tilts there, about V (`tiltMin`
+  to `tiltMax` degrees in `dims`, `restTilt` at rest); its heading is the placement's yaw. The tilt spring and its rod
+  are the carriage's moving part `spring`, drawn to the head's lug at the rest tilt, on a pivot at `tilt_base` (its
+  free end at `tilt_top`) flagged `"aim": true`: the game points it at the lug and stretches it as the head tilts, so
+  the clash sweep gives it no range (as a plumb part). `power` is the plug's free end; the water goes to the head's
+  `hose` socket.
+- **In Unity (Gate 3):** `LiftImport` keeps `spin` (`LiftRig.PivotSpins`) and an asset's numeric `dims`
+  (`LiftRig.Dim`). `Presentation/Lifts/FanGun.Assemble` puts the head on a placed carriage, joins its renderers to the
+  carriage's LODGroup (the gun switches detail together at the carriage's distances), tilts it within the carriage's
+  range (`Tilt`, the spring following) and can turn the propeller (`Spin`, unused for now: the Lab's propellers stand
+  still, owner 2026-11-30); neither allocates. The Lift Lab shows it on
+  Shift+7 (close up, a row at 0 to 30 degrees, the SLE guns for scale) and Shift+8 (60 guns, the benchmark field):
+  demo 174. Placing fan guns on the mountain is the placement task's.
+- **Catalog:** `cse_super_lynx.json`'s `catalog` names the gun: maker CSE, "Super Lynx" (the carriage stands for the
+  whole gun) and "Super Lynx head".
+- **Whole-gun check:** `build_lifts.WHOLES` lists the assets drawn together as one thing. When all of a set build in
+  one run, their triangles per LOD, summed, must fit the kind's budget; a run with only one of them skips the check.
+- **Carriage spec:** the `carriage` block of `cse_super_lynx.json`, in mm.
+- **Spec:** `cse_super_lynx.json`, in mm: u back from the datum (the ring sits at `ring.u`), lat + the gun's right, vert
+  + up; clock angles seen from the rear. Fittings are tubes, boxes, prisms and arcs (a curved block on the skin). The asset's U is (pivot.u − u): one axis flips (det −1), so the gun's right stays +V.
+- **Kind `fangun`:** the whole gun's budget (7,600 / 1,340 / 120 / 16); the head takes 4,200 / 840 / 80 / 8 (the build fails past
+  it) and its mount, the carriage or the tower with the equipment, 3,400 / 500 / 44 / 8 (the same); shadows to 150 m, as the guns stand on towers. The propeller (`pivot_prop`) spins on U (exported as `"spin": true`), centred: each blade's tip
+  corners sit on the tip circle 180/(2n)° either side of the blade, so an odd blade count keeps the bounds centred.
+- **Hoses:** the drawings route hoses at their real thickness; the game draws them 1.3× (tycoon), so the build pushes
+  every hose's centre line out to clear the barrel (`clear_of_barrel`).
+
 ## Monta FG4 (LP20)
 
 | Asset | Origin | What it is |

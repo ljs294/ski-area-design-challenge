@@ -239,6 +239,12 @@ namespace MountainPlanner.Editor
             rig.PivotParents = pivots.Select(p => p.Value["parent"]?.Type == JTokenType.String ? names.IndexOf((string)p.Value["parent"]) : -1).ToArray();
             rig.PivotHinged = pivots.Select(p => (bool?)p.Value["hinge"] ?? false).ToArray();
             rig.PivotRange = pivots.Select(p => p.Value["range"] is JArray r ? new Vector2((float)r[0], (float)r[1]) : new Vector2(-180f, 180f)).ToArray();
+            // task 4.33: the parts that spin freely (a fan gun's propeller), and the build's numbers (the carriage's tilt range)
+            rig.PivotSpins = pivots.Select(p => (bool?)p.Value["spin"] ?? false).ToArray();
+            var dims = (info["dims"] as JObject)?.Properties()
+                .Where(p => p.Value.Type == JTokenType.Integer || p.Value.Type == JTokenType.Float).ToList() ?? new List<JProperty>();
+            rig.DimNames = dims.Select(p => p.Name).ToArray();
+            rig.DimValues = dims.Select(p => (float)p.Value).ToArray();
             // The FBX carries the pivots flat (Blender's FBX export misplaces a third level of nesting); nest them here,
             // keeping their places, so turning a pivot carries everything under it.
             for (int i = 0; i < pivots.Count; i++)
