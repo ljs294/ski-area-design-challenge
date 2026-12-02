@@ -708,6 +708,98 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
+        public void TheFanGunsTowerFits()
+        {
+            // Task 4.33 Gate 3: the platform tower's head socket on the mast's axis at the pivot's height, riding the swivel
+            // (about +Y on the axis, its stop 150 degrees wide, parked in the middle: Rev I); the spring, the power lead's tilt part and the junction box on
+            // the swivel too, the hose's end riding the tilt; the free hose a flexing part at its clip, its baked shapes all
+            // there and all starting on the clip; at rest the tower's hose end where the head's tower version's own hose ends.
+            // The tower model imports readable (the game bends the hose's meshes); no other lift model does.
+            var tower = Prefabs().FirstOrDefault(p => p.name == "cse_super_lynx_tower");
+            var head = Prefabs().FirstOrDefault(p => p.name == "cse_super_lynx_head_tower");
+            Assert.That(tower, Is.Not.Null, "the tower is imported");
+            Assert.That(head, Is.Not.Null, "the head's tower version is imported");
+            var t = tower.GetComponent<LiftRig>();
+            var h = head.GetComponent<LiftRig>();
+            Assert.That(t.Kind, Is.EqualTo("fangun"));
+            Assert.That(h.Kind, Is.EqualTo("fangun"));
+            Assert.That(t.Maker + " " + t.CatalogName, Is.EqualTo("CSE Super Lynx tower"));
+            Assert.That(h.Maker + " " + h.CatalogName, Is.EqualTo("CSE Super Lynx head"));
+            Vector3 At(Transform x) => tower.transform.InverseTransformPoint(x.position);
+
+            var socket = At(t.Socket("head"));
+            Assert.That(new Vector2(socket.x, socket.z).magnitude, Is.LessThan(Mm), "the head socket on the mast's axis");
+            Assert.That(socket.y, Is.EqualTo(t.Dim("pivotZ", float.NaN) / 1000f).Within(Mm), "at the pivot's height");
+            Assert.That(socket.y, Is.EqualTo(5.5f).Within(0.01f));
+            var swivel = t.Pivot("swivel");
+            Assert.That(swivel, Is.Not.Null, "the swivel is a moving part");
+            int si = Array.IndexOf(t.Pivots, swivel);
+            Assert.That(Vector3.Dot(t.PivotAxes[si].normalized, Vector3.up), Is.GreaterThan(0.999f), "it turns about +Y");
+            var sw = At(swivel);
+            Assert.That(new Vector2(sw.x, sw.z).magnitude, Is.LessThan(Mm), "on the mast's axis");
+            float yawMin = t.Dim("yawMin", float.NaN), yawMax = t.Dim("yawMax", float.NaN);
+            Assert.That(yawMin, Is.EqualTo(-125f), "Rev I: toward the basket the hose stops it at +25");
+            Assert.That(yawMax, Is.EqualTo(25f));
+            Assert.That(t.Dim("parkYaw", float.NaN), Is.EqualTo((yawMin + yawMax) / 2f), "parked in the middle (owner, Rev I)");
+            Assert.That(t.Dim("tiltMin", float.NaN), Is.EqualTo(0f));
+            Assert.That(t.Dim("tiltMax", float.NaN), Is.EqualTo(30f));
+            Assert.That(t.Dim("restTilt", float.NaN), Is.EqualTo(15f));
+            foreach (string s in new[] { "head", "power", "air_out", "tilt_base", "tilt_top" })
+                Assert.That(t.Socket(s).IsChildOf(swivel), s + " rides the swivel");
+            Assert.That(t.Pivot("spring").IsChildOf(swivel), "the spring rides the swivel");
+            var tilt = t.Pivot("tilt");
+            Assert.That(tilt.IsChildOf(swivel), "the power lead's tilt part rides the swivel");
+            Assert.That(t.Socket("hose_end").IsChildOf(tilt), "the hose's end rides the tilt");
+            Assert.That((At(tilt) - socket).magnitude, Is.LessThan(Mm), "the tilt part turns about the head's pivot");
+
+            var hose = t.Pivot("hose");
+            Assert.That(hose, Is.Not.Null, "the free hose is a flexing part");
+            Assert.That(hose.IsChildOf(swivel), Is.False, "it hangs from the mast, not the swivel");
+            var clip = At(t.Socket("hose_clip"));
+            Assert.That((At(hose) - clip).magnitude, Is.LessThan(Mm), "its pivot at the clip");
+            Assert.That(t.Dim("hoseGridSwivel", float.NaN), Is.EqualTo(5f));
+            Assert.That(t.Dim("hoseGridTilt", float.NaN), Is.EqualTo(5f));
+            var park = t.Path("hose_park");
+            Assert.That(park, Is.Not.Null.And.Length.GreaterThan(10), "its park shape");
+            int shapes = 0;
+            int parkStep = Mathf.RoundToInt((t.Dim("parkYaw", float.NaN) - yawMin) / 5f);
+            for (int i = 0, s = (int)yawMin; s <= yawMax; i++, s += 5)
+                for (int j = 0, a = 0; a <= 30; j++, a += 5)
+                {
+                    var shape = t.Path(MountainPlanner.Presentation.Lifts.FlexHose.ShapeName(i, j));
+                    Assert.That(shape, Is.Not.Null, $"the hose's shape at swivel {s}, tilt {a}");
+                    Assert.That(shape.Length, Is.EqualTo(park.Length), "every shape has the park shape's points");
+                    Assert.That((shape[0] - clip).magnitude, Is.LessThan(Mm), $"starts on the clip (swivel {s}, tilt {a})");
+                    shapes++;
+                }
+            Assert.That(shapes, Is.EqualTo(217));
+            Assert.That((t.Path(MountainPlanner.Presentation.Lifts.FlexHose.ShapeName(parkStep, 3))[park.Length - 1] - park[park.Length - 1]).magnitude, Is.LessThan(Mm), "parked at the rest tilt");
+            var end = At(t.Socket("hose_end"));
+            var own = socket + h.Socket("hose").localPosition;   // at rest (swivel and tilt 0) the head sits unturned on its socket
+            Assert.That((end - own).magnitude, Is.LessThan(Mm), "the free hose ends where the barrel's own hose ends");
+            Assert.That(Enumerable.Range(0, t.Pivots.Length).Count(t.Spins), Is.Zero, "nothing on the tower spins");
+
+            foreach (var prefab in new[] { tower, head })
+            {
+                Assert.That(prefab.GetComponent<LiftRig>().LiveryRenderers, Is.Empty, prefab.name);
+                foreach (var f in prefab.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var uv1 = new List<Vector2>();
+                    f.sharedMesh.GetUVs(1, uv1);
+                    Assert.That(uv1.All(v => v.y < 0.5f), f.name + " carries no livery (UV1 y)");
+                }
+            }
+            foreach (var prefab in Prefabs())
+            {
+                var filter = prefab.GetComponentInChildren<MeshFilter>(true);
+                if (filter == null || filter.sharedMesh == null) continue;
+                var importer = AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(filter.sharedMesh)) as ModelImporter;
+                if (importer == null) continue;
+                Assert.That(importer.isReadable, Is.EqualTo(prefab.name == "cse_super_lynx_tower"), prefab.name + " imports readable only if the game bends it");
+            }
+        }
+
+        [Test]
         public void TheG8CabinHangsCentredUnderTheRopeWithEightSeats()
         {
             // Task 4.24: the cabin on the D6's grip, its hanger hinged across the rope, eight seats riding with it on two

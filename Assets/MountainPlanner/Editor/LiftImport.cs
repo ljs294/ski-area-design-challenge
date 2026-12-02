@@ -56,7 +56,7 @@ namespace MountainPlanner.Editor
                 var info = (JObject)asset.Value;
                 string fbx = $"{Root}/Models/{(string)info["fbx"]}";
                 var importer = (ModelImporter)AssetImporter.GetAtPath(fbx) ?? throw new FileNotFoundException(fbx);
-                ConfigureModel(importer, materials);
+                ConfigureModel(importer, materials, Flexes(info));
                 importer.SaveAndReimport();
                 prefabs.Add(BuildPrefab(asset.Name, info, fbx, (JObject)budgets[(string)info["kind"]], spec));
             }
@@ -157,7 +157,12 @@ namespace MountainPlanner.Editor
             return m;
         }
 
-        static void ConfigureModel(ModelImporter importer, Dictionary<string, Material> materials)
+        /// <summary>True when the asset has a part the game re-shapes (a pivot flagged <c>flex</c>: the fan gun tower's free
+        /// hose, task 4.33 Gate 3): its model imports readable, so the game can read and bend its meshes in a player.</summary>
+        static bool Flexes(JObject info) =>
+            ((JObject)info["pivots"]).Properties().Any(p => (bool?)p.Value["flex"] ?? false);
+
+        static void ConfigureModel(ModelImporter importer, Dictionary<string, Material> materials, bool readable)
         {
             importer.globalScale = 1;
             importer.useFileScale = true;
@@ -166,7 +171,7 @@ namespace MountainPlanner.Editor
             importer.importTangents = ModelImporterTangents.CalculateMikk;
             importer.weldVertices = true;
             importer.meshCompression = ModelImporterMeshCompression.Off;
-            importer.isReadable = false;
+            importer.isReadable = readable;   // only a model the game re-shapes (Flexes); the rest keep no CPU copy
             importer.generateSecondaryUV = false;
             importer.preserveHierarchy = true;
             importer.importAnimation = false;

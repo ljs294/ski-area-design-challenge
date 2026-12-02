@@ -227,18 +227,23 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
 | `cse_super_lynx_head` | on the barrel's axis at the pivot | the barrel head: a gloss-black barrel (taper, lap seam, a constant middle, a bell to a thin lip; no livery band, owner 2026-11-30), the 30-nozzle ring, the domed guard (rim, two cross bars, a bold 10 × 10 grid), the motor, the 7-blade propeller and the fittings (plug, cable, ring tees, feed hoses into the curved valve bank, blue hoses, the seated water valve, rear water hose and coupling, pivot blocks, tilt and lifting lugs) |
 | `cse_super_lynx_carriage` | on the ground under the head's pivot | the wheeled carriage with the shared equipment: a galvanised A-frame (a square front cross tube, two members from its ends to an apex under the control box, a single beam to a plug-in tail with a steerable castor on a drawbar), three smooth, big wheels on dished rims (tycoon: 600 × 290 against the photo's 530 × 254), a round front bar, three side-wind jacks in their sleeves, and the two side frames (formed-plate hook, bolted cover plates, pivot plate) that carry the head's pivot |
 
-| `cse_super_lynx_tower` | on the snow at the mast's axis | the platform tower: a round galvanised pipe mast (220) on a round concrete pier that just breaks the snow, a flange and slewing ring at its top, a swivel saddle with one slim round-tube U to the head's pivot at 5.5 m, a grated basket beside the mast (gun's right) with its top rail just under the barrel, round-bar U step loops welded up the pipe's front ending under the deck, the shared equipment low (compressor under its little shroud at 0.8 m, the control box at 1.25 m, the beacon and work light on the U's left arm), and one blue insulated water hose from a fixed cam inlet at 1 m, clipped up the mast's left side to 2 m, then hanging free beside the mast to the barrel, where it carries straight on as the barrel's own hose (`cse_super_lynx_head_tower`) |
+| `cse_super_lynx_tower` | on the snow at the mast's axis | the platform tower: a round galvanised pipe mast (220) on a round concrete pier that just breaks the snow, a flange and slewing ring at its top, a swivel saddle with one slim round-tube U to the head's pivot at 5.5 m, a grated basket beside the mast (the gun's left, Rev I) with its top rail just under the barrel, round-bar U step loops welded up the pipe's front ending under the deck, the shared equipment low (compressor under its little shroud at 0.8 m, the control box at 1.25 m, the beacon and work light on the U's left arm), and one blue insulated water hose from a fixed cam inlet at 1 m, clipped up the mast's left side to 2 m, behind the mast (Rev I), then hanging free to the barrel, where it carries straight on as the barrel's own hose (`cse_super_lynx_head_tower`) |
 | `cse_super_lynx_head_tower` | on the barrel's axis at the pivot | the head's tower version (owner, Gate 2 mark-up 2026-12-01): the head with its rear water hose in the tower's blue hose back under the barrel to a clamp on the flare's lip, and no cam coupling, ferrule or pull rings; built from the head with the edits in the spec's `tower.head` block (`drop`, `replace`, `add`, `hose_end`). Its `hose` socket is that hose's end, where the tower's free hose carries on along `hoseEndDir*`, so the two read as one hose; the carriage keeps `cse_super_lynx_head` |
 
 - **On the tower:** moving parts `swivel` (about W at the slewing ring; the head, `power` and `air_out` ride it; the
-  game keeps it inside the stop, `yawMin` to `yawMax` degrees in `dims`, park 0; its pivot's opt-in `reach` makes the
+  game keeps it inside the stop, `yawMin` to `yawMax` degrees in `dims` (−125 to +25), parked in its middle at `parkYaw`
+  (−50; owner, Rev I: toward the basket the hose stops it at +25, so at park the basket sits ahead of the left pivot); its pivot's opt-in `reach` makes the
   clash sweep run to the stop's far end both ways instead of the usual 60), `spring` (as the carriage's, on the
   swivel), `tilt` (the head's power lead: it rides the head's tilt about V at the
   pivot, drawn at tilt 0; nose up is negative in Unity degrees) and `hose`, flagged `"flex": true`: the free water hose,
   drawn at park and the rest tilt (`paths.hose_park`), which the game re-shapes, taut, between `hose_clip` (fixed,
   leaving straight up) and `hose_end` (on `tilt`, at the head's tower version's `hose` socket, leaving along
   `hoseEndDir*`, as that head's own hose ends); its length changes with the pose, so
-  it stops nothing in the clash sweep. The equipment parts come placed in the spec's `tower` block (its `units`: the
+  it stops nothing in the clash sweep. Its shapes are baked (Gate 3): the spec's `tower.hose_table` holds the taut
+  hose at every swivel and tilt on a grid (5° by 5° over the stop and the tilt range, 13 points each), solved
+  locally by the same solver as the review renders and checked there at every grid pose and every cell's centre (the
+  blend the game draws). The build writes each as a path `hose_s<i>_t<j>`, by grid index from `yawMin` and `tiltMin` (and `hose_park`), smoothed as the
+  LOD0 tube is, plus dims `hoseGridSwivel` and `hoseGridTilt`. The equipment parts come placed in the spec's `tower` block (its `units`: the
   compressor and box turned 180°), so the shared library is unchanged and the carriage builds byte-identical.
 - **Mounts and equipment:** the head goes on a carriage, its tower version on a tower (build 3), with the same equipment:
   the air compressor lying across under a sloped stainless shield (a fan cowl, a finned motor with its terminal box, a bell housing, a drum of ring fins, the compressor's body, a dark intake cap), a low panel behind, the control box
@@ -259,6 +264,16 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
   still, owner 2026-11-30); neither allocates. The Lift Lab shows it on
   Shift+7 (close up, a row at 0 to 30 degrees, the SLE guns for scale) and Shift+8 (60 guns, the benchmark field):
   demo 174. Placing fan guns on the mountain is the placement task's.
+- **The tower in Unity (Gate 3):** `FanGun.HeadFor` pairs each mount with its head (the tower always carries the head's
+  tower version). On the tower the head goes under the `swivel` pivot (the pivot its `head` socket rides);
+  `Swivel`/`Aim` keep the swivel inside `yawMin`..`yawMax` (a positive turn takes the head's rear round through its
+  left, as the build counts it), `Tilt` also turns the `tilt` part, and `Presentation/Lifts/FlexHose` re-shapes the free
+  hose: the four nearest baked shapes blended point by point, both ends moved onto `hose_clip` and `hose_end`, and every
+  vertex of the hose's LOD0 and LOD1 meshes laid at its place along the new centreline and round it (frames carried
+  from the clip). It runs only when the aim changes and allocates nothing. `LiftImport` imports a model readable only
+  when its asset has a `flex` pivot (the Lab is a player, which can't read a mesh otherwise). The Lift Lab shows the
+  tower on Shift+9 (close up at park, a row across the stop, the carriage for scale; `,` `.` swivel, `[` `]` tilt,
+  `/` sweeps from park through the stop and tilt) and Shift+0 (60 towers, a benchmark field).
 - **Catalog:** `cse_super_lynx.json`'s `catalog` names the gun: maker CSE, "Super Lynx" (the carriage stands for the
   whole gun), "Super Lynx head" (both heads) and "Super Lynx tower".
 - **Whole-gun check:** `build_lifts.WHOLES` lists the assets drawn together as one thing. When all of a set build in

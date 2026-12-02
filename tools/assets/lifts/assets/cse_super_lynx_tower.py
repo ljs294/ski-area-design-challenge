@@ -15,7 +15,7 @@ mark-ups (Rev H), 2026-12-01 PT.
 Dimensions: the "tower" block of cse_super_lynx.json, generated from the local spec (mm; x forward, the way the gun
 fires at park; y the gun's right; z up; origin on the snow at the mast's axis). The asset's frame is the same (U, V,
 W). Moving parts:
-  swivel  turns about W at the slewing ring, inside the stop (dims yawMin..yawMax; park 0); the head rides it.
+  swivel  turns about W at the slewing ring, inside the stop (dims yawMin..yawMax; park parkYaw); the head rides it.
   spring  the tilt spring and its rod (on the swivel), aimed at the head's lug, as on the carriage.
   tilt    rides the head's tilt about V at the pivot (the head's power lead); drawn at tilt 0, as the head is.
   hose    the free water hose, drawn at park and the rest tilt; the game re-shapes it, taut, between its sockets
@@ -224,7 +224,7 @@ def build(spec, lod, stage):
     hose = t["hose"][0]
     if mbs["swivel"].tri_count():
         a.parts["swivel"] = mbs["swivel"]
-        # the clash sweep reaches the stop's far end both ways (its asymmetric 0..150 is in dims yawMin/yawMax)
+        # the clash sweep reaches the stop's far end both ways (the stop itself is in dims yawMin/yawMax, park parkYaw)
         a.pivots["swivel"] = {"pos": tuple(yaw_at), "axis": tuple(W), "reach": float(max(abs(v) for v in pv["yaw_range_deg"]))}
     if ends:
         a.parts["spring"] = mbs["spring"]
@@ -235,8 +235,25 @@ def build(spec, lod, stage):
     if mbs["hose"].tri_count():
         a.parts["hose"] = mbs["hose"]
         a.pivots["hose"] = {"pos": tuple(P.p(hose["clip"]["at"])), "axis": tuple(W), "flex": True}
-        # its shape parked (swivel 0, the rest tilt): it ends at hose_end turned to the rest tilt
-        a.paths = {"hose_park": [tuple(P.p(q)) for q in find(t["parts"], hose["name"])["pts"]]}
+        # its centreline as drawn (smoothed as the LOD0 tube is): parked (dims parkYaw, the rest tilt), where its meshes are
+        # built, and (Gate 3) at every pose of the baked table, hose_s<i>_t<j> by grid index from yawMin and tiltMin (the
+        # stop runs both sides of 0); the game blends the four nearest
+        def drawn(pts):
+            q = [P.p(p) for p in pts]
+            for _ in range(ROUND[hose["name"]][1]):
+                q = eq.chaikin(q)
+            return [tuple(v) for v in q]
+        a.paths = {"hose_park": drawn(find(t["parts"], hose["name"])["pts"])}
+        tab = t["hose_table"]
+        (s0, s1, ds), (t0, t1, dt) = tab["swivel"], tab["tilt"]
+        assert (s0, s1) == tuple(pv["yaw_range_deg"]) and (t0, t1) == tuple(pv["tilt_deg"]), "the hose table covers the stop and the tilt"
+        k = 0
+        for i, sw in enumerate(range(s0, s1 + 1, ds)):
+            for j, tl in enumerate(range(t0, t1 + 1, dt)):
+                a.paths[f"hose_s{i:02d}_t{j:02d}"] = drawn(tab["shapes"][k])
+                k += 1
+        assert k == len(tab["shapes"]), f"the hose table has {len(tab['shapes'])} shapes, its grid {k}"
+        a.dims.update({"hoseGridSwivel": ds, "hoseGridTilt": dt})
     so = t["sockets"]
     a.sockets = {
         "head": tuple(P.p(so["head"]["at"])),               # the head's pivot: it tilts about V here, and turns with the swivel
