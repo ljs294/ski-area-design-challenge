@@ -326,6 +326,8 @@ namespace MountainPlanner.App
                 StartWeatherLook(args);    // -wxlook <look>, -wxshots <folder>, -wxdemo, bisect switches (MountainViewer.WeatherLook.cs, task 4.06)
                 StartWaterShots(args);     // -watershots <folder> (MountainViewer.WaterShots.cs, task 4.14)
                 StartSnowShots(args);      // -snowshots <folder> (MountainViewer.SnowShots.cs, task 4.15 PR B)
+                StartGunLine(args);        // -gunline (MountainViewer.GunLine.cs, task 4.16 round 2)
+                StartGunShots(args);       // -gunshots <folder> (MountainViewer.GunShots.cs, task 4.16 round 2)
                 StartLakeReport(args);     // -lakereport <folder> (MountainViewer.Lakes.cs, task 4.09)
                 StartSnowLapse(args);      // -snowlapse <folder> [-snowdays N] (MountainViewer.SnowLapse.cs, task 4.07 PR A2)
                 StartWhaleReport(args);    // -gunwhale: what became of it, once the snow is in (MountainViewer.GunWhale.cs)
@@ -727,6 +729,7 @@ namespace MountainPlanner.App
             TickNetwork(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);      // task P3-10
             TickSnowView(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);     // task 4.15
             TickBuildingsView();    // task 4.32
+            TickSnowGuns();         // task 4.16: the guns and their plumes
             TickTraffic(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);      // task 4.13 PR C (SN-31)
             TickCatchment(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);    // task P3-10, NT16
             TickGroomMap(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);     // task 4.25 PR B

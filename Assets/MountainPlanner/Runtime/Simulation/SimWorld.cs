@@ -776,6 +776,7 @@ namespace MountainPlanner.Simulation
             HashSources(ref h);
             HashGrooming(ref h);   // task 4.25: only once a fleet came
             HashGrass(ref h);      // task 4.29: only once a layout had trails
+            HashGuns(ref h);       // task 4.16: only once a network had guns
             return h.Value;
         }
     }

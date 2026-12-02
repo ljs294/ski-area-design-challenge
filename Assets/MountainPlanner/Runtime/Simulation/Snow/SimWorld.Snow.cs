@@ -171,6 +171,7 @@ namespace MountainPlanner.Simulation
             var prof = Profile;
             long l0 = prof?.Now ?? 0;
             Snow.Land();
+            LandGunSnow();   // task 4.16: the guns' water for the hour, as machine made snow on the landed field
             FineAllDue();   // task 4.08: the hour's fine snow (job, wear, grooming) to the screen
             CollectRunoff();   // WS-04 (task 4.14 PR B): the landed hour's runoff into the sources
             RollSnowLedger((int)(_snowHour / 24));

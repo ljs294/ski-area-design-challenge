@@ -791,6 +791,57 @@ namespace MountainPlanner.Tests
             Assert.That(sh, Is.LessThan(sl), "a heavy pass evens more");
         }
 
+        /// <summary>
+        /// SN-23 v5 (task 4.16, owner 2026-12-01: "a grooming push should smooth the snow out to an even thickness"): a 13 ft
+        /// whale across a 2 ft run (over the till's 10 ft limit) is pushed out along it and across its width: the peak falls
+        /// to under half, every station is one depth across, the snow beside it rises, and no water is made or lost.
+        /// </summary>
+        [Test]
+        public void TS31_APushSpreadsAWhaleToAnEvenThickness()
+        {
+            var w = World(600, Layout(Run(11, 150_000, neverGroom: true)));
+            w.JoinSnow();
+            var fine = w.FineSnow; var L = fine.Layout;
+            const int From = 300_000, To = 312_000;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0 || L.AlongMm[f] < From || L.AlongMm[f] >= To) continue;
+                long depth = fine.DepthUm(f) + 4_000_000;
+                fine.Swe[f] += 4_000_000 * 400 / 1000;   // 4 m of 400 kg/m³ machine snow
+                fine.Density[f] = (ushort)((long)fine.Swe[f] * 1000 * FineSnow.DensityOne / depth);
+                fine.Type[f] = (byte)SnowType.MM;
+            }
+            long before = TrailWater(w, 0);
+            long Peak() { long m = 0; for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) m = Math.Max(m, fine.DepthUm(f)); return m; }
+            long Mean(int a0, int a1)
+            {
+                long s = 0; int n = 0;
+                for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0 && L.AlongMm[f] >= a0 && L.AlongMm[f] < a1) { s += fine.DepthUm(f); n++; }
+                return s / Math.Max(1, n);
+            }
+            long peak0 = Peak(), beside0 = Mean(To + 10_000, To + 20_000);
+            Assert.That(w.GroomTrail(0, GroomStrength.Heavy(Pacing.Default)), Is.True);
+            long peak1 = Peak(), beside1 = Mean(To + 10_000, To + 20_000);
+            // Across the width at each station (a fine cell of along): the spread of depths.
+            var lo = new System.Collections.Generic.Dictionary<int, long>(); var hi = new System.Collections.Generic.Dictionary<int, long>();
+            int st = L.FineMetres * 1000;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0 || (fine.Flags[f] & FineSnow.GroomMask) == 0) continue;
+                int a = L.AlongMm[f] / st;
+                long d = fine.DepthUm(f);
+                lo[a] = lo.TryGetValue(a, out long x) ? Math.Min(x, d) : d;
+                hi[a] = hi.TryGetValue(a, out long y) ? Math.Max(y, d) : d;
+            }
+            long across = 0; foreach (var kv in lo) across = Math.Max(across, hi[kv.Key] - kv.Value);
+            Say($"[push] peak {peak0 / 1000} -> {peak1 / 1000} mm; 10-20 m past the whale {beside0 / 1000} -> {beside1 / 1000} mm; " +
+                $"widest spread across a station {across / 1000} mm");
+            Assert.That(TrailWater(w, 0), Is.EqualTo(before), "a push moves water, never makes or loses it");
+            Assert.That(peak1, Is.LessThan(peak0 / 2), "the whale is pushed out");
+            Assert.That(beside1, Is.GreaterThan(beside0 + 100_000), "onto the snow beside it");
+            Assert.That(across, Is.LessThan(50_000), "one depth across the run");
+        }
+
         [Test]
         public void TS04_TheGroomerSkipsSnowTooThinToWork()
         {
@@ -961,7 +1012,7 @@ namespace MountainPlanner.Tests
             Assert.That(fold, Is.EqualTo(TrailWeeksFold), "a behaviour change to the trail snow needs an approved re-pin");
         }
 
-        public const ulong TrailWeeksFold = 0x4E19A3972C67AA62UL;   // re-pinned at 4.08 B2a (Pacing v18, 2026-11-26: SN-17 v4 moguls by the pitch along the trail from 20 % (a quarter at 30 %), the per-type hardness table, a quarter on the corduroy, filled by the new snow's depth; SN-14 v4 hard pack skied IcePasses 800 more to icy, icy stays icy; MogulsPerKPasses 6500 by the owner's option A and MogulTrackMm 4000, the trail width's share; owner OK with plans v8 and v9 2026-11-26), over 0x7A453C659807B2C7; re-pinned at 4.08 PR A (SN-14 v4: fresh snow grooms to packed powder until the third night, moguls wait for the groomed finish to go; Pacing v17; owner OK 2026-11-23, on top of 4.29 PR A), over 0x62197B8D9218ADBE; re-pinned at 4.29 PR A (Pacing v16 and the trails' grass in the hash, SN-35; new natural trails in December, so no trail's cover depth moved; owner OK 2026-11-23), over 0xD00925FABA993975; re-pinned at 4.25 PR B round 4 (GO-03 v2 equal 8 h shifts, GO-04 v2 winch share, late runs on the soonest lane; owner OK 2026-11-21), over 0x87B11B92A5CD715D; re-pinned at 4.25 PR B round 2 (was 0x1474E971F2922E36: GO-16 v2 full-length passes, carry-over and passes on the way, GroomPassMm; owner OK 2026-11-21); at 4.25 PR B (was 0xA17651701A2CAF90: GO-15 drives and GO-16 partial grooming from the nearer end, the report at the opening, Pacing v15; owner OK 2026-11-21); at 4.25 (was 0x58F8E603EB371FE1: two dev groomers work the shifts, Pacing v14; owner OK 2026-11-20)
+        public const ulong TrailWeeksFold = 0x60A6F38D6898D167UL;   // re-pinned at 4.16 commit 2 (Pacing v19: GunSnowDensityKg 400, GunWindLimitMph 25, SN-23 v5 push GroomReachMm 60960 and GroomBlend 1000; no snowmaking network here, so only the table's hash moves it: with the v18 table it folds to the old value; owner OK pending at the demo 138 review, 2026-12-01), over 0x4E19A3972C67AA62; re-pinned at 4.08 B2a (Pacing v18, 2026-11-26: SN-17 v4 moguls by the pitch along the trail from 20 % (a quarter at 30 %), the per-type hardness table, a quarter on the corduroy, filled by the new snow's depth; SN-14 v4 hard pack skied IcePasses 800 more to icy, icy stays icy; MogulsPerKPasses 6500 by the owner's option A and MogulTrackMm 4000, the trail width's share; owner OK with plans v8 and v9 2026-11-26), over 0x7A453C659807B2C7; re-pinned at 4.08 PR A (SN-14 v4: fresh snow grooms to packed powder until the third night, moguls wait for the groomed finish to go; Pacing v17; owner OK 2026-11-23, on top of 4.29 PR A), over 0x62197B8D9218ADBE; re-pinned at 4.29 PR A (Pacing v16 and the trails' grass in the hash, SN-35; new natural trails in December, so no trail's cover depth moved; owner OK 2026-11-23), over 0xD00925FABA993975; re-pinned at 4.25 PR B round 4 (GO-03 v2 equal 8 h shifts, GO-04 v2 winch share, late runs on the soonest lane; owner OK 2026-11-21), over 0x87B11B92A5CD715D; re-pinned at 4.25 PR B round 2 (was 0x1474E971F2922E36: GO-16 v2 full-length passes, carry-over and passes on the way, GroomPassMm; owner OK 2026-11-21); at 4.25 PR B (was 0xA17651701A2CAF90: GO-15 drives and GO-16 partial grooming from the nearer end, the report at the opening, Pacing v15; owner OK 2026-11-21); at 4.25 (was 0x58F8E603EB371FE1: two dev groomers work the shifts, Pacing v14; owner OK 2026-11-20)
 
         /// <summary>Demo 113's chart data (not a check): a groomed run and its loose twin through an October thaw, hour by
         /// hour, and the run's depth across its lanes along its length before and after a night's grooming.</summary>

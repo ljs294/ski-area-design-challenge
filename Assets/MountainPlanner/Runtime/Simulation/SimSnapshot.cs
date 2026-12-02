@@ -291,6 +291,8 @@ namespace MountainPlanner.Simulation
         public Domain.Snowmaking.SnowSolution Snowmaking, SnowCheck;
         /// <summary>A solve is asked for and lands within <see cref="Pacing.SolveLatencyTicks"/> ticks (the screen greys the answer).</summary>
         public bool SnowSolvePending;
+        /// <summary>Task 4.16: every gun's live figures as of the last face hour (by reference, made once an hour), or null.</summary>
+        public SimGunFigures GunFigures;
 
         public SimSnapshot(Pacing p)
         {

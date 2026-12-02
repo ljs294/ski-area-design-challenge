@@ -189,6 +189,8 @@ namespace MountainPlanner.Persistence.Saves
                 case GunModel.Stick20: return "stick20";
                 case GunModel.Stick30: return "stick30";
                 case GunModel.Ground: return "ground";
+                case GunModel.SuperLynx: return "superlynx";
+                case GunModel.SuperLynxTower: return "superlynxtower";
                 default: throw new ArgumentOutOfRangeException(nameof(m));
             }
         }
@@ -201,6 +203,8 @@ namespace MountainPlanner.Persistence.Saves
                 case "stick20": return GunModel.Stick20;
                 case "stick30": return GunModel.Stick30;
                 case "ground": return GunModel.Ground;
+                case "superlynx": return GunModel.SuperLynx;
+                case "superlynxtower": return GunModel.SuperLynxTower;
                 default: throw new FormatException($"'{w}' isn't a gun model");
             }
         }

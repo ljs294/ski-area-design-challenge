@@ -89,19 +89,34 @@ namespace MountainPlanner.UI.Tools
                 FillProblems(null);
                 return;
             }
-            int running = 0, warm = 0, shortP = 0, shortA = 0, dry = 0;
-            foreach (var s in sol.GunStates)
-                switch (s)
+            int running = 0, warm = 0, shortP = 0, shortA = 0, dry = 0, low = 0, cold = 0, auto = 0, off = 0;
+            var solved = sol.Graph?.Guns;
+            for (int i = 0; i < sol.GunStates.Length; i++)
+                switch (sol.GunStates[i])
                 {
                     case GunState.Running: running++; break;
                     case GunState.RunningWarm: warm++; break;
                     case GunState.ShortOfPressure: shortP++; break;
                     case GunState.ShortOfAir: shortA++; break;
                     case GunState.NoWater: dry++; break;
+                    case GunState.SourceLow: low++; break;
+                    case GunState.TooWarm: cold++; break;
+                    case GunState.Idle:
+                        if (solved != null && i < solved.Length && solved[i].Override == GunOverride.Off) off++; else auto++;
+                        break;
                 }
             int guns = sol.GunStates.Length;
             if (pending) r.Add("Result", "updating…", "The game solves an edit a moment after it; the figures below are the last answer");
-            r.Add("Running", guns == 0 ? "no guns yet" : $"{running + warm} of {guns}" + (shortP + shortA + dry > 0 ? $" · {shortP} short of pressure, {shortA} of air, {dry} dry" : ""),
+            // Task 4.16 (owner's first test, 2026-12-01): every gun not running says why, e.g. "0 of 11 · 9 on Auto (waiting)".
+            var why = new List<string>();
+            if (shortP > 0) why.Add($"{shortP} short of pressure");
+            if (shortA > 0) why.Add($"{shortA} short of air");
+            if (dry > 0) why.Add($"{dry} dry");
+            if (low > 0) why.Add($"{low} waiting for water (source at its floor)");
+            if (cold > 0) why.Add($"{cold} too warm to start");
+            if (auto > 0) why.Add($"{auto} on Auto (waiting)");
+            if (off > 0) why.Add($"{off} off");
+            r.Add("Running", guns == 0 ? "no guns yet" : $"{running + warm} of {guns}" + (why.Count > 0 ? " · " + string.Join(", ", why) : ""),
                 sol.WhatIf ? "every gun forced on at its stage" : "the guns as they're set");
             r.Add("Water", ToolFormat.Gpm(sol.DemandGpm), "HY-08: what the guns draw");
             int air = 0, cfm = 0;
@@ -239,6 +254,16 @@ namespace MountainPlanner.UI.Tools
                     int bigger = SnowRules.Diameters[i + 1];
                     return ($"Upsize to {bigger} in", () => Submit(new EditSnowPipe(_ctx.History.Revision, pipe.Id, pipe.Name, bigger, pipe.FromClosed, pipe.ToClosed),
                         SnowSnap.Name(pipe) + $" upsized to {bigger} in"));
+                }
+                case 22:   // task 4.16: a line of hydrants on a pump house's inlet
+                {
+                    var pipe = net.FindPipe(d.On);
+                    if (pipe == null) return default;
+                    bool atFrom = pipe.FromSide == PipeSide.Inlet && net.FindNode(pipe.From)?.Kind == SnowNodeKind.House;
+                    bool atTo = pipe.ToSide == PipeSide.Inlet && net.FindNode(pipe.To)?.Kind == SnowNodeKind.House;
+                    if (!atFrom && !atTo) return default;
+                    return ("Join its discharge", () => Submit(new EditSnowPipe(_ctx.History.Revision, pipe.Id, pipe.Name, pipe.DiameterIn, pipe.FromClosed, pipe.ToClosed,
+                        atFrom ? PipeSide.Discharge : pipe.FromSide, atTo ? PipeSide.Discharge : pipe.ToSide), SnowSnap.Name(pipe) + " joins the discharge"));
                 }
                 case 19:
                 {

@@ -111,18 +111,23 @@ namespace MountainPlanner.Simulation
         }
 
         /// <summary>
-        /// The hour step's snowmaking, after the sources' own water: a network with outlets solves and moves the hour's water
-        /// (WS-11); any other asks for a fresh answer for the screen (the weather moved the stages).
+        /// The hour step's snowmaking, after the sources' own water: a network with outlets or guns asked to run solves cold,
+        /// moves the hour's water (WS-11) and makes the hour's snow (task 4.16, <see cref="MakeSnow"/>); any other asks for a
+        /// fresh answer for the screen (the weather moved the steps).
         /// </summary>
         internal void HourStepSnowmaking()
         {
             if (_snowNet == null) return;
-            if (!_snowNet.HasOutlets || _srcCount == 0) { RequestSnowSolve(); return; }
+            bool outlets = _snowNet.HasOutlets && _srcCount > 0;
             FillAsks(_snowAsks, false);
+            bool guns = _gunIds.Length > 0;
+            for (int i = 0; !guns && i < _snowNet.Graph.Guns.Length; i++) guns = _snowAsks[i].Wanted;
+            if (!outlets && !guns) { RequestSnowSolve(); return; }
             bool ok = _snowSolve.Run(_snowAsks, Level, cold: true);
             _snowSolution = new SnowSolution(_snowSolve, Tick, false);
             if (_snowCheck) RequestSnowSolve();
-            if (ok) MoveOutletWater();
+            if (ok && outlets) MoveOutletWater();
+            if (ok) MakeSnow();
         }
 
         /// <summary>WS-11: each outlet's flow for the hour, taken from the sources feeding its network by their intakes' share.</summary>
@@ -182,6 +187,7 @@ namespace MountainPlanner.Simulation
             s.Snowmaking = _snowSolution;
             s.SnowCheck = _snowCheck ? _snowCheckSolution : null;
             s.SnowSolvePending = _snowDueTick >= 0;
+            s.GunFigures = _gunFigures;
         }
     }
 }

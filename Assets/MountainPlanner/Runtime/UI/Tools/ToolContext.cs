@@ -51,6 +51,9 @@ namespace MountainPlanner.UI.Tools
         public Presentation.Lifts.TerminalGhost TopGhost { get; set; }
         /// <summary>Task 4.32 (BP-03): the building in hand as its own model, from the building models; null without them.</summary>
         public Presentation.Lifts.TerminalGhost BuildingGhost { get; set; }
+        /// <summary>Task 4.16 round 2: the <c>i</c>th snow gun in hand as its own model (a pool: Fill hydrants shows several);
+        /// null without the lift models.</summary>
+        public Func<int, Presentation.Lifts.TerminalGhost> GunGhost { get; set; }
 
         /// <summary>What the terminal in hand would join (NW-14, NT16: a shared base or a transfer, and the trails it
         /// gathers), set by the game's catchment preview while a lift tool is armed; null when there's nothing to say.</summary>

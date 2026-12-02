@@ -177,6 +177,13 @@ namespace MountainPlanner.UI.Tools
             _hasCursor = input.HasGround && !input.OverPanel;
             var net = _ctx.History.Document.Snow;
             SnowSnapHit snap = _hasCursor ? SnowSnap.End(_ctx, net, input.Point, _ctx.SnapReachMm) : default;
+            // Task 4.16 (owner's first test, 2026-12-01): a line started at a pump house leaves its discharge (its inlet takes a
+            // line only at the far end, one that brings water in).
+            if (_route.Count == 0 && snap.Kind == SnowSnapKind.House && snap.Side == PipeSide.Inlet)
+            {
+                string house = snap.Label.EndsWith(" · inlet") ? snap.Label.Substring(0, snap.Label.Length - " · inlet".Length) : snap.Label;
+                snap = new SnowSnapHit(SnowSnapKind.House, snap.Id, snap.At, house + " · discharge", side: PipeSide.Discharge);
+            }
             if (_hasCursor) _cursor = snap.Any ? snap.At : input.Point;
             Draw(snap);
             if (!input.Click || input.OverPanel || !input.HasGround) return;
@@ -222,7 +229,7 @@ namespace MountainPlanner.UI.Tools
             switch (h.Kind)
             {
                 case SnowSnapKind.Node: return new SnowEnd(SnowEndKind.Node, h.At, h.Id);
-                case SnowSnapKind.House: return new SnowEnd(SnowEndKind.Node, h.At, h.Id, 0, h.Side);   // HY-11: its inlet or discharge
+                case SnowSnapKind.House: return new SnowEnd(SnowEndKind.Node, h.At, h.Id, 0, first ? PipeSide.Discharge : h.Side);   // HY-11: a start leaves the discharge
                 case SnowSnapKind.Pipe: return SnowEnd.OnPipe(h.Id, h.At);
                 case SnowSnapKind.Water: return !first && h.Fillable ? SnowEnd.Outlet(h.At, h.Source) : SnowEnd.Intake(h.At, h.Source);
                 default: return SnowEnd.Free(h.At);
@@ -338,7 +345,8 @@ namespace MountainPlanner.UI.Tools
                 {
                     r.Short++;
                     float p = sol.GunPsi[i];
-                    double gap = float.IsNaN(p) ? GunCatalog.MinPsi : GunCatalog.MinPsi - Math.Max(0, (double)p);
+                    int need = GunCatalog.Spec(gun.Model).MinPsi;
+                    double gap = float.IsNaN(p) ? need : need - Math.Max(0, (double)p);
                     r.WorstShortPsi = Math.Max(r.WorstShortPsi, gap);
                 }
             }

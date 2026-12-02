@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Domain.Snow;
@@ -109,7 +110,9 @@ namespace MountainPlanner.App
             }
             var wx = _resort?.WeatherTerrain;
             var geo = _netGeometry;
-            if (!_trailSnowDirty || _trailSnowNet == null || _trailSnowDoc == null || wx == null || geo == null) return;
+            // Task 4.16: with no network (no built trail) the guns' aprons still go; with one it waits for the geometry.
+            if (!_trailSnowDirty || _trailSnowDoc == null || wx == null || (_trailSnowNet != null && geo == null)) return;
+            if (_trailSnowNet == null && _trailSnowDoc.Snow.Guns.Count == 0) return;
             _trailSnowDirty = false;
             _trailSnowJob = BuildTrailSnow(_trailSnowDoc, _trailSnowNet, geo, wx, Pacing.Default.FineCellCap);
         }
@@ -121,7 +124,8 @@ namespace MountainPlanner.App
         /// </summary>
         static Task<TrailSnowLayout> BuildTrailSnow(DesignDocument doc, SimNetwork net, TrailNetworkGeometry geo,
                                                     Domain.Weather.WeatherTerrain wx, int cap) =>
-            Task.Run(() => TrailSnowInputs.Build(doc, net, geo.CentrelineLengthMm, geo.PointAlong,
+            Task.Run(() => TrailSnowInputs.Build(doc, net, geo != null ? geo.CentrelineLengthMm : (Func<Trail, int>)null,
+                                                 geo != null ? geo.PointAlong : (Func<Trail, int, PointMm>)null,
                                                  wx.Width, wx.Depth, wx.OriginXMm, wx.OriginYMm, cap));
     }
 }

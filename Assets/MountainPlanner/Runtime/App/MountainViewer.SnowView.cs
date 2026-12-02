@@ -31,7 +31,10 @@ namespace MountainPlanner.App
             var net = Design?.Document?.Snow;
             bool any = net != null && !net.IsEmpty;
             bool pressure = _layers.Info == MapLayers.InfoView.Pressure;
-            bool shown = any && (_layers.SnowmakingOn || pressure);
+            // Task 4.16 round 2 (owner 2026-12-01): the lines show only while the Toolbox's Snow tab is open or with the Pipe
+            // pressure layer, not from all over the map; the guns themselves are models, clickable at any time.
+            bool tab = Hud != null && Hud.ToolboxOpen && Hud.ToolboxTab == "snow";
+            bool shown = any && (tab || pressure);
             if (!shown)
             {
                 if (_snowView != null) _snowView.Visible = false;
@@ -175,7 +178,7 @@ namespace MountainPlanner.App
                 {
                     var st = sol.GunStates[gi];
                     look = st == GunState.Running || st == GunState.RunningWarm ? SnowNetworkView.GunLook.Running
-                         : st == GunState.ShortOfPressure || st == GunState.ShortOfAir || st == GunState.NoWater && gun.Override == GunOverride.On ? SnowNetworkView.GunLook.Short
+                         : st == GunState.ShortOfPressure || st == GunState.ShortOfAir || (st == GunState.NoWater || st == GunState.SourceLow) && gun.Override == GunOverride.On ? SnowNetworkView.GunLook.Short
                          : SnowNetworkView.GunLook.Idle;
                 }
                 marks.Add(new SnowNetworkView.Mark
@@ -201,7 +204,9 @@ namespace MountainPlanner.App
 
         Vector3 SnowOnGround(PointMm p)
         {
-            var v = OnGround(new Vector2((float)p.XMetres, (float)p.YMetres));   // the top of the snow
+            // Task 4.16 round 2: the real ground, where the pipe is buried (the line shows through the snow), not the snow's top.
+            float x = (float)p.XMetres, z = (float)p.YMetres;
+            var v = new Vector3(x, _resort.Surface.HeightAt(x, z), z);
             if (float.IsNaN(v.y)) v.y = 0;
             v.y += 0.3f;
             return v;

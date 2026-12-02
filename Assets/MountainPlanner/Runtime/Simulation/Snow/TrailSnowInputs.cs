@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Domain.Snow;
+using MountainPlanner.Domain.Snowmaking;
 
 namespace MountainPlanner.Simulation
 {
@@ -21,7 +22,15 @@ namespace MountainPlanner.Simulation
         public static TrailSnowLayout Build(DesignDocument doc, SimNetwork net, Func<Trail, int> lengthMm, Func<Trail, int, PointMm> pointAlong,
                                             int gridWidth, int gridHeight, long originXMm, long originYMm, int fineCellCap)
         {
-            if (doc == null || net == null) return null;
+            if (doc == null) return null;
+            var aprons = GunApronCells(doc.Snow.Guns, gridWidth, gridHeight, originXMm, originYMm);
+            if (net == null)
+            {
+                // Task 4.16: guns on a resort with no built trail still get their aprons; with a trail, wait for its network.
+                if (aprons.Count == 0) return null;
+                foreach (var t in doc.Trails) if (t.Stage == WorkStage.Built) return null;
+                return TrailSnowLayout.Build(gridWidth, gridHeight, originXMm, originYMm, Array.Empty<TrailSnowInput>(), fineCellCap, 0, aprons);
+            }
             var byId = new Dictionary<ulong, Trail>();
             foreach (var t in doc.Trails) if (t.Stage == WorkStage.Built) byId[t.Id.Value] = t;
             // Each trail's edges, by where they start along it.
@@ -61,7 +70,58 @@ namespace MountainPlanner.Simulation
                     Graded = trail.Settings.Grading == TrailGrading.Graded,
                 });
             }
-            return TrailSnowLayout.Build(gridWidth, gridHeight, originXMm, originYMm, inputs, fineCellCap, net.ShapeHash);
+            return TrailSnowLayout.Build(gridWidth, gridHeight, originXMm, originYMm, inputs, fineCellCap, net.ShapeHash, aprons);
         }
+
+        /// <summary>8 m cells of margin the aprons keep round each gun's landing patch: as far as a whale may slump (SN-27 v3).</summary>
+        public const int ApronMarginCells = 2;
+
+        /// <summary>
+        /// Task 4.16 (SG-03 v3): the 8 m cells under every gun's fixed landing patch (<see cref="GunStencil"/>, as the worker
+        /// lands it: 1 m cells from the gun's own) and <see cref="ApronMarginCells"/> round them, sorted, each once. The
+        /// fine field splits them, so a whale is drawn at 1 to 4 m on a trail or off one.
+        /// </summary>
+        public static List<int> GunApronCells(IReadOnlyList<SnowGun> guns, int gridWidth, int gridHeight, long originXMm, long originYMm)
+        {
+            var cells = new List<int>();
+            if (guns == null || guns.Count == 0) return cells;
+            const long CellMm = SurfaceGrid.CellMetres * 1000L;
+            var core = new HashSet<int>();
+            var stencils = new Dictionary<long, GunStencil>();
+            var mark = new bool[gridWidth * gridHeight];
+            foreach (var gun in guns)
+            {
+                var spec = GunCatalog.Spec(gun.Model);
+                long key = GunStencil.Key(spec, gun.AimCentideg);
+                if (!stencils.TryGetValue(key, out var st)) stencils[key] = st = GunStencil.Build(spec, gun.AimCentideg);
+                long gx = FloorDiv(gun.At.X, 1000) * 1000, gy = FloorDiv(gun.At.Y, 1000) * 1000;
+                core.Clear();
+                for (int c = 0; c < st.Count; c++)
+                {
+                    long x = gx + st.Dx[c] * 1000L + 500, y = gy + st.Dy[c] * 1000L + 500;
+                    long ci = FloorDiv(x - originXMm, CellMm), cj = FloorDiv(y - originYMm, CellMm);
+                    if (ci < -ApronMarginCells || cj < -ApronMarginCells || ci >= gridWidth + ApronMarginCells || cj >= gridHeight + ApronMarginCells) continue;
+                    core.Add((int)((cj + ApronMarginCells) * (gridWidth + 2 * ApronMarginCells) + ci + ApronMarginCells));
+                }
+                foreach (int k in core)
+                {
+                    int ci = k % (gridWidth + 2 * ApronMarginCells) - ApronMarginCells, cj = k / (gridWidth + 2 * ApronMarginCells) - ApronMarginCells;
+                    for (int dj = -ApronMarginCells; dj <= ApronMarginCells; dj++)
+                        for (int di = -ApronMarginCells; di <= ApronMarginCells; di++)
+                        {
+                            int i = ci + di, j = cj + dj;
+                            if (i < 0 || j < 0 || i >= gridWidth || j >= gridHeight) continue;
+                            int cell = j * gridWidth + i;
+                            if (mark[cell]) continue;
+                            mark[cell] = true;
+                            cells.Add(cell);
+                        }
+                }
+            }
+            cells.Sort();
+            return cells;
+        }
+
+        static long FloorDiv(long a, long b) { long q = a / b; return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q; }
     }
 }

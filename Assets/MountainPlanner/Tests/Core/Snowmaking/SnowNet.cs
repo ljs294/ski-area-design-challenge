@@ -65,9 +65,9 @@ namespace MountainPlanner.Tests.Snowmaking
             return n;
         }
 
-        public SnowGun Gun(SnowNode hydrant, GunOverride over = GunOverride.On)
+        public SnowGun Gun(SnowNode hydrant, GunOverride over = GunOverride.On, GunModel model = GunModel.Stick20, int aimCentideg = 0)
         {
-            var g = new SnowGun(Id(), GunModel.Stick20, hydrant.At, hydrant.Id, 0, over);
+            var g = new SnowGun(Id(), model, hydrant.At, hydrant.Id, aimCentideg, over);
             Guns.Add(g);
             return g;
         }

@@ -235,7 +235,15 @@ namespace MountainPlanner.Domain.Snowmaking
                         var h = net.FindHouse(n.House);
                         if (h != null) b.HouseCfm.Add((dis, h.CompressorCfm));
                         bool inlet = false;
-                        foreach (var p in net.PipesAt(n.Id)) if (p.SideAt(n.Id) == PipeSide.Inlet) inlet = true;
+                        foreach (var p in net.PipesAt(n.Id))
+                        {
+                            if (p.SideAt(n.Id) != PipeSide.Inlet) continue;
+                            inlet = true;
+                            // Task 4.16 (owner's first test, 2026-12-01): a line of hydrants on the inlet is meant to leave the
+                            // house: on the suction side it gets no pump pressure, so its guns read 0 psi.
+                            if (net.HydrantsOn(p.Id).Count > 0 || net.FindNode(p.Other(n.Id))?.Kind == SnowNodeKind.Hydrant)
+                                b.Diag(22, p.Id, $"{p.Name} joins {h?.Name ?? "this pump house"}'s inlet but carries hydrants: no pump pressure reaches its guns.");
+                        }
                         bool lake = n.Source != 0;
                         if (lake && shores != null && h != null)
                         {

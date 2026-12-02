@@ -76,7 +76,9 @@ namespace MountainPlanner.Presentation
         ForestView _forest;
 
         /// <summary>The map layers, in the HUD's order.</summary>
-        public static readonly string[] MapIds = { Snow, Trees, Lifts, Trails, Snowmaking };
+        // Task 4.16 round 2 (owner 2026-12-01): Snowmaking left the menu (its lines show with the Toolbox's Snow tab or the Pressure
+        // layer); the switch and its saved setting stay, unused, so no format changes.
+        public static readonly string[] MapIds = { Snow, Trees, Lifts, Trails };
         /// <summary>The info layers, in the HUD's order.</summary>
         public static readonly string[] InfoIds = { SlopeAngle, Exposure, SnowDepth, SnowConditions, Traffic, Pressure, Contours };
 

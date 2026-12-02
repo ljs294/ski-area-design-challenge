@@ -65,6 +65,11 @@ namespace MountainPlanner.Domain.Design
         Stick20 = 1,
         Stick30 = 2,
         Ground = 3,
+        /// <summary>Task 4.16: the CSE Super Lynx fan gun on its wheeled carriage (4.33's model, #218; save v20's word
+        /// "superlynx").</summary>
+        SuperLynx = 4,
+        /// <summary>Task 4.16: the same fan gun on its platform tower (4.33's model, #222; save v20's word "superlynxtower").</summary>
+        SuperLynxTower = 5,
     }
 
     /// <summary>

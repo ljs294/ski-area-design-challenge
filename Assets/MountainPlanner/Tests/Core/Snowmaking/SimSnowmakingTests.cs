@@ -67,7 +67,7 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(s.Solved, Is.True);
             // No weather yet: too warm to make snow, so the gun set On runs at the forced stage (HY-09 20).
             Assert.That(s.GunStates, Is.EqualTo(new[] { GunState.RunningWarm }));
-            Assert.That(s.GunPsi[0], Is.GreaterThan(GunCatalog.MinPsi));
+            Assert.That(s.GunPsi[0], Is.GreaterThan(GunCatalog.Spec(GunModel.Stick20).MinPsi));
         }
 
         [Test]

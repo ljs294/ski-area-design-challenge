@@ -447,7 +447,8 @@ namespace MountainPlanner.Simulation
         }
 
         /// <summary>
-        /// SN-23 v4, one grooming pass over a trail at <paramref name="strength"/>; false when nothing on it was
+        /// SN-23 v4 (a push v5, task 4.16: any depth, onto thin and bare cells too, so it leaves an even thickness), one
+        /// grooming pass over a trail at <paramref name="strength"/>; false when nothing on it was
         /// workable. Cells the groomer can't work (under the depth floor, over the push limit, or a strip narrower than the
         /// floor's width at that station) are left alone. The rest: water moved toward the running mean within the reach
         /// along the centreline (the full width), the trail's total exact; packed toward the groomed density; types per
@@ -463,7 +464,10 @@ namespace MountainPlanner.Simulation
             if (!strength.Push && TrailLabelOf(t) == TrailSnowLabel.Bare) return false;   // SN-23 v4: a light groom skips Bare
             int s = L.FineMetres * 1000, bc = fine.BlockCells, maxGrade = strength.MaxGrade;
             long reach = strength.ReachMm / 2;
-            bool Can(int f) => Workable(f) && (maxGrade <= 0 || GradeAt(L.BlockCell[f / bc]) <= maxGrade);
+            // SN-23 v5 (task 4.16): a push works every cell, any depth, and spreads onto the thin and bare ones; a till keeps
+            // the floor and the limit.
+            bool push = strength.Push;
+            bool Can(int f) => (push || Workable(f)) && (maxGrade <= 0 || GradeAt(L.BlockCell[f / bc]) <= maxGrade);
             {
                 int a = _trailStart[t], z = _trailStart[t + 1];
                 if (from >= 0) { a = Math.Max(a, from); z = Math.Min(z, upTo); }
@@ -536,8 +540,15 @@ namespace MountainPlanner.Simulation
                     // the day's earlier flakes can't turn the corduroy back to powder.
                     Snow.Field.NewSince[_trailLayout.BlockCell[f / bc]] = 0;
                     _blockWorked[f / bc] = true;
+                    long oldSwe = fine.Swe[f], oldDepth = fine.DepthUm(f);
                     fine.Swe[f] = _groomTarget[k];
                     if (fine.Swe[f] == 0) { ClearFine(f); continue; }
+                    if (push && fine.Swe[f] > oldSwe)
+                    {
+                        // SN-23 v5: the snow a push brings in comes at the groomed density (a bare cell has none of its own).
+                        long depth = oldDepth + (fine.Swe[f] - oldSwe) * 1000 / Pacing.GroomedDensity;
+                        fine.Density[f] = (ushort)Math.Max(1, Math.Min(917 * FineSnow.DensityOne, (long)fine.Swe[f] * 1000 * FineSnow.DensityOne / Math.Max(1, depth)));
+                    }
                     long d = fine.Density[f], want = (long)Pacing.GroomedDensity * FineSnow.DensityOne;
                     if (d < want) fine.Density[f] = (ushort)(d + (want - d) * strength.Pack / 1000);
                     var type = (SnowType)fine.Type[f];

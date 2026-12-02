@@ -31,12 +31,12 @@ namespace MountainPlanner.Tests.Snowmaking
         public void PressureHalfwayUpIsTheHeadOverTheGroundThere()
         {
             var (n, main, sol) = Climb();
-            // Hand: the house holds 600 psi less its 2 % droop at 48 gpm; half the main's friction (its 3D length) is lost by
+            // Hand: the house holds 600 psi less its 2 % droop at 58 gpm (step 5 at 10 °F); half the main's friction (its 3D length) is lost by
             // the middle, where the ground stands 300 ft up.
             double qStar = 3960.0 * 1000 * 0.85 / (600 * 2.31);
-            double h0 = 600 * 2.31 * (1 - 0.02 * 48 / qStar);
+            double h0 = 600 * 2.31 * (1 - 0.02 * 58 / qStar);
             double length = Math.Sqrt(3000.0 * 3000 + 600.0 * 600);
-            double friction = 10.44 * length * Math.Pow(48, 1.852) / (Math.Pow(120, 1.852) * Math.Pow(8, 4.87));
+            double friction = 10.44 * length * Math.Pow(58, 1.852) / (Math.Pow(120, 1.852) * Math.Pow(8, 4.87));
             double handMid = (h0 - friction / 2 - 300) / 2.31;
             double handEnd = (h0 - friction - 600) / 2.31;
 
@@ -56,8 +56,8 @@ namespace MountainPlanner.Tests.Snowmaking
             var (_, main, sol) = Climb();
             var st = SnowProfile.Stretches(sol, main);
             Assert.That(st.Count, Is.EqualTo(1));
-            Assert.That(st[0].Gpm, Is.EqualTo(48).Within(0.01), "positive: along the route, house to gun");
-            Assert.That(st[0].VelocityFtS, Is.EqualTo(48 / (2.448 * 64)).Within(1e-6));
+            Assert.That(st[0].Gpm, Is.EqualTo(58).Within(0.01), "positive: along the route, house to gun");
+            Assert.That(st[0].VelocityFtS, Is.EqualTo(58 / (2.448 * 64)).Within(1e-6));
             Assert.That(st[0].FromPsi - st[0].ToPsi, Is.EqualTo(st[0].FrictionPsi + 600 / 2.31).Within(0.01), "friction plus the 600 ft climb");
         }
 

@@ -572,6 +572,9 @@ echo        last night and the corduroy on the drawn test resort (a scratch copy
 echo   4.16 making snow, commit 1: the pump house's water rules (rebuilds the game; close the editor first)
 echo    137 The water rule tests (.NET), then the game on the demo mountain: a house beside a pond, a pipe-fed
 echo        booster away from it fed into its inlet, a pump-only house, and the 2,000 sq ft floor (a scratch copy).
+echo   4.16 making snow, commit 2: every gun its own numbers, and guns making snow (rebuilds the game)
+echo    138 The yield report and the gun tests (.NET), then the game: guns on the map, plumes while they run,
+echo        each gun's live figures on its card, and the whales in the Snow depth layer (a scratch copy).
 echo.
 echo     Q  Quit
 echo.
@@ -768,6 +771,7 @@ if /i "%CHOICE%"=="134" goto groommock
 if /i "%CHOICE%"=="135" goto groomtab
 if /i "%CHOICE%"=="136" goto reopenclock
 if /i "%CHOICE%"=="137" goto water416
+if /i "%CHOICE%"=="138" goto guns416
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3136,6 +3140,52 @@ echo   7. Click the main: a row for each end at a house with "Feed its inlet" / 
 echo   8. Undo (Ctrl Z) takes each step back; save, quit and reopen: the sides are kept.
 pause
 start "" "%GAME%" -snowseed -simto 01-15 -data "%WR416%" -notitle
+goto done
+
+:guns416
+rem Task 4.16 commit 2 (SG-01 v2, SG-03 v3, SG-05 v2, SM-03 v2, SM-06, SN-27 v3, SN-23 v5): every gun its own steps, guns making snow. A scratch data root.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): the yield report (every model, every step: water drawn and landed in a face
+echo   hour, snow made, and what a 16 h night puts over a 100 x 100 ft spacing), then the tests: the yield rule by
+echo   hand, gallons for an acre-foot (the industry's 160-180k), each gun's fixed landing patch (nothing in the first
+echo   quarter of the throw, the most at 0.7 of it, the same in any wind), a night of guns slumping to 35 degree sides
+echo   and a flat top at 26 ft, a push spreading a 15 ft whale to an even depth, a save mid-night opening to the same
+echo   guns, and the guns stopping over the wind limit.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~GunSnowTests|FullyQualifiedName~GunStencilTests|FullyQualifiedName~TS31_|FullyQualifiedName~TheVersionSeventeenSidecar" --logger "console;verbosity=normal" <nul | findstr /v /r /c:"^ *$" | findstr /v /l /c:"warning" /c:"Build started" /c:"Determining" /c:"Restored" /c:"->"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "GN416=%LOCALAPPDATA%\SkiAreaDesignChallenge-guns416"
+if exist "%GN416%" rmdir /s /q "%GN416%"
+mkdir "%GN416%"
+echo   The game opens on the demo mountain on January 15, paused, and builds a test line by itself: a pond, a pump
+echo   house, a water line up the hill and 12 guns on it (two each of the 10, 20 and 30 ft sticks, the ground gun, and
+echo   the CSE fan gun on its carriage and on its tower), all On. A scratch copy: your saves stay untouched. Then try:
+echo   1. Play into the night (under 28 F wet bulb): each running gun throws a plume from its nozzle that falls on its
+echo      patch, out in front of it. The wind only ruffles it. Over 25 mph the guns stop.
+echo   2. Layers: Snow depth. Each whale grows in front of its gun, clear of it, and its sides slump to about 35
+echo      degrees; at 26 ft the top flattens and the pile grows wider instead. On bare ground it is drawn as finely as
+echo      on a trail.
+echo   3. The pipes: they show only with the Toolbox open on its Snow tab (or Layers: Pipe pressure), on the ground
+echo      under the snow. The Snowmaking switch has left the Layers menu. Close the Toolbox: the pipes go, the guns stay
+echo      clickable.
+echo   4. Click a gun: its card, and its landing patch outlined on the ground.
+echo   5. Snow gun (G), Place: the gun follows the pointer as a see-through model, turned to its aim, with its patch
+echo      outlined (green: it hooks to a hydrant; red: none in reach). Fill hydrants shows every gun it would add.
+echo      Model now offers Fan and Fan tower: the fan gun throws 225 ft, starts at 30 F and needs no hill air.
+echo   6. Check network (K): "Running" says why each gun isn't running (e.g. "9 on Auto (waiting)"); a line of
+echo      hydrants on a pump house's inlet is flagged with a "Join its discharge" fix; a new line from a house always
+echo      leaves its discharge; a gun short of pressure isn't also listed as too warm.
+echo   7. Grooming: a push spreads a whale out to an even depth along the run (Analysis, Grooming: give a run with a
+echo      whale a Push, with a groomer from the dev menu).
+echo   8. Play on a few nights: when the pond reaches its minimum pool the guns stop, and a gun's card and Check say
+echo      the source is at its floor (not a closed valve).
+echo   9. Save, quit and reopen: the figures carry on where they were.
+pause
+start "" "%GAME%" -snowseed -simto 01-15 -gunline -data "%GN416%" -notitle
 goto done
 
 :reopenclock

@@ -764,6 +764,13 @@ density, so water and snow balance (SI-10).
   trails:** a light groom skips a Bare trail; a heavy push may work one, because pushing whales is how a gunned trail
   first gets a skiable line (2b brings readiness; until then no trail counts as Bare). Fine-cell flag bit 5 is
   reserved for SN-27 v2's green push.
+- **SN-23 v5, a push leaves an even thickness (task 4.16 round 2, owner 2026-12-01: "A grooming push should smooth the
+  snow out to an even thickness, it currently does minor smoothing").** As v4 for a till. A **push** works every cell
+  in its band: any depth (the 10 ft limit is a till's) and the thin and bare ones too (the 12 in floor is a till's), so
+  a whale's snow spreads onto the snow beside it; its reach is `GroomReachMm = 200 ft` (60,960 mm) along the trail and
+  its blend `GroomBlend = 100 %`, so every cell takes the mean of the trail's full width within 100 ft each way. The
+  snow a push brings into a cell comes at the groomed density. A 15 ft whale 40 ft long across a 2 ft run falls to
+  4.2 ft, the snow beside it rises from 2 to 4.2 ft, and each station is one depth across (`TS31`).
 - **SN-30 v2, a packed base lasts (task 4.07 PR B1, owner 2026-11-17), Q2).** As v1, but `Pacing.PackedMeltFactor` applies only to
   **packed fine cells**: ones groomed or skied since their last powder reset. Naturally settled snow, dense or not,
   melts as A1 calibrated it, so the mountain's snow away from the trails doesn't move.
@@ -847,6 +854,14 @@ density, so water and snow balance (SI-10).
   flag bit 5): they set up as **HP** rather than MG, and their quality is multiplied by `Pacing.GreenPushQuality`
   until the next grooming clears the flag. The player may schedule a push for a later night to let a whale dry longer
   (GO rules, 4.25).
+- **SN-27 v3, whales slump (task 4.16 round 2, owner 2026-12-01: the piles stood as 26 ft blocks with cliff sides).**
+  As v2, but nothing is thrown away at the cap. After each hour's gun snow lands, machine made snow slides from a cell
+  to a lower neighbour while the step between them is steeper than **35°** (`SimWorld.ReposeRisePermille = 700`, a rise
+  of 0.7 cell per cell), or while it stands over `WhaleMax` (the top flattens onto any lower side). Half the excess
+  moves a step; a work queue (first in, first out, from the cells the hour's snow landed on) looks again at every cell
+  that gave or took until each side stands. Integers only and in a fixed order (SI-06); every µm of water stays in its
+  field (fine snow within the fine squares, 8 m snow within the 8 m cells), so SM-06 balances with nothing spilled but
+  dustings under a µm. A night of short-throw guns builds a mound with a flat top at the cap and 35° sides.
 
 ### 4.1 GO · Grooming operations (task 4.25 PR A, owner rounds 1–6, 2026-11-19…20)
 
@@ -1604,6 +1619,56 @@ re-specified for them; its real maker name does not appear here or in code (A2).
   the player plans around, not a second network to draw.
 - **SG-07 v1, drop-out order** when water, pressure or air runs short: by the trail's **priority** (a number the player
   sets per trail; SM-02), then lowest hydrant pressure first, then furthest from the source.
+
+**Task 4.16 (owner 2026-12-01: every gun its own throw, output and snow made, from its real equivalent).** These
+replace SG-01 v1, SG-03 v1 and SG-05 v1; SG-02 becomes the model's own minimum; the code is `GunCatalog` (one row a
+model, any number of steps) and `GunYield`.
+
+- **SG-01 v2, each model's own steps by wet bulb.** A model has its own steps (wet bulb at or below, water, hill air),
+  its own start (the warmest step) and its own loss. The SLE sticks are six-step low-air tower guns: steps at
+  28 / 25 / 22 / 18 / 14 / 9 °F, **8 cfm at every step**; water 10–45 gpm (10 ft), 12–70 (20 ft), 14–85 (30 ft). The
+  ground gun has four steps (28 / 24 / 18 / 12 °F, 10–40 gpm, 8 cfm). The CSE fan gun, on its wheeled carriage or its
+  platform tower (two models, the same gun; placeable since 4.33's models merged, owner 2026-12-02), has five
+  (30 / 26 / 21 / 15 / 9 °F, 22–142 gpm), needs no hill air (its own compressor; 26 kW shown, not charged) and starts
+  warmer, at **30 °F**. Too warm for its model (above its start), a gun on Auto takes nothing;
+  forced On it draws step 1 and makes no snow (diagnostic 20). The card reads "step n of N" for the gun's own N.
+- **SG-02 v2, pressure.** Each model's minimum: **200 psi** for the SLE guns, **100 psi** for the fan gun.
+- **SG-03 v2, footprint.** As v1, with each model's width divisor: throw ÷ 3 for the sticks and the fan gun, ÷ 5 for
+  the ground gun (narrow). Throw 30 / 80 / 125 ft (sticks), 30 ft (ground), 225 ft (fan). Above
+  `Pacing.GunWindLimitMph = 25` a gun draws nothing that hour and its card says why. *(Its shape: see v3.)*
+- **SG-03 v3, a fixed landing patch (task 4.16 round 2, owner 2026-12-01: "assume they are fixed in their positions";
+  no wind effect; "the gun should have the centre of its whale further away").** A gun's snow lands in one patch that
+  depends only on its model and its aim (set when it is placed, across its water line, on the side clicked; there is no
+  aim step). Along the aim, for a throw T: nothing within **0.25 T**, the most at **0.7 T**, nothing past **1.15 T**
+  (raised cosines up and down). Across it a teardrop: the model's full width (T ÷ its divisor) at the far end, half of it
+  nearest the gun. A tenth of the water falls as a dusting skirt half as wide again and 0.1 T longer each way, so the
+  edge fades. The wind moves none of it; it only stops the gun (above). Integer weights summing to 65,536 on 1 m cells
+  (`GunStencil`); the tools draw its outline. A 20 ft stick drops nothing within 20 ft, most at 56 ft, none past 92 ft.
+- **Gun aprons (task 4.16 round 2).** Every gun's patch, and 2 squares (16 m) round it, is split into fine snow
+  squares in the trail layout (owner −1: no trail's), so a whale is drawn and slumps at 1 to 4 m on a trail or off one;
+  grooming and skier wear skip them. A gun placed, moved or removed rebuilds the layout; with no guns it is the same
+  bytes as before.
+- **SG-05 v2, the yield rule.** Worked the same way by the worker, the tools and the report, integers only:
+  1. the step from the gun's wet bulb (above);
+  2. **drawn** in a face hour = the step's gpm × the face hour's water seconds ÷ 60, where a face hour is 121 ÷ 42 ≈
+     2.88 real hours of water (WX-22, as the storms and the sources have it): 10,371 s;
+  3. **landed** = drawn × (1 − the model's loss): 25 % (10 ft, ground), 20 % (20 ft), 15 % (30 ft), 10 % (fan); the
+     lost share is ledgered as drift and evaporation;
+  4. **where**: the stencil (SG-03 v3) on 1 m cells; the fine squares (a trail's or a gun's apron) take it as fine snow,
+     any other as its 8 m cell;
+  5. **depth**: the cell's water becomes machine made snow (MM) at `Pacing.GunSnowDensityKg = 400`: 1 mL on 1 m² is
+     1 µm of water, 2.5 µm of snow; then the pile slumps (SN-27 v3).
+  Worked: a 20 ft stick at step 4 (18 °F, 46 gpm) draws 7,951 gal in a face hour, lands 6,360, makes **2,126 ft³** of
+  snow. Gallons for an acre-foot of snow: 174k (10 ft, ground), 163k (20 ft), 153k (30 ft), 145k (fan), against the
+  industry's 160–180k. `GunSnowTests.YieldReport` prints every model's every step (demo 138).
+- **SG-06 v2, air.** Only guns that need hill air draw it; at 8 cfm a 5,000 cfm compressor carries about 600 SLE
+  sticks, so water and pressure decide.
+- **SM-03 v2, the deposit (task 4.16).** The worker solves the hour cold (HourStepSnowmaking), draws each gun's water
+  from its feeding sources by share (WS-05; short, each gun its share) and holds the landed water until the hour's
+  snow lands (the same tick, so the snow job stays one job); then each stencil adds its water to its cells. Every mL is
+  in one ledger term (**SM-06**: drawn = lost + landed + spilled + off the map + waiting), each gun keeps its
+  remainder, and the field's resort term holds what landed. Per gun the worker keeps the step, gpm, run hours, snow
+  tonight (since noon) and this season, and the season's gallons: the card's figures (sidecar v17).
 
 ### 8.5 SM · Making snow
 

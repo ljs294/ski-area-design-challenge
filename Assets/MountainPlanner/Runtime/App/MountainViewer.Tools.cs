@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Persistence.Saves;
 using MountainPlanner.Presentation;
@@ -85,6 +86,7 @@ namespace MountainPlanner.App
                 TopGhost = _ghosts[1] ??= Lifts != null ? new Presentation.Lifts.TerminalGhost(_resort.Root.transform, Lifts) : null,
                 // Task 4.32 (BP-03): the building in hand.
                 BuildingGhost = _ghosts[2] ??= Presentation.Lifts.LiftView.Buildings != null ? new Presentation.Lifts.TerminalGhost(_resort.Root.transform, Presentation.Lifts.LiftView.Buildings) : null,
+                GunGhost = GunGhostAt,   // task 4.16 round 2: the gun in hand
                 // F4 (LT38): the line in 3D while it's built or edited.
                 TowerGhost = () => TowerGhostFor(),
                 ShowDraftLift = ShowDraftLift,
@@ -125,9 +127,21 @@ namespace MountainPlanner.App
         // The terminals being placed (task 09, LT19): made once per area, shared by every New lift.
         readonly Presentation.Lifts.TerminalGhost[] _ghosts = new Presentation.Lifts.TerminalGhost[3];   // bottom, top, building (4.32)
 
+        // Task 4.16 round 2: the snow guns in hand (Place shows one, Fill hydrants one per new gun), made as asked for.
+        readonly List<Presentation.Lifts.TerminalGhost> _gunGhosts = new List<Presentation.Lifts.TerminalGhost>();
+
+        Presentation.Lifts.TerminalGhost GunGhostAt(int i)
+        {
+            if (Lifts == null || _resort == null || i < 0) return null;
+            while (_gunGhosts.Count <= i) _gunGhosts.Add(new Presentation.Lifts.TerminalGhost(_resort.Root.transform, Lifts));
+            return _gunGhosts[i];
+        }
+
         void StopTools()
         {
             DisposeLiftDraft();
+            foreach (var g in _gunGhosts) g?.Dispose();
+            _gunGhosts.Clear();
             for (int i = 0; i < _ghosts.Length; i++)
             {
                 _ghosts[i]?.Dispose();
@@ -142,6 +156,7 @@ namespace MountainPlanner.App
             DisposeNetworkView();   // task P3-10
             DisposeSnowView();      // task 4.15
             DisposeBuildingsView(); // task 4.32
+            DisposeSnowGuns();      // task 4.16
             DisposeCatchment();
             DisposeGroomMap();      // task 4.25 PR B
             _tools = null;

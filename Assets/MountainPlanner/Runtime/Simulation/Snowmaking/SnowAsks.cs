@@ -23,7 +23,7 @@ namespace MountainPlanner.Simulation
             {
                 var gun = g.Guns[i];
                 bool on = gun.Override == GunOverride.On;
-                int wb = GunCatalog.TooWarmTenthsF + 1;
+                int wb = GunCatalog.TooWarmTenthsF + 1;   // no weather: warmer than any model starts
                 int node = g.GunNode[i];
                 if (hour.HasValue && node >= 0)
                 {

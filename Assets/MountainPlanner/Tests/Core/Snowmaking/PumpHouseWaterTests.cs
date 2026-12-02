@@ -99,7 +99,7 @@ namespace MountainPlanner.Tests.Snowmaking
             var on = Run(Build(true), out bool ok);
             Assert.That(ok, Is.True);
             Assert.That(on.GunStates, Is.All.EqualTo(GunState.Running));
-            Assert.That(on.GunPsi[0], Is.GreaterThan(GunCatalog.MinPsi));
+            Assert.That(on.GunPsi[0], Is.GreaterThan(GunCatalog.Spec(GunModel.Stick20).MinPsi));
             var g = on.Graph;
             Assert.That(Enumerable.Range(0, g.LinkCount).Count(k => g.LinkKind[k] == HLinkKind.Intake), Is.EqualTo(1), "only the lake house draws");
             Assert.That(g.Diagnostics.Any(d => d.Code == 1), Is.False, "a pipe-fed house has water");
