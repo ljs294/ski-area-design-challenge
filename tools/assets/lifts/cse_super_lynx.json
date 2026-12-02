@@ -5,7 +5,9 @@
   "name": "Super Lynx",
   "parts": {
    "cse_super_lynx_carriage": "Super Lynx",
-   "cse_super_lynx_head": "Super Lynx head"
+   "cse_super_lynx_head": "Super Lynx head",
+   "cse_super_lynx_tower": "Super Lynx tower",
+   "cse_super_lynx_head_tower": "Super Lynx head"
   }
  },
  "ring": {
@@ -441,6 +443,477 @@
    {"group": "chassis", "kind": "tube", "name": "tilt spring", "colour": "black", "pts": [[-95.0, 418.5, 1177.2], [-145.0, 377.0, 1394.5]], "d": 60, "sockets": ["tilt_mid", "tilt_top"]},
    {"group": "chassis", "kind": "tube", "name": "tilt rod", "colour": "stainless", "pts": [[-45, 460.0, 960], [-95.0, 418.5, 1177.2]], "d": 20, "sockets": ["tilt_base", "tilt_mid"]},
    {"group": "chassis", "kind": "box", "name": "tilt spring bracket", "colour": "galv", "c": [-45, 465.0, 945], "size": [70, 50, 40]}
+  ]
+ },
+ "tower": {
+  "_about": "The platform tower and the equipment it carries (task 4.33, build 3). mm; x forward (the way the gun fires at park), y the gun's right, z up; origin on the snow at the mast's axis. pivot: fixed (the mast, basket, step loops, low equipment and the hose bundle), yaw (turns with the swivel about the mast's axis, inside the stop), tilt (rides the head's tilt; drawn at tilt 0), flex (the free water hose: drawn taut between its clip and the barrel hose's end at every pose, its length changing; pts are its shape at park at the rest tilt). unit: the carriage's equipment, turned and placed (units). Kinds as the carriage's.",
+  "pivot": {
+   "z": 5500.0,
+   "tilt_deg": [
+    0,
+    30
+   ],
+   "rest_tilt_deg": 15,
+   "yaw_range_deg": [
+    0,
+    150
+   ],
+   "park_deg": 0
+  },
+  "pivots": {
+   "yaw": {
+    "at": [
+     0,
+     0,
+     4430
+    ],
+    "axis": "z"
+   },
+   "tilt": {
+    "at": [
+     0,
+     0,
+     5500.0
+    ],
+    "axis": "y"
+   }
+  },
+  "sockets": {
+   "head": {
+    "pivot": "yaw",
+    "at": [
+     0,
+     0,
+     5500.0
+    ]
+   },
+   "tilt_base": {
+    "pivot": "yaw",
+    "at": [
+     -45,
+     460,
+     4865.0
+    ]
+   },
+   "tilt_top": {
+    "pivot": "yaw",
+    "at": [
+     -88.2,
+     377,
+     5268.8
+    ]
+   },
+   "power": {
+    "pivot": "yaw",
+    "at": [
+     0,
+     -608.0,
+     5500.0
+    ]
+   },
+   "water_in": {
+    "pivot": "fixed",
+    "at": [
+     -58.1,
+     -244.3,
+     952.1
+    ],
+    "dir": [
+     0.171,
+     -0.47,
+     -0.866
+    ]
+   },
+   "water_clip": {
+    "pivot": "fixed",
+    "at": [
+     0.0,
+     -215.0,
+     2000.0
+    ],
+    "dir": [
+     0,
+     0,
+     1
+    ]
+   },
+   "air_into_mast": {
+    "pivot": "fixed",
+    "at": [
+     46.5,
+     -127.8,
+     1900.0
+    ]
+   },
+   "water_out": {
+    "pivot": "tilt",
+    "at": [
+     -587.0,
+     110,
+     4915.0
+    ],
+    "dir": [
+     -0.654,
+     0.0,
+     -0.756
+    ]
+   },
+   "air_out": {
+    "pivot": "yaw",
+    "at": [
+     -64,
+     -512,
+     5483.0
+    ]
+   }
+  },
+  "hose": [
+   {
+    "name": "water hose, free end",
+    "d": 64,
+    "bend_r": 250,
+    "clip": {
+     "at": [
+      0.0,
+      -215.0,
+      2000.0
+     ],
+     "dir": [
+      0,
+      0,
+      1
+     ]
+    },
+    "end": {
+     "pivot": "tilt",
+     "at": [
+      -587.0,
+      110,
+      4915.0
+     ],
+     "dir": [
+      -0.654,
+      0.0,
+      -0.756
+     ]
+    }
+   }
+  ],
+  "units": {
+   "compressor": {
+    "turn_deg": 180,
+    "offset": [
+     26.0,
+     -167.5,
+     120.0
+    ],
+    "pivot": "fixed"
+   },
+   "box": {
+    "turn_deg": 180,
+    "offset": [
+     -84.0,
+     -428.0,
+     263.0
+    ],
+    "pivot": "fixed"
+   },
+   "beacon": {
+    "turn_deg": 0,
+    "offset": [
+     200.1,
+     45.0,
+     4033.0
+    ],
+    "pivot": "yaw"
+   },
+   "light": {
+    "turn_deg": 0,
+    "offset": [
+     -61.3,
+     45.0,
+     3943.0
+    ],
+    "pivot": "yaw"
+   }
+  },
+  "tycoon": {
+   "frame": "bright galvanised",
+   "beacon": 1.3,
+   "box": "big e-stop, black number plate at eye level",
+   "climb": "step loops welded straight to the pipe (owner, Rev H)",
+   "rail caps": "none (owner: no yellow caps)",
+   "water hose": "blue, insulated"
+  },
+  "mount_share_tris": [
+   3400,
+   500,
+   44,
+   8
+  ],
+  "head": {
+   "_about": "The head's tower version, cse_super_lynx_head_tower: the head with these edits (head drawing frame, mm: u back from the ring, lat right, vert up). Owner (Gate 2 mark-up, 2026-12-01): the water hose reads as one hose pinned to the barrel. Its rear water hose is drawn in the tower's blue hose (d x the head's hose scale = 64, as the tower's) to a clamp on the flare's lip; the tower's free hose carries on from its end along its last chord. The carriage keeps the head.",
+   "drop": [
+    "hose ferrule",
+    "cam coupling",
+    "coupling pull ring"
+   ],
+   "replace": {
+    "rear water hose": {
+     "pts": [
+      [
+       835.0,
+       150.1,
+       -412.5
+      ],
+      [
+       863.8,
+       146.3,
+       -428.9
+      ],
+      [
+       921.2,
+       138.8,
+       -461.6
+      ],
+      [
+       1004.0,
+       130.0,
+       -484.2
+      ],
+      [
+       1112.0,
+       120.0,
+       -496.8
+      ],
+      [
+       1183.2,
+       114.2,
+       -506.5
+      ],
+      [
+       1217.8,
+       112.8,
+       -513.5
+      ],
+      [
+       1248.8,
+       111.5,
+       -524.8
+      ],
+      [
+       1276.2,
+       110.5,
+       -540.2
+      ],
+      [
+       1298.0,
+       110.0,
+       -557.2
+      ],
+      [
+       1322.0,
+       110.0,
+       -585.0
+      ]
+     ],
+     "d": 49.2,
+     "colour": "hose_blue",
+     "cap": "round",
+     "smooth": false
+    }
+   },
+   "add": [
+    {
+     "name": "hose clamp on the lip",
+     "kind": "tube",
+     "colour": "steel",
+     "d": 78,
+     "cap": "butt",
+     "smooth": false,
+     "pts": [
+      [
+       1302.4,
+       110.0,
+       -562.3
+      ],
+      [
+       1341.6,
+       110.0,
+       -607.7
+      ]
+     ]
+    },
+    {
+     "name": "hose clamp bracket",
+     "kind": "tube",
+     "colour": "steel",
+     "d": 24,
+     "cap": "butt",
+     "smooth": false,
+     "pts": [
+      [
+       1316,
+       103.9,
+       -552.3
+      ],
+      [
+       1316,
+       95.7,
+       -509.1
+      ]
+     ]
+    }
+   ],
+   "hose_end": {
+    "at": [
+     1322,
+     110,
+     -585
+    ],
+    "dir": [
+     0.6542,
+     0.0,
+     -0.7564
+    ]
+   }
+  },
+  "parts": [
+   {"group": "equipment", "kind": "lathe", "name": "fan cowl", "colour": "alu", "pts": [[-264.0, 322.5, 800.0], [-264.0, 432.5, 800.0]], "sides": 10, "profile": [[108, 0], [108, 76], [86, 106], [56, 112]], "cap": [null, "black"], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "cyl", "name": "motor", "colour": "blue", "pts": [[-264.0, 322.5, 800.0], [-264.0, 94.5, 800.0]], "d": 224, "ribs": 8, "caps": [false, false], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "lathe", "name": "bell housing", "colour": "blue", "pts": [[-264.0, 94.5, 800.0], [-264.0, 52.5, 800.0]], "sides": 10, "profile": [[100, 0], [124, 42.0]], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "lathe", "name": "fin drum", "colour": "blue", "pts": [[-264.0, 52.5, 800.0], [-264.0, -92.5, 800.0]], "sides": 10, "flat": true, "profile": [[112, 0], [127, 24.2], [112, 48.3], [127, 72.5], [112, 96.7], [127, 120.8], [112, 145.0]], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "cyl", "name": "compressor body", "colour": "blue", "pts": [[-264.0, -92.5, 800.0], [-264.0, -272.5, 800.0]], "d": 236, "sides": 10, "caps": [false, false], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "box", "name": "compressor label", "colour": "white", "pitch": -45, "c": [-180.9, -182.5, 883.1], "size": [80, 120, 4], "only": ["+2"], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "lathe", "name": "intake cap", "colour": "dark", "pts": [[-264.0, -272.5, 800.0], [-264.0, -432.5, 800.0]], "sides": 10, "profile": [[121, 0], [117, 62], [84, 130], [46, 160]], "cap": [null, "dark"], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "box", "name": "motor terminal box", "colour": "blue", "pitch": -50, "c": [-155.2, 217.5, 891.3], "size": [110, 110, 60], "only": ["+2", "-0", "+0", "-1", "+1"], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "box", "name": "motor foot 1", "colour": "blue", "c": [-264.0, 287.5, 678.0], "size": [230, 30, 20], "only": ["+2", "-0", "+0", "-1", "+1"], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "box", "name": "motor foot 2", "colour": "blue", "c": [-264.0, 129.5, 678.0], "size": [230, 30, 20], "only": ["+2", "-0", "+0", "-1", "+1"], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "box", "name": "motor pedestal", "colour": "black", "c": [-264.0, 208.5, 637.0], "size": [200, 250, 62], "only": ["-0", "+0", "-1", "+1"], "pivot": "fixed", "unit": "compressor"},
+   {"group": "equipment", "kind": "box", "name": "control box", "colour": "stainless", "c": [0.0, 232.0, 1500.0], "size": [345, 200, 500], "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "isolator ring", "colour": "yellow", "pts": [[93.3, 332.0, 1684.2], [93.3, 342.0, 1684.2]], "d": 70, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "isolator handle", "colour": "red", "pts": [[93.3, 332.0, 1684.2], [93.3, 360.0, 1684.2]], "d": 40, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "button 1", "colour": "red", "pts": [[-118.0, 332.0, 1489.4], [-118.0, 346.0, 1489.4]], "d": 26, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "button 2", "colour": "red", "pts": [[-75.7, 332.0, 1488.1], [-75.7, 346.0, 1488.1]], "d": 26, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "button 3", "colour": "red", "pts": [[-31.4, 332.0, 1486.8], [-31.4, 346.0, 1486.8]], "d": 26, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "button 4", "colour": "black", "pts": [[10.8, 332.0, 1485.5], [10.8, 346.0, 1485.5]], "d": 26, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "button 5", "colour": "white", "pts": [[53.1, 332.0, 1484.2], [53.1, 346.0, 1484.2]], "d": 26, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "e-stop collar", "colour": "yellow", "pts": [[103.4, 332.0, 1488.8], [103.4, 340.0, 1488.8]], "d": 84, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "cyl", "name": "e-stop", "colour": "red", "pts": [[103.4, 332.0, 1488.8], [103.4, 366.0, 1488.8]], "d": 70, "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "box", "name": "number plate", "colour": "black", "c": [-123.9, 335.0, 1688.0], "size": [117, 6, 78], "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "box", "name": "label plate", "colour": "white", "c": [-77.7, 335.0, 1337.2], "size": [170, 4, 60], "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "box", "name": "box support bar", "colour": "galv", "c": [0.0, 128.0, 1770.0], "size": [525, 12, 50], "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "box", "name": "box lower bracket", "colour": "galv", "c": [-64.0, 128.0, 1330.0], "size": [90, 12, 50], "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "box", "name": "cable gland row", "colour": "black", "c": [0.0, 232.0, 1232.0], "size": [280, 40, 36], "only": ["-2", "-0", "+0", "-1", "+1"], "pivot": "fixed", "unit": "box"},
+   {"group": "equipment", "kind": "tube", "name": "beacon mast", "colour": "steel", "pts": [[-30.0, -515.0, 5560.0], [-30.0, -515.0, 6107.6]], "d": 35, "pivot": "yaw", "unit": "beacon"},
+   {"group": "equipment", "kind": "cyl", "name": "beacon base", "colour": "black", "pts": [[-30.0, -515.0, 6107.6], [-30.0, -515.0, 6121.6]], "d": 96, "pivot": "yaw", "unit": "beacon"},
+   {"group": "equipment", "kind": "cyl", "name": "beacon", "colour": "amber", "pts": [[-30.0, -515.0, 6121.6], [-30.0, -515.0, 6173.6]], "d": 109, "pivot": "yaw", "unit": "beacon"},
+   {"group": "equipment", "kind": "tube", "name": "work light post", "colour": "steel", "pts": [[50.0, -515.0, 5560.0], [50.0, -515.0, 5746.3]], "d": 25, "pivot": "yaw", "unit": "light"},
+   {"group": "equipment", "kind": "box", "name": "work light", "colour": "black", "c": [78.4, -545.0, 5786.3], "size": [60, 110, 95], "pivot": "yaw", "unit": "light"},
+   {"pivot": "fixed", "group": "tower", "kind": "lathe", "name": "pier", "colour": "concrete", "pts": [[0, 0, -250], [0, 0, 50]], "sides": 12, "profile": [[450, 0], [450, 290], [440, 300]], "cap": [null, "concrete"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "base plate", "colour": "galv", "c": [0, 0, 62.5], "size": [400, 400, 25], "only": ["+2", "+0", "-0", "+1", "-1"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "anchor nut 1", "colour": "steel", "c": [150, 150, 88], "size": [40, 40, 26], "only": ["+2", "+0", "-0", "+1", "-1"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "anchor nut 2", "colour": "steel", "c": [-150, 150, 88], "size": [40, 40, 26], "only": ["+2", "+0", "-0", "+1", "-1"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "anchor nut 3", "colour": "steel", "c": [-150, -150, 88], "size": [40, 40, 26], "only": ["+2", "+0", "-0", "+1", "-1"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "anchor nut 4", "colour": "steel", "c": [150, -150, 88], "size": [40, 40, 26], "only": ["+2", "+0", "-0", "+1", "-1"]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "foot gusset +x", "colour": "galv", "t": 12, "pts": [[110.0, 0.0, 75], [200, 0, 75], [177.5, 0.0, 115], [110.0, 0.0, 300]]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "foot gusset -x", "colour": "galv", "t": 12, "pts": [[-110.0, 0.0, 75], [-200, 0, 75], [-177.5, 0.0, 115], [-110.0, 0.0, 300]]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "foot gusset +y", "colour": "galv", "t": 12, "pts": [[0.0, 110.0, 75], [0, 200, 75], [0.0, 177.5, 115], [0.0, 110.0, 300]]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "foot gusset -y", "colour": "galv", "t": 12, "pts": [[0.0, -110.0, 75], [0, -200, 75], [0.0, -177.5, 115], [0.0, -110.0, 300]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "mast", "colour": "galv", "pts": [[0, 0, 75], [0, 0, 4330]], "d": 220, "sides": 12, "caps": [false, false]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "mast flange", "colour": "galv", "pts": [[0, 0, 4330], [0, 0, 4370]], "d": 360, "sides": 12, "caps": [true, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "slewing ring, fixed race", "colour": "galv", "pts": [[0, 0, 4370], [0, 0, 4430]], "d": 340, "sides": 12},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 1", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 500], [290.0, -110.0, 500], [290.0, 110.0, 500], [78.9, 70.0, 500]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 2", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 800], [290.0, -110.0, 800], [290.0, 110.0, 800], [78.9, 70.0, 800]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 3", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 1100], [290.0, -110.0, 1100], [290.0, 110.0, 1100], [78.9, 70.0, 1100]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 4", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 1400], [290.0, -110.0, 1400], [290.0, 110.0, 1400], [78.9, 70.0, 1400]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 5", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 1700], [290.0, -110.0, 1700], [290.0, 110.0, 1700], [78.9, 70.0, 1700]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 6", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 2000], [290.0, -110.0, 2000], [290.0, 110.0, 2000], [78.9, 70.0, 2000]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 7", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 2300], [290.0, -110.0, 2300], [290.0, 110.0, 2300], [78.9, 70.0, 2300]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 8", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 2600], [290.0, -110.0, 2600], [290.0, 110.0, 2600], [78.9, 70.0, 2600]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 9", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 2900], [290.0, -110.0, 2900], [290.0, 110.0, 2900], [78.9, 70.0, 2900]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 10", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 3200], [290.0, -110.0, 3200], [290.0, 110.0, 3200], [78.9, 70.0, 3200]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "step loop 11", "colour": "galv", "d": 24, "fillet": [40, 3], "pts": [[78.9, -70.0, 3500], [290.0, -110.0, 3500], [290.0, 110.0, 3500], [78.9, 70.0, 3500]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "basket clamp", "colour": "galv", "pts": [[0, 0, 3605.0], [0, 0, 3775.0]], "d": 244, "sides": 8, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "beam saddle", "colour": "galv", "c": [0, 97, 3690], "size": [220, 114, 170]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "deck beam front", "colour": "galv", "d": 100, "ends": [false, true], "pts": [[60, 154, 3690], [60, 1140, 3690]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "deck beam rear", "colour": "galv", "d": 100, "ends": [false, true], "pts": [[-60, 154, 3690], [-60, 1140, 3690]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "deck frame", "colour": "galv", "d": 60, "ends": [false, false], "pts": [[-400, 200, 3770], [-400, 1170, 3770], [400, 1170, 3770], [400, 200, 3770], [-400, 200, 3770]]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "deck slat 1", "colour": "steel", "c": [-329.9, 685.0, 3795], "size": [80.2, 910, 10], "only": ["+2"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "deck slat 2", "colour": "steel", "c": [-235.6, 685.0, 3795], "size": [80.2, 910, 10], "only": ["+2"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "deck slat 3", "colour": "steel", "c": [-141.4, 685.0, 3795], "size": [80.2, 910, 10], "only": ["+2"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "deck slat 4", "colour": "steel", "c": [-47.1, 685.0, 3795], "size": [80.2, 910, 10], "only": ["+2"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "deck slat 5", "colour": "steel", "c": [47.1, 685.0, 3795], "size": [80.2, 910, 10], "only": ["+2"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "deck slat 6", "colour": "steel", "c": [141.4, 685.0, 3795], "size": [80.2, 910, 10], "only": ["+2"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "deck slat 7", "colour": "steel", "c": [235.6, 685.0, 3795], "size": [80.2, 910, 10], "only": ["+2"]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "deck slat 8", "colour": "steel", "c": [329.9, 685.0, 3795], "size": [80.2, 910, 10], "only": ["+2"]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "kick plate outer", "colour": "steel", "t": 4, "pts": [[-400, 1170, 3800], [400, 1170, 3800], [400, 1170, 3950], [-400, 1170, 3950]]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "kick plate rear", "colour": "steel", "t": 4, "pts": [[-400, 200, 3800], [-400, 1170, 3800], [-400, 1170, 3950], [-400, 200, 3950]]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "kick plate front", "colour": "steel", "t": 4, "pts": [[400, 1170, 3800], [400, 200, 3800], [400, 200, 3950], [400, 1170, 3950]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "rail post 1", "colour": "galv", "pts": [[-380, 1150, 3800], [-380, 1150, 4900]], "d": 40, "ends": [false, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "rail post 2", "colour": "galv", "pts": [[380, 1150, 3800], [380, 1150, 4900]], "d": 40, "ends": [false, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "rail post 3", "colour": "galv", "pts": [[-380, 587.9, 3800], [-380, 587.9, 4900]], "d": 40, "ends": [false, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "rail post 4", "colour": "galv", "pts": [[380, 587.9, 3800], [380, 587.9, 4900]], "d": 40, "ends": [false, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "inner post 1", "colour": "galv", "pts": [[-380, 220, 3800], [-380, 220, 4367]], "d": 40, "ends": [false, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "inner post 2", "colour": "galv", "pts": [[380, 220, 3800], [380, 220, 4367]], "d": 40, "ends": [false, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "top rail", "colour": "galv", "d": 42, "fillet": [60, 3], "pts": [[-380, 587.9, 4879], [-380, 1150, 4879], [380, 1150, 4879], [380, 587.9, 4879]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "mid rail", "colour": "galv", "d": 34, "fillet": [60, 3], "pts": [[-380, 220, 4350], [-380, 587.9, 4350], [-380, 1150, 4350], [380, 1150, 4350], [380, 587.9, 4350]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "gate bar", "colour": "galv", "d": 34, "pts": [[380, 567.9, 4350], [380, 240, 4350]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "shelf arm left", "colour": "galv", "d": 50, "ends": [false, true], "pts": [[-100, -70, 573], [-420, -70, 573]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "shelf brace left", "colour": "galv", "d": 40, "ends": [false, false], "pts": [[-390, -70, 546], [-100, -70, 266]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "shelf arm right", "colour": "galv", "d": 50, "ends": [false, true], "pts": [[-100, 70, 573], [-420, 70, 573]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "shelf brace right", "colour": "galv", "d": 40, "ends": [false, false], "pts": [[-390, 70, 546], [-100, 70, 266]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "shelf cross bar -140", "colour": "galv", "d": 40, "ends": [true, true], "pts": [[-140, -470, 576], [-140, 470, 576]]},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "shelf cross bar -400", "colour": "galv", "d": 40, "ends": [true, true], "pts": [[-400, -470, 576], [-400, 470, 576]]},
+   {"pivot": "fixed", "group": "tower", "kind": "box", "name": "shelf tray", "colour": "galv", "c": [-264, 0, 602], "size": [300, 960, 8]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "shroud", "colour": "stainless", "t": 4, "pts": [[-124.0, -480, 1110], [-124.0, 480, 1110], [-450, 480, 990], [-450, -480, 990]]},
+   {"pivot": "fixed", "group": "tower", "kind": "quad", "name": "shroud lip", "colour": "stainless", "t": 4, "pts": [[-450, -480, 990], [-450, 480, 990], [-458, 480, 940], [-458, -480, 940]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "shroud clamp", "colour": "galv", "pts": [[0, 0, 1080.0], [0, 0, 1140.0]], "d": 244, "sides": 8, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "shroud stay left", "colour": "galv", "d": 20, "pts": [[-420, -420, 1005], [-115.4, -39.7, 1130]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "shroud stay right", "colour": "galv", "d": 20, "pts": [[-420, 420, 1005], [-115.4, 39.7, 1130]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "cam clamp", "colour": "galv", "pts": [[0, 0, 980.0], [0, 0, 1020.0]], "d": 244, "sides": 8, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "cam bracket", "colour": "galv", "d": 40, "ends": [false, false], "pts": [[-39.7, -109.0, 1000], [-55.4, -152.2, 1000]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "fixed cam inlet", "colour": "alu", "d": 76, "sides": 10, "pts": [[-58.1, -244.3, 952.1], [-73.5, -202.0, 1030]], "caps": [true, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "water hose ferrule", "colour": "alu", "pts": [[-73.5, -202.0, 1030], [-73.5, -202.0, 1090]], "d": 74, "sides": 10, "caps": [false, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "water hose", "colour": "hose_blue", "d": 64, "smooth": true, "pts": [[-73.5, -202.0, 1030], [-73.5, -202.0, 1150], [0.0, -215.0, 1450], [0.0, -215.0, 2000.0]]},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "air hose", "colour": "rubber", "d": 30, "smooth": true, "pts": [[-146, -147.5, 810], [-118, -150, 830], [-40, -150, 850], [49.6, -136.3, 880], [49.6, -136.3, 1820.0], [46.9, -128.7, 1880.0], [46.5, -127.8, 1900.0]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "air gland", "colour": "black", "d": 36, "sides": 6, "pts": [[36.3, -99.6, 1900.0], [47.2, -129.7, 1900.0]], "caps": [false, true]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "hose clamp 1", "colour": "galv", "pts": [[0, 0, 1230.0], [0, 0, 1270.0]], "d": 244, "sides": 8, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "water clip arm 1", "colour": "galv", "d": 30, "ends": [false, false], "pts": [[-26.8, -112.9, 1250], [-41.3, -174.2, 1250]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "water clip 1", "colour": "steel", "pts": [[-49.6, -209.2, 1235.0], [-49.6, -209.2, 1265.0]], "d": 72, "sides": 6, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "air clip arm 1", "colour": "galv", "d": 24, "ends": [false, false], "pts": [[39.7, -109.0, 1250], [43.1, -118.4, 1250]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "air clip 1", "colour": "steel", "pts": [[49.6, -136.3, 1235.0], [49.6, -136.3, 1265.0]], "d": 38, "sides": 6, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "hose clamp 2", "colour": "galv", "pts": [[0, 0, 1595.0], [0, 0, 1635.0]], "d": 244, "sides": 8, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "water clip arm 2", "colour": "galv", "d": 30, "ends": [false, false], "pts": [[0.0, -116.0, 1615], [0.0, -179.0, 1615]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "water clip 2", "colour": "steel", "pts": [[0.0, -215.0, 1600.0], [0.0, -215.0, 1630.0]], "d": 72, "sides": 6, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "air clip arm 2", "colour": "galv", "d": 24, "ends": [false, false], "pts": [[39.7, -109.0, 1615], [43.1, -118.4, 1615]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "air clip 2", "colour": "steel", "pts": [[49.6, -136.3, 1600.0], [49.6, -136.3, 1630.0]], "d": 38, "sides": 6, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "hose clamp top", "colour": "galv", "pts": [[0, 0, 1960.0], [0, 0, 2000.0]], "d": 244, "sides": 8, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "rhs", "name": "water clip arm top", "colour": "galv", "d": 30, "ends": [false, false], "pts": [[0.0, -116.0, 1980.0], [0.0, -179.0, 1980.0]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "water clip top", "colour": "steel", "pts": [[0.0, -215.0, 1965.0], [0.0, -215.0, 1995.0]], "d": 72, "sides": 6, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "box clamp lower", "colour": "galv", "pts": [[0, 0, 1305.0], [0, 0, 1355.0]], "d": 244, "sides": 8, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "box clamp upper", "colour": "galv", "pts": [[0, 0, 1745.0], [0, 0, 1795.0]], "d": 244, "sides": 8, "caps": [false, false], "open_ends": true},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "motor conduit", "colour": "rubber", "d": 25, "smooth": true, "pts": [[-155, 230, 905], [-150, 200, 950], [-125, 120, 955], [-100, 60, 935]]},
+   {"pivot": "fixed", "group": "tower", "kind": "cyl", "name": "motor conduit gland", "colour": "black", "pts": [[-100, 60, 935], [-114, 60, 935]], "d": 36, "sides": 6},
+   {"pivot": "fixed", "group": "tower", "kind": "tube", "name": "supply conduit", "colour": "galv", "d": 40, "smooth": false, "pts": [[-60, 232.0, 50], [-60, 232.0, 1214.0]]},
+   {"pivot": "yaw", "group": "tower", "kind": "cyl", "name": "slewing ring, turning race", "colour": "steel", "pts": [[0, 0, 4430], [0, 0, 4470]], "d": 340, "sides": 12},
+   {"pivot": "yaw", "group": "tower", "kind": "box", "name": "U saddle", "colour": "galv", "c": [0, 0, 4497.5], "size": [150, 220, 55.0]},
+   {"pivot": "yaw", "group": "tower", "kind": "tube", "name": "cradle U", "colour": "galv", "d": 60, "sides": 8, "smooth": false, "pts": [[0.0, -515.0, 5500.0], [0.0, -515.0, 4815.0], [0.0, -504.8, 4737.4], [0.0, -474.8, 4665.0], [0.0, -427.1, 4602.9], [0.0, -365.0, 4555.2], [0.0, -292.6, 4525.2], [0.0, -215.0, 4515.0], [0.0, 215.0, 4515.0], [0.0, 292.6, 4525.2], [0.0, 365.0, 4555.2], [0.0, 427.1, 4602.9], [0.0, 474.8, 4665.0], [0.0, 504.8, 4737.4], [0.0, 515.0, 4815.0], [0.0, 515.0, 5500.0]]},
+   {"pivot": "yaw", "group": "tower", "kind": "cyl", "name": "trunnion bearing left", "colour": "steel", "d": 104, "sides": 10, "pts": [[0, -478, 5500.0], [0, -550, 5500.0]], "caps": [true, true]},
+   {"pivot": "yaw", "group": "tower", "kind": "cyl", "name": "trunnion bearing right", "colour": "steel", "d": 104, "sides": 10, "pts": [[0, 478, 5500.0], [0, 550, 5500.0]], "caps": [true, true]},
+   {"group": "tower", "kind": "tube", "name": "tilt spring", "colour": "black", "pts": [[-95.0, 418.5, 5082.2], [-145.0, 377.0, 5299.5]], "d": 60, "pivot": "yaw"},
+   {"group": "tower", "kind": "tube", "name": "tilt rod", "colour": "stainless", "pts": [[-45, 460.0, 4865.0], [-95.0, 418.5, 5082.2]], "d": 20, "pivot": "yaw"},
+   {"group": "tower", "kind": "box", "name": "tilt spring bracket", "colour": "galv", "c": [-45, 465.0, 4850.0], "size": [70, 50, 40], "pivot": "yaw"},
+   {"pivot": "yaw", "group": "tower", "kind": "box", "name": "arm cap plate", "colour": "galv", "c": [10, -524.0, 5556.0], "size": [170, 66, 8]},
+   {"pivot": "yaw", "group": "tower", "kind": "box", "name": "junction box bracket", "colour": "galv", "c": [0, -549.0, 5340.0], "size": [160, 8, 260]},
+   {"pivot": "yaw", "group": "tower", "kind": "box", "name": "junction box", "colour": "stainless", "c": [0, -608.0, 5330.0], "size": [160, 110, 220]},
+   {"pivot": "yaw", "group": "tower", "kind": "tube", "name": "junction lead stub", "colour": "rubber", "d": 25, "pts": [[0, -608.0, 5440.0], [0, -608.0, 5500.0]]},
+   {"pivot": "yaw", "group": "tower", "kind": "cyl", "name": "power gland", "colour": "black", "d": 40, "sides": 6, "pts": [[-34, -110, 4489.0], [-34, -150, 4489.0]], "caps": [false, true]},
+   {"pivot": "yaw", "group": "tower", "kind": "tube", "name": "power cable up the arm", "colour": "rubber", "d": 25, "smooth": true, "pts": [[-34, -150.0, 4489.0], [-34, -378.0, 4532.7], [-34, -497.3, 4652.0], [-34, -541.0, 4815.0], [-34, -541.0, 5195.0], [0, -608.0, 5190.0], [20, -608.0, 5220.0]]},
+   {"pivot": "yaw", "group": "tower", "kind": "cyl", "name": "air gland, saddle", "colour": "black", "d": 36, "sides": 6, "pts": [[-66, -110, 4511.0], [-66, -150, 4511.0]], "caps": [false, true]},
+   {"pivot": "yaw", "group": "tower", "kind": "tube", "name": "air line up the arm", "colour": "rubber", "d": 30, "smooth": true, "pts": [[-66, -150.0, 4511.0], [-66, -367.0, 4551.7], [-66, -478.3, 4663.0], [-66, -519.0, 4815.0], [-66, -519.0, 5435.0], [-64, -512, 5483.0]]},
+   {"name": "water hose, free end", "colour": "hose_blue", "d": 64, "taut": true, "bend_r": 250, "pivot": "flex", "group": "tower", "kind": "tube", "smooth": true, "pts": [[0.0, -215.0, 2000.0], [-56.9, -200.4, 2227.8], [-167.1, -142.0, 2433.3], [-246.2, -81.4, 2652.2], [-300.1, -36.3, 2882.4], [-338.7, -3.5, 3117.7], [-369.1, 22.5, 3355.1], [-393.9, 43.8, 3593.6], [-415.2, 62.0, 3832.8], [-433.6, 77.8, 4072.3], [-449.9, 91.8, 4312.1], [-462.4, 104.1, 4552.2], [-415.6, 110.0, 4783.0]]},
+   {"pivot": "tilt", "group": "tower", "kind": "tube", "name": "head power lead", "colour": "rubber", "d": 25, "smooth": true, "pts": [[0, -608.0, 5500.0], [130, -600.0, 5490.0], [140, -520, 5270.0], [150, -330, 5050.0], [170, -90, 4965.0], [182, 100, 5020.0], [180.0, 142.0, 5109.9]]}
   ]
  }
 }

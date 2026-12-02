@@ -108,11 +108,13 @@ def sweep(a, limit=60.0, step=1.0, tol=0.1, flush=0.001):
         if export.spins(name, piv):
             result[name] = {"range": [-180.0, 180.0], "by": ["spins", "spins"]}
             continue
-        if piv.get("plumb") or piv.get("follow") or piv.get("aim"):   # turned by the game to hang plumb, to follow its
-            # train or to point at another part (a fan gun's tilt spring at the head's lug): no range
-            by = "plumb" if piv.get("plumb") else "aimed" if piv.get("aim") else "follows"
+        if piv.get("plumb") or piv.get("follow") or piv.get("aim") or piv.get("flex"):   # turned by the game to hang plumb,
+            # to follow its train or to point at another part (a fan gun's tilt spring at the head's lug), or re-shaped by
+            # it (a fan gun tower's free hose): no range
+            by = "plumb" if piv.get("plumb") else "aimed" if piv.get("aim") else "flexes" if piv.get("flex") else "follows"
             result[name] = {"range": [-180.0, 180.0], "by": [by, by]}
             continue
+        reach = piv.get("reach", limit)   # opt-in: a pivot whose stop lies past the usual limit (a fan gun tower's swivel)
         u, v, w = piv["axis"]
         axis = Vector((v, w, u)).normalized()
         moving_parts = subtree(a.pivots, name)
@@ -125,9 +127,11 @@ def sweep(a, limit=60.0, step=1.0, tol=0.1, flush=0.001):
         moving_parts = moving_parts | set(follows)
         faces = across(pcs, axis)
         moving = [(t, (drawn_in(vs, axis, flush), ps)) for t, (vs, ps) in faces.items() if part_of(t) in moving_parts]
-        static = [(t, pc) for t, pc in faces.items() if part_of(t) not in moving_parts]
+        # a flexing part (a free hose) is re-shaped by the game round whatever moves, so it stops nothing
+        static = [(t, pc) for t, pc in faces.items() if part_of(t) not in moving_parts
+                  and not a.pivots.get(part_of(t), {}).get("flex")]
         if not moving or not static:
-            result[name] = {"range": [-limit, limit], "by": ["nothing in reach", "nothing in reach"]}
+            result[name] = {"range": [-reach, reach], "by": ["nothing in reach", "nothing in reach"]}
             continue
         st_tree, st_owner = _tree(static)
         centre = unity(frame.b(piv["pos"]))
@@ -172,7 +176,7 @@ def sweep(a, limit=60.0, step=1.0, tol=0.1, flush=0.001):
         for sgn in (1.0, -1.0):
             safe, stop, what = 0.0, None, "nothing in reach"
             deg = step
-            while deg <= limit + 1e-9:
+            while deg <= reach + 1e-9:
                 new = hits(sgn * deg)
                 if new:
                     stop, what = deg, sorted(f"{m} x {s}" for m, s in new)[0]

@@ -48,6 +48,8 @@ CLASSES = [
     ("cabin_grey", "#A9A59D", 0, 0.12),
     # the CSE Super Lynx fan gun's barrel (task 4.33, Gate 2): gloss black paint, as photographed
     ("gloss_black", "#161719", 0, 0.78),
+    # the fan gun tower's insulated water hose (task 4.33, build 3): bright blue, as photographed
+    ("hose_blue", "#3B82D0", 0, 0.30),
 ]
 INDEX = {name: i for i, (name, *_) in enumerate(CLASSES)}
 
