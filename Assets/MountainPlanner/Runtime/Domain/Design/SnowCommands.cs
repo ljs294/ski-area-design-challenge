@@ -27,9 +27,12 @@ namespace MountainPlanner.Domain.Design
         public readonly SnowId Target;
         /// <summary>The source an intake draws from or an outlet fills.</summary>
         public readonly ulong Source;
+        /// <summary>Task 4.16 HY-11: on a pump house, the side the end joins (its inlet or its discharge).</summary>
+        public readonly PipeSide Side;
 
-        public SnowEnd(SnowEndKind kind, PointMm at, SnowId target = default, ulong source = 0)
+        public SnowEnd(SnowEndKind kind, PointMm at, SnowId target = default, ulong source = 0, PipeSide side = PipeSide.Discharge)
         {
+            Side = side;
             Kind = kind;
             At = at;
             Target = target;
@@ -37,7 +40,8 @@ namespace MountainPlanner.Domain.Design
         }
 
         public static SnowEnd Free(PointMm at) => new SnowEnd(SnowEndKind.Free, at);
-        public static SnowEnd OnNode(SnowNode n) => new SnowEnd(SnowEndKind.Node, n.At, n.Id);
+        public static SnowEnd OnNode(SnowNode n, PipeSide side = PipeSide.Discharge) =>
+            new SnowEnd(SnowEndKind.Node, n.At, n.Id, 0, n.Kind == SnowNodeKind.House ? side : PipeSide.Discharge);
         public static SnowEnd OnPipe(SnowId pipe, PointMm at) => new SnowEnd(SnowEndKind.Pipe, at, pipe);
         public static SnowEnd Intake(PointMm at, ulong source) => new SnowEnd(SnowEndKind.Intake, at, default, source);
         public static SnowEnd Outlet(PointMm at, ulong source) => new SnowEnd(SnowEndKind.Outlet, at, default, source);
@@ -167,6 +171,9 @@ namespace MountainPlanner.Domain.Design
 
         public override string Label => "Lay a water line";
 
+        static PipeSide SideOf(SnowEnd end, SnowNode node) =>
+            end.Kind == SnowEndKind.Node && node.Kind == SnowNodeKind.House ? end.Side : PipeSide.Discharge;
+
         protected override CommandResult Run(DesignDocument doc)
         {
             if (Route.Count < 2) return Invalid(doc, "Add at least two pipe points.");
@@ -181,7 +188,7 @@ namespace MountainPlanner.Domain.Design
             route[0] = a.At;
             route[route.Count - 1] = b.At;
             string name = string.IsNullOrWhiteSpace(Name) ? $"Line {doc.Snow.Pipes.Count + 1}" : Name.Trim();
-            var pipe = new SnowPipe(mint.SnowPipe(), name, DiameterIn, route, a.Id, b.Id);
+            var pipe = new SnowPipe(mint.SnowPipe(), name, DiameterIn, route, a.Id, b.Id, false, false, SideOf(From, a), SideOf(To, b));
             net = net.Put(pipe);
             created.Add(pipe.Id.Value);
             if (SpacingMm > 0)
@@ -275,8 +282,9 @@ namespace MountainPlanner.Domain.Design
     }
 
     /// <summary>
-    /// Build a pump house (HY-01, SG-06): a 60 × 40 ft building at a source, its discharge node at its centre where pipes
-    /// connect. The source check (within reach of its water) is the tool's, which knows the shores.
+    /// Build a pump house (HY-01, SG-06, HY-11): a 60 × 40 ft building, its discharge node at its centre where pipes
+    /// connect. Task 4.16 HY-11: with a source it draws that water (the reach check is the tool's, which knows the shores);
+    /// with none it is pipe-fed, taking what a pipe brings to its inlet.
     /// </summary>
     public sealed class AddPumpHouse : DesignCommand
     {
@@ -306,7 +314,6 @@ namespace MountainPlanner.Domain.Design
 
         protected override CommandResult Run(DesignDocument doc)
         {
-            if (Source == 0) return Invalid(doc, "A pump house stands at a water source.");
             var net = doc.Snow;
             var mint = new IdMint(doc);
             string name = string.IsNullOrWhiteSpace(Name) ? $"Pump house {net.Houses.Count + 1}" : Name.Trim();
@@ -447,7 +454,7 @@ namespace MountainPlanner.Domain.Design
         }
     }
 
-    /// <summary>A pipe's name, size and valves (HY-01, the pipe card).</summary>
+    /// <summary>A pipe's name, size, valves and, at a pump house, which side each end joins (HY-01, HY-11; the pipe card).</summary>
     public sealed class EditSnowPipe : DesignCommand
     {
         public SnowId Id { get; }
@@ -455,9 +462,15 @@ namespace MountainPlanner.Domain.Design
         public int DiameterIn { get; }
         public bool FromClosed { get; }
         public bool ToClosed { get; }
+        /// <summary>Task 4.16 HY-11: the ends' sides, or null to keep them.</summary>
+        public PipeSide? FromSide { get; }
+        public PipeSide? ToSide { get; }
 
-        public EditSnowPipe(long baseRevision, SnowId id, string name, int diameterIn, bool fromClosed, bool toClosed) : base(baseRevision)
+        public EditSnowPipe(long baseRevision, SnowId id, string name, int diameterIn, bool fromClosed, bool toClosed,
+                            PipeSide? fromSide = null, PipeSide? toSide = null) : base(baseRevision)
         {
+            FromSide = fromSide;
+            ToSide = toSide;
             Id = id;
             Name = name;
             DiameterIn = diameterIn;
@@ -472,7 +485,8 @@ namespace MountainPlanner.Domain.Design
             var p = doc.Snow.FindPipe(Id);
             if (p == null) return Missing(doc, "That pipe");
             if (!SnowRules.ValidDiameter(DiameterIn)) return Invalid(doc, "Choose a pipe size.");
-            var q = new SnowPipe(p.Id, string.IsNullOrWhiteSpace(Name) ? p.Name : Name.Trim(), DiameterIn, p.Route, p.From, p.To, FromClosed, ToClosed);
+            var q = new SnowPipe(p.Id, string.IsNullOrWhiteSpace(Name) ? p.Name : Name.Trim(), DiameterIn, p.Route, p.From, p.To, FromClosed, ToClosed,
+                                 FromSide ?? p.FromSide, ToSide ?? p.ToSide);
             var net = doc.Snow.Put(q);
             if (SnowRules.NetworkProblem(net) is string e) return Invalid(doc, e);
             return CommandResult.Accept(doc.WithSnow(net));
@@ -485,10 +499,10 @@ namespace MountainPlanner.Domain.Design
         public SnowId Node { get; }
         public PumpSpec Pump { get; }
         public bool Forward { get; }
-        /// <summary>The pump house's compressor, or 0 to leave it.</summary>
-        public int CompressorCfm { get; }
+        /// <summary>The pump house's compressor (0: pump only, task 4.16 HY-11), or null to leave it.</summary>
+        public int? CompressorCfm { get; }
 
-        public EditSnowPump(long baseRevision, SnowId node, PumpSpec pump, bool forward, int compressorCfm = 0) : base(baseRevision)
+        public EditSnowPump(long baseRevision, SnowId node, PumpSpec pump, bool forward, int? compressorCfm = null) : base(baseRevision)
         {
             Node = node;
             Pump = pump;
@@ -504,10 +518,10 @@ namespace MountainPlanner.Domain.Design
             if (n == null || !n.IsPump) return Missing(doc, "That pump");
             if (SnowRules.PumpProblem(Pump) is string pp) return Invalid(doc, pp);
             var net = doc.Snow.Put(n.WithPump(Pump).WithForward(Forward));
-            if (CompressorCfm > 0 && n.Kind == SnowNodeKind.House)
+            if (CompressorCfm is int cfm && n.Kind == SnowNodeKind.House)
             {
                 var h = net.FindHouse(n.House);
-                if (h != null) net = net.Put(h.WithCompressor(CompressorCfm));
+                if (h != null) net = net.Put(h.WithCompressor(cfm));
             }
             if (SnowRules.NetworkProblem(net) is string e) return Invalid(doc, e);
             return CommandResult.Accept(doc.WithSnow(net));
@@ -601,9 +615,13 @@ namespace MountainPlanner.Domain.Design
             var node = SnowRules.NodeOfHouse(net, house.Id);
             net = net.Without(house.Id);
             if (node == null) return net;
-            return net.PipesAt(node.Id).Count > 0
-                ? net.Put(new SnowNode(node.Id, SnowNodeKind.Junction, node.At, net.NextLabel(SnowNodeKind.Junction)))
-                : net.Without(node.Id);
+            var pipes = net.PipesAt(node.Id);
+            if (pipes.Count == 0) return net.Without(node.Id);
+            // The node stays as a junction where it stood; ends that fed the house's inlet join it as plain ends (HY-11).
+            foreach (var p in pipes)
+                if (p.SideAt(node.Id) == PipeSide.Inlet)
+                    net = net.Put(p.WithSides(p.From == node.Id ? PipeSide.Discharge : p.FromSide, p.To == node.Id ? PipeSide.Discharge : p.ToSide));
+            return net.Put(new SnowNode(node.Id, SnowNodeKind.Junction, node.At, net.NextLabel(SnowNodeKind.Junction)));
         }
 
         static SnowNetwork Disconnect(SnowNetwork net, SnowId hydrant)

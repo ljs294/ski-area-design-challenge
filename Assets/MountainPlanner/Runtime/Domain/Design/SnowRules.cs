@@ -39,15 +39,44 @@ namespace MountainPlanner.Domain.Design
         public const int HouseEaveMm = 4_877;
         /// <summary>SG-06 v2 (owner-approved plan 2026-11-18, Q3): the default compressor, 5,000 cfm.</summary>
         public const int DefaultCompressorCfm = 5_000;
-        public const int MinCompressorCfm = 500;
-        public const int MaxCompressorCfm = 20_000;
-        /// <summary>A pump house stands within 300 ft of its source's water.</summary>
+        /// <summary>Task 4.16 HY-11: 0 is a pump-only house (a transfer or booster station: no compressors, no air).</summary>
+        public const int MinCompressorCfm = 0;
+        /// <summary>Task 4.16 HY-11: what the floor holds with the least pump (<see cref="FloorProblem"/>), was 20,000.</summary>
+        public const int MaxCompressorCfm = 15_000;
+        /// <summary>A pump house stands within 300 ft of its source's water (task 4.16 HY-11: a rule, not only the tool's snap).</summary>
         public const int HouseReachMm = 91_440;
+        /// <summary>
+        /// Task 4.16 HY-11, the shared floor (capacity sheet): pumps take 0.40 sq ft per hp and compressors 0.13 sq ft per cfm,
+        /// and a house holds 2,000 sq ft of plant. Kept in hundredths so the test is whole numbers.
+        /// </summary>
+        public const int FloorHundredthsPerHp = 40, FloorHundredthsPerCfm = 13, FloorHundredths = 200_000;
 
         public const int MaxHp = 5_000;
         public const int MaxBoostPsi = 1_500;
 
         public static bool ValidDiameter(int d) => Array.IndexOf(Diameters, d) >= 0;
+
+        /// <summary>The plant floor a house's pumps and compressors take, hundredths of a square foot.</summary>
+        public static long FloorUsed(int hp, int cfm) => (long)FloorHundredthsPerHp * Math.Max(0, hp) + (long)FloorHundredthsPerCfm * Math.Max(0, cfm);
+
+        /// <summary>The most compressor a house of <paramref name="hp"/> holds, rounded down to 500 cfm (the card's step).</summary>
+        public static int MaxCfmFor(int hp)
+        {
+            long left = FloorHundredths - (long)FloorHundredthsPerHp * Math.Max(0, hp);
+            if (left <= 0) return 0;
+            int cfm = (int)Math.Min(MaxCompressorCfm, left / FloorHundredthsPerCfm);
+            return cfm / 500 * 500;
+        }
+
+        /// <summary>Task 4.16 HY-11: a house's compressor in range and its plant within the floor, or why not.</summary>
+        public static string FloorProblem(int hp, int cfm)
+        {
+            if (cfm < MinCompressorCfm || cfm > MaxCompressorCfm)
+                return $"A compressor is between {MinCompressorCfm:N0} and {MaxCompressorCfm:N0} cfm.";
+            if (FloorUsed(hp, cfm) > FloorHundredths)
+                return $"The pumps and compressors need {FloorUsed(hp, cfm) / 100.0:N0} sq ft: a pump house holds {FloorHundredths / 100:N0}.";
+            return null;
+        }
 
         public static string PumpProblem(PumpSpec p)
         {
@@ -57,8 +86,13 @@ namespace MountainPlanner.Domain.Design
             return null;
         }
 
-        /// <summary>Every rule the network must hold (a loaded design is checked by these, a command before it applies).</summary>
-        public static string NetworkProblem(SnowNetwork net)
+        /// <summary>
+        /// Every rule the network must hold (a loaded design is checked by these, a command before it applies). With
+        /// <paramref name="shores"/> (the tools know the water) a house with a source must also stand within
+        /// <see cref="HouseReachMm"/> of it; a design that drifts out of reach later (a pond redrawn) is flagged by the graph
+        /// instead (diagnostic 21), so loading never fails on it.
+        /// </summary>
+        public static string NetworkProblem(SnowNetwork net, ISourceShores shores = null)
         {
             if (net.Nodes.Count > MaxNodes || net.Pipes.Count > MaxPipes || net.Houses.Count > MaxHouses || net.Guns.Count > MaxGuns)
                 return "The snowmaking network is larger than the design holds.";
@@ -74,6 +108,9 @@ namespace MountainPlanner.Domain.Design
                 if (a.At != p.Route[0] || b.At != p.Route[p.Route.Count - 1]) return "A pipe's route must end on its nodes.";
                 foreach (var q in p.Route) if (!q.InRange) return "A pipe point is out of range.";
                 if (p.PlanLengthMm() <= 0) return "A pipe has no length.";
+                if (p.FromSide > PipeSide.Inlet || p.ToSide > PipeSide.Inlet) return "A pipe's end side isn't known.";
+                if (p.FromSide == PipeSide.Inlet && a.Kind != SnowNodeKind.House || p.ToSide == PipeSide.Inlet && b.Kind != SnowNodeKind.House)
+                    return "Only a pump house has an inlet.";
             }
             foreach (var n in net.Nodes)
             {
@@ -93,10 +130,11 @@ namespace MountainPlanner.Domain.Design
             foreach (var h in net.Houses)
             {
                 if (h.LengthMm <= 0 || h.WidthMm <= 0) return "A pump house needs a footprint.";
-                if (h.CompressorCfm < MinCompressorCfm || h.CompressorCfm > MaxCompressorCfm)
-                    return $"A compressor is between {MinCompressorCfm:N0} and {MaxCompressorCfm:N0} cfm.";
                 if (h.BearingCentideg < 0 || h.BearingCentideg >= 36000) return "A pump house's bearing is out of range.";
-                if (NodeOfHouse(net, h.Id) == null) return "A pump house has no discharge node.";
+                var hn = NodeOfHouse(net, h.Id);
+                if (hn == null) return "A pump house has no discharge node.";
+                if (FloorProblem(hn.Pump.Hp, h.CompressorCfm) is string f) return f;
+                if (shores != null && h.Source != 0 && ReachProblem(shores, h.Source, h.Centre) is string r) return r;
             }
             var taken = new HashSet<SnowId>();
             foreach (var g in net.Guns)
@@ -111,11 +149,31 @@ namespace MountainPlanner.Domain.Design
             return null;
         }
 
+        /// <summary>Task 4.16 HY-11: a house at <paramref name="at"/> drawing on <paramref name="source"/> is within reach, or why not.</summary>
+        public static string ReachProblem(ISourceShores shores, ulong source, PointMm at)
+        {
+            long d = shores.DistanceMm(source, at);
+            if (d < 0) return "A pump house's water is gone.";
+            if (d > HouseReachMm) return $"A pump house stands within 300 ft of its water: this one is {Math.Round(d / 304.8):N0} ft away.";
+            return null;
+        }
+
         public static SnowNode NodeOfHouse(SnowNetwork net, SnowId house)
         {
             foreach (var n in net.Nodes) if (n.Kind == SnowNodeKind.House && n.House == house) return n;
             return null;
         }
+    }
+
+    /// <summary>
+    /// Task 4.16 HY-11: how far a point is from a source's water, for the reach rule. The world knows the shores (the
+    /// water-body table); the rules ask through this.
+    /// </summary>
+    public interface ISourceShores
+    {
+        /// <summary>The plan distance from <paramref name="at"/> to <paramref name="source"/>'s water, millimetres (0 inside
+        /// it), or -1 when there is no such source.</summary>
+        long DistanceMm(ulong source, PointMm at);
     }
 
     /// <summary>Plan geometry of pipe routes, in whole millimetres where it is stored.</summary>

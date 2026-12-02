@@ -39,6 +39,17 @@ namespace MountainPlanner.Domain.Design
         House = 5,
     }
 
+    /// <summary>
+    /// Task 4.16 HY-11 (shape 20): which side of a pump house a pipe's end joins. A discharge end takes the house's pumped
+    /// water; an inlet end feeds the house's suction, so a house can boost water a pipe brings (a far lake's main). Ends
+    /// that aren't at a house are always <see cref="Discharge"/>. Saved as bits: never renumber.
+    /// </summary>
+    public enum PipeSide : byte
+    {
+        Discharge = 0,
+        Inlet = 1,
+    }
+
     /// <summary>SM-02's per-gun override. Saved as bytes: never renumber.</summary>
     public enum GunOverride : byte
     {
@@ -150,9 +161,17 @@ namespace MountainPlanner.Domain.Design
 
         readonly PointMm[] _route;
 
+        /// <summary>Task 4.16 HY-11 (shape 20): the side of a pump house each end joins (<see cref="PipeSide.Discharge"/>
+        /// unless that end is a house's).</summary>
+        public PipeSide FromSide { get; }
+        public PipeSide ToSide { get; }
+
         public SnowPipe(SnowId id, string name, int diameterIn, IReadOnlyList<PointMm> route, SnowId from, SnowId to,
-                        bool fromClosed = false, bool toClosed = false)
+                        bool fromClosed = false, bool toClosed = false, PipeSide fromSide = PipeSide.Discharge,
+                        PipeSide toSide = PipeSide.Discharge)
         {
+            FromSide = fromSide;
+            ToSide = toSide;
             Id = id;
             Name = name ?? "";
             DiameterIn = diameterIn;
@@ -166,10 +185,13 @@ namespace MountainPlanner.Domain.Design
 
         public bool Closed => FromClosed || ToClosed;
         public SnowId Other(SnowId node) => node == From ? To : From;
-        public SnowPipe WithName(string name) => new SnowPipe(Id, name, DiameterIn, _route, From, To, FromClosed, ToClosed);
-        public SnowPipe WithDiameter(int d) => new SnowPipe(Id, Name, d, _route, From, To, FromClosed, ToClosed);
-        public SnowPipe WithValves(bool fromClosed, bool toClosed) => new SnowPipe(Id, Name, DiameterIn, _route, From, To, fromClosed, toClosed);
-        public SnowPipe WithRoute(IReadOnlyList<PointMm> route, SnowId from, SnowId to) => new SnowPipe(Id, Name, DiameterIn, route, from, to, FromClosed, ToClosed);
+        public SnowPipe WithName(string name) => new SnowPipe(Id, name, DiameterIn, _route, From, To, FromClosed, ToClosed, FromSide, ToSide);
+        public SnowPipe WithDiameter(int d) => new SnowPipe(Id, Name, d, _route, From, To, FromClosed, ToClosed, FromSide, ToSide);
+        public SnowPipe WithValves(bool fromClosed, bool toClosed) => new SnowPipe(Id, Name, DiameterIn, _route, From, To, fromClosed, toClosed, FromSide, ToSide);
+        public SnowPipe WithRoute(IReadOnlyList<PointMm> route, SnowId from, SnowId to) => new SnowPipe(Id, Name, DiameterIn, route, from, to, FromClosed, ToClosed, FromSide, ToSide);
+        public SnowPipe WithSides(PipeSide fromSide, PipeSide toSide) => new SnowPipe(Id, Name, DiameterIn, _route, From, To, FromClosed, ToClosed, fromSide, toSide);
+        /// <summary>The side the end at <paramref name="node"/> joins.</summary>
+        public PipeSide SideAt(SnowId node) => node == From ? FromSide : node == To ? ToSide : PipeSide.Discharge;
 
         /// <summary>The plan length in millimetres (the 3D length comes from the profile, HY-03).</summary>
         public long PlanLengthMm()
@@ -227,6 +249,21 @@ namespace MountainPlanner.Domain.Design
 
         public PumpHouse WithName(string name) => new PumpHouse(Id, name, Centre, BearingCentideg, LengthMm, WidthMm, Source, CompressorCfm, Foundation, LevelOffsetMm);
         public PumpHouse WithCompressor(int cfm) => new PumpHouse(Id, Name, Centre, BearingCentideg, LengthMm, WidthMm, Source, cfm, Foundation, LevelOffsetMm);
+
+        /// <summary>Task 4.16 HY-11: the model's sockets in plan (bldg_pumphouse: u along the bearing, +v its right-hand side).
+        /// The inlet ("intake") is on the water side (-v) 2 m back of the centre; the discharge is the +u gable's centre.</summary>
+        public PointMm InletAt() => At(-2_000, -WidthMm / 2.0);
+        public PointMm DischargeAt() => At(LengthMm / 2.0, 0);
+
+        /// <summary>The side a pipe end at <paramref name="p"/> joins: the nearer socket's (ties to the discharge).</summary>
+        public PipeSide SideNear(PointMm p) => InletAt().DistanceSquared(p) < DischargeAt().DistanceSquared(p) ? PipeSide.Inlet : PipeSide.Discharge;
+
+        PointMm At(double u, double v)
+        {
+            double a = BearingCentideg / 100.0 * Math.PI / 180.0;
+            double fx = Math.Sin(a), fy = Math.Cos(a);
+            return new PointMm((int)Math.Round(Centre.X + fx * u + fy * v), (int)Math.Round(Centre.Y + fy * u - fx * v));
+        }
 
         /// <summary>The footprint's four corners, clockwise from the front-left, in millimetres.</summary>
         public PointMm[] Corners()

@@ -200,9 +200,11 @@ namespace MountainPlanner.Domain.Snowmaking
 
         /// <summary>
         /// Compiles the network over the ground. <paramref name="sourceLevelMm"/> gives each source's water surface for the
-        /// water nodes' elevations (the solve sets their heads each time).
+        /// water nodes' elevations (the solve sets their heads each time). With <paramref name="shores"/> a house standing
+        /// further than <see cref="SnowRules.HouseReachMm"/> from its source draws none of it (task 4.16 HY-11, diagnostic 21).
         /// </summary>
-        public static HydraulicGraph Compile(SnowNetwork net, IGroundHeights ground, int buryMm, int sampleMm, Func<ulong, int?> sourceLevelMm)
+        public static HydraulicGraph Compile(SnowNetwork net, IGroundHeights ground, int buryMm, int sampleMm, Func<ulong, int?> sourceLevelMm,
+                                             ISourceShores shores = null)
         {
             var b = new Builder(ground, buryMm, sourceLevelMm);
             // Pipe ends and stand-alone nodes first, in ID order.
@@ -227,14 +229,32 @@ namespace MountainPlanner.Domain.Snowmaking
                     }
                     case SnowNodeKind.House:
                     {
+                        // HY-01, HY-11: water (its source in reach, and any pipe ending at its inlet) → suction → pump →
+                        // discharge, where the outlet pipes leave. With neither it pumps nothing: its discharge is a junction.
                         int dis = b.NodeAt(n, HNodeKind.HouseDischarge);
-                        int w = b.Water(n.Source, n.At, n.Id);
-                        int suc = b.Node(HNodeKind.PumpSuction, n.At, b.Elev[dis], b.Grade[dis], SnowId.None);
-                        b.Link(HLinkKind.Intake, w, suc, 0, 0, n.Id);
-                        b.Link(HLinkKind.Pump, suc, dis, 0, 0, n.Id, pump: n.Pump);
                         var h = net.FindHouse(n.House);
                         if (h != null) b.HouseCfm.Add((dis, h.CompressorCfm));
-                        if (n.Source == 0) b.Diag(1, n.Id, "This pump house has no water source.");
+                        bool inlet = false;
+                        foreach (var p in net.PipesAt(n.Id)) if (p.SideAt(n.Id) == PipeSide.Inlet) inlet = true;
+                        bool lake = n.Source != 0;
+                        if (lake && shores != null && h != null)
+                        {
+                            long d = shores.DistanceMm(n.Source, h.Centre);
+                            if (d > SnowRules.HouseReachMm)
+                            {
+                                lake = false;
+                                b.Diag(21, n.Id, $"Too far from its water: {Math.Round(d / 304.8):N0} ft, reach is 300 ft.");
+                            }
+                        }
+                        if (!lake && !inlet)
+                        {
+                            if (n.Source == 0) b.Diag(1, n.Id, "This pump house has no water: no source in reach and no inlet pipe.");
+                            break;
+                        }
+                        int suc = b.Node(HNodeKind.PumpSuction, n.At, b.Elev[dis], b.Grade[dis], SnowId.None);
+                        b.Suction[n.Id] = suc;
+                        if (lake) b.Link(HLinkKind.Intake, b.Water(n.Source, n.At, n.Id), suc, 0, 0, n.Id);
+                        b.Link(HLinkKind.Pump, suc, dis, 0, 0, n.Id, pump: n.Pump);
                         break;
                     }
                     default:
@@ -246,7 +266,8 @@ namespace MountainPlanner.Domain.Snowmaking
             foreach (var p in net.Pipes)
             {
                 var stops = new List<(double c, int node, int nodeAfter)>();
-                stops.Add((0, b.NodeOf(p.From), b.NodeOf(p.From)));
+                int from = b.EndOf(p, true);
+                stops.Add((0, from, from));
                 foreach (var t in net.TapsOn(p.Id))
                 {
                     double c = SnowGeometry.Project(p.Route, t.At).ChainageMm;
@@ -268,7 +289,8 @@ namespace MountainPlanner.Domain.Snowmaking
                     }
                 }
                 double len = SnowGeometry.Length(p.Route);
-                stops.Add((len, b.NodeOf(p.To), b.NodeOf(p.To)));
+                int to = b.EndOf(p, false);
+                stops.Add((len, to, to));
                 stops.Sort((x, y) => x.c.CompareTo(y.c));
                 for (int i = 0; i + 1 < stops.Count; i++)
                     b.Segment(p, stops[i].c, stops[i + 1].c, stops[i].nodeAfter, stops[i + 1].node, sampleMm);
@@ -403,6 +425,17 @@ namespace MountainPlanner.Domain.Snowmaking
             public int Degree(int node) => _degree[node];
             public int NodeOf(SnowId id) => ByDesign.TryGetValue(id, out int i) ? i : -1;
 
+            /// <summary>Task 4.16 HY-11: each pump house's suction node, where its inlet pipes join.</summary>
+            public readonly Dictionary<SnowId, int> Suction = new Dictionary<SnowId, int>();
+
+            /// <summary>The hydraulic node a pipe's end joins: a house's suction for an inlet end, else its design node's.</summary>
+            public int EndOf(SnowPipe p, bool from)
+            {
+                var id = from ? p.From : p.To;
+                if ((from ? p.FromSide : p.ToSide) == PipeSide.Inlet && Suction.TryGetValue(id, out int s)) return s;
+                return NodeOf(id);
+            }
+
             public void Diag(int code, SnowId on, string text) => Diags.Add(new SnowDiagnostic(code, on, text));
 
             public int Node(HNodeKind kind, PointMm at, double elev, double grade, SnowId design, ulong source = 0)
@@ -486,8 +519,8 @@ namespace MountainPlanner.Domain.Snowmaking
                 int high = -1;
                 double top = Math.Max(z[0], z[steps]) + 1.0;   // a high point counts when it stands a foot above both ends
                 for (int i = 1; i < steps; i++) if (z[i] > top) { top = z[i]; high = i; }
-                bool closedA = p.FromClosed && a == NodeOf(p.From);
-                bool closedB = p.ToClosed && b == NodeOf(p.To);
+                bool closedA = p.FromClosed && a == EndOf(p, true);
+                bool closedB = p.ToClosed && b == EndOf(p, false);
                 if (high < 0)
                 {
                     double len = Length3D(z, 0, steps, step);
@@ -509,7 +542,7 @@ namespace MountainPlanner.Domain.Snowmaking
         }
     }
 
-    /// <summary>One HY-09 diagnostic: its number (1–20), the entity it points at and the player's words.</summary>
+    /// <summary>One HY-09 diagnostic: its number (1–21), the entity it points at and the player's words.</summary>
     public readonly struct SnowDiagnostic
     {
         public readonly int Code;

@@ -1536,16 +1536,32 @@ these beyond its height and reach limits):
   applies late. Guns that can't get 200 psi are **shut off in order** (SG-07) and the network re-solved inside that
   one job, at most `Pacing.MaxResolves = 10` times; a failed job leaves the last good solution and raises an alert. (Every gun changes stage at the same face hour, so without this the hour roll would
   put ten solves in one tick.)
-- **HY-09, diagnostics (numbered; every one has a test).** 1 no source selected; 2 gun not on a hydrant; 3 hydrant on
+- **HY-09, diagnostics (numbered; every one has a test).** 1 a pump house has no water (no source in reach and no
+  inlet pipe; HY-11); 2 gun not on a hydrant; 3 hydrant on
   no pipe; 4 no route from a source to this gun; 5 pump has an end with no direction; 6 pump needs an inlet and an
   outlet; 7 an operating pump faces away from the source; 8 unresolved elevation; 9 pump needs positive horsepower and
   an efficiency in (0, 1]; 10 the equations did not converge; 11 pump has no forward flow (reverse / below rated);
   12 gun short of pressure (shut off); 13 pipe over its pressure class; 14 velocity high; 15 air lock at a high point;
   16 source at minimum pool; 17 lake at its drawdown limit; 18 gun short of air (SG-06); 19 valve closed isolates
-  these guns; 20 gun forced on while too warm (water drawn, no snow; SM-02). (1–11 are MapLibre's list, kept and
-  renumbered; 12–20 are new.)
+  these guns; 20 gun forced on while too warm (water drawn, no snow; SM-02); 21 a pump house too far from its water
+  (HY-11). (1–11 are MapLibre's list, kept and renumbered; 12–21 are new.)
 - **HY-10, the pressure overlay.** Pressure at every node and high point, coloured over the pipe, range at least
   10 psi (kept), as an info layer.
+- **HY-11, a pump house's water (task 4.16, owner 2026-11-23).**
+  - **Reach.** A house drawing from a pond, lake or stream stands within 300 ft (`SnowRules.HouseReachMm`) of its
+    water, measured from the house's centre to the nearest shore. Placing it there takes that source; placing it
+    farther away makes a pipe-fed house. A house that is later out of reach (its pond redrawn) is not refused: it draws
+    nothing and raises diagnostic 21, "Too far from its water: 340 ft, reach is 300 ft."
+  - **Inlet or discharge.** Every pipe end at a house joins either its **inlet** (the water side, its suction) or its
+    **discharge** (the far gable, after the pumps). A pipe snapped to a house takes the nearer socket; the pipe card
+    switches an end. Only a pump house has an inlet. Houses therefore run in series: a house at a far lake pumps a
+    transfer main into a booster house's inlet, and the booster lifts it to its own setpoint. A house with neither a
+    source in reach nor an inlet pipe has no water (diagnostic 1).
+  - **Pump only.** A house's compressor runs from 0 cfm ("Pump only": no air for the guns) to the floor's limit.
+  - **The floor.** Pumps and compressors share one 2,000 sq ft floor: 0.40 sq ft per hp plus 0.13 per cfm, so at most
+    15,000 cfm with no pumps, and 12,000 cfm beside the default 1,000 hp.
+  - **Saves.** Save v20 (shape 20) stores each pipe end's side; an older save's ends at a house are all discharge, and an
+    older compressor over the floor is trimmed to what the floor holds, its pumps kept.
 
 ### 8.4 SG · Guns
 

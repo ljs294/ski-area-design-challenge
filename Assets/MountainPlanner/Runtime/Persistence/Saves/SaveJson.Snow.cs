@@ -50,6 +50,8 @@ namespace MountainPlanner.Persistence.Saves
                 w.WritePropertyName("To"); w.WriteValue(Hex(p.To.Value));
                 w.WritePropertyName("FromClosed"); w.WriteValue(p.FromClosed);
                 w.WritePropertyName("ToClosed"); w.WriteValue(p.ToClosed);
+                w.WritePropertyName("FromSide"); w.WriteValue(SideWord(p.FromSide));   // v20, HY-11
+                w.WritePropertyName("ToSide"); w.WriteValue(SideWord(p.ToSide));
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -111,7 +113,8 @@ namespace MountainPlanner.Persistence.Saves
                     route.Add(new PointMm(IntOf(xy[0]), IntOf(xy[1])));
                 }
                 pipes.Add(new SnowPipe(new SnowId(HexValue(Str(o, "Id"))), Str(o, "Name"), Int(o, "DiameterIn"), route,
-                                       new SnowId(HexValue(Str(o, "From"))), new SnowId(HexValue(Str(o, "To"))), Bool(o, "FromClosed"), Bool(o, "ToClosed")));
+                                       new SnowId(HexValue(Str(o, "From"))), new SnowId(HexValue(Str(o, "To"))), Bool(o, "FromClosed"), Bool(o, "ToClosed"),
+                                       SideKind(Str(o, "FromSide")), SideKind(Str(o, "ToSide"))));   // v20; the migration gives older ends "discharge"
             }
             var houses = new List<PumpHouse>();
             foreach (var t in Arr(s, "PumpHouses"))
@@ -163,6 +166,18 @@ namespace MountainPlanner.Persistence.Saves
                 case "outlet": return SnowNodeKind.Outlet;
                 case "house": return SnowNodeKind.House;
                 default: throw new FormatException($"'{w}' isn't a snowmaking node");
+            }
+        }
+
+        static string SideWord(PipeSide s) => s == PipeSide.Inlet ? "inlet" : "discharge";
+
+        static PipeSide SideKind(string w)
+        {
+            switch (w)
+            {
+                case "discharge": return PipeSide.Discharge;
+                case "inlet": return PipeSide.Inlet;
+                default: throw new FormatException($"'{w}' isn't a pipe end's side");
             }
         }
 

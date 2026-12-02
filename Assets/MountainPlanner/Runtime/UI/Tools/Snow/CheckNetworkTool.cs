@@ -200,6 +200,7 @@ namespace MountainPlanner.UI.Tools
                 case 18: return "Short of air";
                 case 19: return "Valve closed";
                 case 20: return "Too warm";
+                case 21: return "Too far from its water";
                 default: return "Problem";
             }
         }

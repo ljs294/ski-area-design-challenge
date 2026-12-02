@@ -74,8 +74,16 @@ namespace MountainPlanner.Tests.Snowmaking
 
         public SnowNetwork Network() => SnowNetwork.From(Nodes, Pipes, Houses, Guns);
 
-        public HydraulicGraph Compile(int buryMm = 0) =>
-            HydraulicGraph.Compile(Network(), new Ground(GroundFt), buryMm, 25_000, s => LevelsMm.TryGetValue(s, out int mm) ? mm : (int?)null);
+        public HydraulicGraph Compile(int buryMm = 0, ISourceShores shores = null) =>
+            HydraulicGraph.Compile(Network(), new Ground(GroundFt), buryMm, 25_000, s => LevelsMm.TryGetValue(s, out int mm) ? mm : (int?)null, shores);
+
+        /// <summary>Task 4.16 HY-11: a pipe whose far end feeds the house's inlet.</summary>
+        public SnowPipe PipeIntoInlet(SnowNode a, SnowNode house, int diameterIn)
+        {
+            var p = Pipe(a, house, diameterIn).WithSides(PipeSide.Discharge, PipeSide.Inlet);
+            Pipes[Pipes.Count - 1] = p;
+            return p;
+        }
 
         public SourceLevel Level(ulong s) => LevelsMm.TryGetValue(s, out int mm)
             ? new SourceLevel(mm, !Floors.ContainsKey(s), false, false)

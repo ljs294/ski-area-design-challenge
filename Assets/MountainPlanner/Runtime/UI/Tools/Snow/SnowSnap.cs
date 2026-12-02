@@ -21,10 +21,13 @@ namespace MountainPlanner.UI.Tools
         public readonly ulong Source;
         public readonly bool Fillable;
         public readonly string Label;
+        /// <summary>Task 4.16 HY-11: on a house, the side the end joins (the socket nearer the pointer).</summary>
+        public readonly PipeSide Side;
 
-        public SnowSnapHit(SnowSnapKind kind, SnowId id, PointMm at, string label, ulong source = 0, bool fillable = false)
+        public SnowSnapHit(SnowSnapKind kind, SnowId id, PointMm at, string label, ulong source = 0, bool fillable = false,
+                           PipeSide side = PipeSide.Discharge)
         {
-            Kind = kind; Id = id; At = at; Label = label ?? ""; Source = source; Fillable = fillable;
+            Kind = kind; Id = id; At = at; Label = label ?? ""; Source = source; Fillable = fillable; Side = side;
         }
 
         public bool Any => Kind != SnowSnapKind.None;
@@ -58,9 +61,14 @@ namespace MountainPlanner.UI.Tools
                 if (d < best || d == best && hit.Kind == SnowSnapKind.None)
                 {
                     best = d;
-                    hit = n.Kind == SnowNodeKind.House
-                        ? new SnowSnapHit(SnowSnapKind.House, n.Id, n.At, net.FindHouse(n.House)?.Name ?? "Pump house")
-                        : new SnowSnapHit(SnowSnapKind.Node, n.Id, n.At, Label(net, n));
+                    if (n.Kind == SnowNodeKind.House)
+                    {
+                        var h = net.FindHouse(n.House);
+                        var side = h != null ? h.SideNear(at) : PipeSide.Discharge;
+                        hit = new SnowSnapHit(SnowSnapKind.House, n.Id, n.At, (h?.Name ?? "Pump house") + (side == PipeSide.Inlet ? " · inlet" : " · discharge"),
+                                              side: side);
+                    }
+                    else hit = new SnowSnapHit(SnowSnapKind.Node, n.Id, n.At, Label(net, n));
                 }
             }
             if (hit.Any) return hit;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Domain.Edits;
 using Newtonsoft.Json.Linq;
@@ -13,13 +14,13 @@ namespace MountainPlanner.Persistence.Saves
     public sealed class SaveFile
     {
         /// <summary>The frozen save format. A change bumps this, adds a step and a TestData/formats fixture.</summary>
-        public const int CurrentVersion = 19;
+        public const int CurrentVersion = 20;
         public const string FileName = "save.json";
         public const string BackupName = "save.json.bak";
         /// <summary>The edge of a terrain or clearing tile, in metres of the 1 m core grid (GR-09).</summary>
         public const int TileMetres = 64;
 
-        public static readonly VersionedJson Migrations = new VersionedJson("save", "Version", CurrentVersion, UpToTwo, UpToThree, UpToFour, UpToFive, UpToSix, UpToSeven, UpToEight, UpToNine, UpToTen, UpToEleven, UpToTwelve, UpToThirteen, UpToFourteen, UpToFifteen, UpToSixteen, UpToSeventeen, UpToEighteen, UpToNineteen);
+        public static readonly VersionedJson Migrations = new VersionedJson("save", "Version", CurrentVersion, UpToTwo, UpToThree, UpToFour, UpToFive, UpToSix, UpToSeven, UpToEight, UpToNine, UpToTen, UpToEleven, UpToTwelve, UpToThirteen, UpToFourteen, UpToFifteen, UpToSixteen, UpToSeventeen, UpToEighteen, UpToNineteen, UpToTwenty);
 
         /// <summary>
         /// v1 → v2 (task P3-09): the design's shape 1 → 2, where each lift gains its terminal levels (SK14). A v1 lift's
@@ -325,6 +326,39 @@ namespace MountainPlanner.Persistence.Saves
                         house["Foundation"] = "slab";
                         house["LevelOffsetMm"] = 0;   // BF2: at the ground's mean
                     }
+        }
+
+        /// <summary>
+        /// v19 → v20 (task 4.16, HY-11, owner 2026-11-23): the design's shape 19 → 20, where a pipe's end at a pump house joins
+        /// its inlet or its discharge; before v20 every end joined the discharge, so every end says so. The same rules cap a
+        /// house's plant at 2,000 sq ft (0.40 a hp, 0.13 a cfm, at most 15,000 cfm): an older house over it keeps its pumps
+        /// and its compressor is cut, to the 500 cfm below, until it fits (plan Q6).
+        /// </summary>
+        static void UpToTwenty(JObject o)
+        {
+            if (!(o["Design"] is JObject design)) return;
+            design["Shape"] = 20;
+            if (!(design["Snowmaking"] is JObject snow)) return;
+            if (snow["Pipes"] is JArray pipes)
+                foreach (var p in pipes)
+                    if (p is JObject pipe)
+                    {
+                        pipe["FromSide"] = "discharge";
+                        pipe["ToSide"] = "discharge";
+                    }
+            if (!(snow["PumpHouses"] is JArray houses)) return;
+            var hp = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (snow["Nodes"] is JArray nodes)
+                foreach (var n in nodes)
+                    if (n is JObject node && (string)node["Kind"] == "house" && node["House"] != null && node["Hp"] != null)
+                        hp[(string)node["House"]] = (int)node["Hp"];
+            foreach (var h in houses)
+            {
+                if (!(h is JObject house) || house["CompressorCfm"] == null) continue;
+                int cfm = (int)house["CompressorCfm"];
+                int max = SnowRules.MaxCfmFor(hp.TryGetValue((string)house["Id"] ?? "", out int p) ? p : PumpSpec.House.Hp);
+                if (cfm > max) house["CompressorCfm"] = max;
+            }
         }
 
         /// <summary>

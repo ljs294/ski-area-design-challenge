@@ -53,7 +53,7 @@ namespace MountainPlanner.Domain.Snowmaking
             // Dijkstra on a sorted set: (distance, id) keeps the order deterministic.
             var open = new SortedSet<(double D, ulong Id)>();
             foreach (var n in net.Nodes)
-                if (n.Kind == SnowNodeKind.House || n.Kind == SnowNodeKind.Intake) { dist[n.Id] = 0; open.Add((0, n.Id.Value)); }
+                if (n.Kind == SnowNodeKind.House && n.Source != 0 || n.Kind == SnowNodeKind.Intake) { dist[n.Id] = 0; open.Add((0, n.Id.Value)); }
             while (open.Count > 0)
             {
                 var (d, idv) = open.Min;

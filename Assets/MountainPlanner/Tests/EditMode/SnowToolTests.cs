@@ -166,12 +166,14 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
-        public void HY01_APumpHouseStandsBesideItsSourceNotFarFromIt()
+        public void HY01_APumpHouseStandsBesideItsSourceOrIsPipeFed()
         {
+            // HY-11 (task 4.16): 160 m from the shore is past the 300 ft reach, so the house is a pipe-fed booster, not refused.
             Assert.That(_host.Choose(PumpHouseTool.ToolId), Is.True);
-            Click(100, 0);   // 160 m from the shore: too far
-            Assert.That(((PumpHouseTool)_host.Active).Reviewing, Is.False);
-            Assert.That(_host.Active.HasWork, Is.False, "refused: still on its centre");
+            Click(100, 0);
+            var far = (PumpHouseTool)_host.Active;
+            Assert.That(far.Reviewing, Is.True);
+            Assert.That(far.Source, Is.EqualTo(0UL), "no water in reach: fed by a pipe at its inlet");
             _host.Close();
             var h = BuildHouse();
             Assert.That(h.Source, Is.EqualTo(Pond));

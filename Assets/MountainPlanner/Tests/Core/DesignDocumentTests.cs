@@ -36,7 +36,7 @@ namespace MountainPlanner.Tests
         // Shape 16 (task 4.07 B1 part 2c, SN-20 v4; save v16 cleared by the coordinator): each trail's and shaped trail's
         // switch, all Auto here; from a851fe55…, owner OK pending.
         // Shape 17 (task 4.25): each trail's grooming and the fleet; from e36f3806….
-        const string GoldenSha = "9236aad8453ec252b2a478fa4a7419ca9962cd97727da05d48248d871a2c7463";   // shape 19 (task 4.32, BP-01): no placed buildings here; from c7f51f7f…, owner OK pending. Shape 18 (task 4.29, SN-37): each trail's and shaped trail's mowing, all Off here; from ba2d2fd7…, owner OK 2026-11-23
+        const string GoldenSha = "d448f30bc4e11cf936139dd4a7203490daddccf04e3afe6360ea480adcf3316d";   // shape 20 (task 4.16, HY-11): the shape number only, no pipes here; from 9236aad8…, owner OK pending. Shape 19 (task 4.32, BP-01): no placed buildings here; from c7f51f7f…, owner OK pending. Shape 18 (task 4.29, SN-37): each trail's and shaped trail's mowing, all Off here; from ba2d2fd7…, owner OK 2026-11-23
 
         [Test]
         public void SH04_SameCommandsInTheSameOrderGiveTheSameBytes()
@@ -106,10 +106,10 @@ namespace MountainPlanner.Tests
             AssertProperties(typeof(SnowNetwork), "Nodes", "Pipes", "Houses", "Guns", "IsEmpty");                                  // shape 15 (4.15)
             AssertProperties(typeof(SnowNode), "Id", "Kind", "At", "Label", "Source", "Pump", "Host", "Forward", "House", "IsPump", "IsTap");
             AssertFields(typeof(PumpSpec), "Hp", "EfficiencyPermille", "BoostPsi", "On");
-            AssertProperties(typeof(SnowPipe), "Id", "Name", "DiameterIn", "Route", "From", "To", "FromClosed", "ToClosed", "Closed");
+            AssertProperties(typeof(SnowPipe), "Id", "Name", "DiameterIn", "Route", "From", "To", "FromClosed", "ToClosed", "FromSide", "ToSide", "Closed");
             AssertProperties(typeof(PumpHouse), "Id", "Name", "Centre", "BearingCentideg", "LengthMm", "WidthMm", "Source", "CompressorCfm", "Foundation", "LevelOffsetMm");
             AssertProperties(typeof(SnowGun), "Id", "Model", "At", "Hydrant", "AimCentideg", "Override");
-            Assert.That(DesignDocument.ShapeVersion, Is.EqualTo(19));   // 19: placed buildings (4.32); 18: mowing (4.29); 17: grooming (4.25); 11: TD-07, posted ratings (4.21); 12: the hours (4.03); 13: lift plates (4.11); 14: water (4.14); 15: snowmaking (4.15); 16: trail switches (4.07)
+            Assert.That(DesignDocument.ShapeVersion, Is.EqualTo(20));   // 20: pipe sides (4.16); 19: placed buildings (4.32); 18: mowing (4.29); 17: grooming (4.25); 11: TD-07, posted ratings (4.21); 12: the hours (4.03); 13: lift plates (4.11); 14: water (4.14); 15: snowmaking (4.15); 16: trail switches (4.07)
         }
 
         static void AssertProperties(Type type, params string[] names)

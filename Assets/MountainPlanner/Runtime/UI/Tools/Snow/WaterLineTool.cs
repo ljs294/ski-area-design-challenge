@@ -221,8 +221,8 @@ namespace MountainPlanner.UI.Tools
         {
             switch (h.Kind)
             {
-                case SnowSnapKind.Node:
-                case SnowSnapKind.House: return new SnowEnd(SnowEndKind.Node, h.At, h.Id);
+                case SnowSnapKind.Node: return new SnowEnd(SnowEndKind.Node, h.At, h.Id);
+                case SnowSnapKind.House: return new SnowEnd(SnowEndKind.Node, h.At, h.Id, 0, h.Side);   // HY-11: its inlet or discharge
                 case SnowSnapKind.Pipe: return SnowEnd.OnPipe(h.Id, h.At);
                 case SnowSnapKind.Water: return !first && h.Fillable ? SnowEnd.Outlet(h.At, h.Source) : SnowEnd.Intake(h.At, h.Source);
                 default: return SnowEnd.Free(h.At);

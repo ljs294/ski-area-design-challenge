@@ -137,6 +137,15 @@ namespace MountainPlanner.UI.Tools
             if (i > 0) acts.Add(("downsize", $"Down to {SnowRules.Diameters[i - 1]} in", false));
             acts.Add(("valvefrom", p.FromClosed ? "Open start valve" : "Close start valve", p.FromClosed));
             acts.Add(("valveto", p.ToClosed ? "Open end valve" : "Close end valve", p.ToClosed));
+            // HY-11: an end at a pump house joins its inlet or its discharge; the card swaps it.
+            foreach (var (end, side, act) in new[] { (p.From, p.FromSide, "sidefrom"), (p.To, p.ToSide, "sideto") })
+            {
+                var n = net.FindNode(end);
+                if (n == null || n.Kind != SnowNodeKind.House) continue;
+                string house = net.FindHouse(n.House)?.Name ?? "Pump house";
+                rows.Add((house, side == PipeSide.Inlet ? "into its inlet (it pumps this water)" : "from its discharge"));
+                acts.Add((act, side == PipeSide.Inlet ? "Join its discharge" : "Feed its inlet", false));
+            }
             return new WaterCardModel
             {
                 Key = key, Kind = "Water line", Name = SnowSnap.Name(p), Renamable = true, Rows = rows.ToArray(), Actions = acts.ToArray(),
@@ -291,9 +300,20 @@ namespace MountainPlanner.UI.Tools
                 int c = g.Component[g.B[k]];
                 if (c >= 0 && c < sol.AirDrawn.Length) rows.Add(("Air", $"{sol.AirDrawn[c]:N0} of {h.CompressorCfm:N0} cfm"));
             }
-            if (k < 0 || sol == null) rows.Add(("Air", $"{h.CompressorCfm:N0} cfm"));
+            if (k < 0 || sol == null) rows.Add(("Air", h.CompressorCfm == 0 ? "pump only" : $"{h.CompressorCfm:N0} cfm"));
+            // HY-11: its water is its source in reach, a pipe at its inlet, both, or neither.
             string src = h.Source != 0 ? sourceName?.Invoke(h.Source) : null;
-            rows.Add(("Source", string.IsNullOrEmpty(src) ? "none" : src));
+            var feeds = new List<string>();
+            if (node != null)
+                foreach (var p in net.PipesAt(node.Id)) if (p.SideAt(node.Id) == PipeSide.Inlet) feeds.Add(SnowSnap.Name(p));
+            bool far = false;
+            if (sol != null && node != null) foreach (var d in sol.Graph.Diagnostics) far |= d.Code == 21 && d.On == node.Id;
+            string water = !string.IsNullOrEmpty(src) && !far ? src : null;
+            if (far) water = (src ?? "Its source") + " · too far (over 300 ft)";
+            if (feeds.Count > 0) water = (water != null && !far ? water + " · and " : "") + "Fed by pipe from " + string.Join(", ", feeds);
+            rows.Add(("Source", water ?? "No water"));
+            long used = SnowRules.FloorUsed(spec.Hp, h.CompressorCfm);
+            rows.Add(("Floor", $"{used / 100:N0} of {SnowRules.FloorHundredths / 100:N0} sq ft"));
             // SI-10: what it draws from its source, and how much of that fills a pond through an outlet.
             double fill = 0, into = 0;
             var intoFrom = new List<string>();
@@ -392,6 +412,8 @@ namespace MountainPlanner.UI.Tools
             return g.Kind[node] == HNodeKind.HighPoint ? "high point" : "the line";
         }
 
+        static PipeSide Flip(PipeSide s) => s == PipeSide.Inlet ? PipeSide.Discharge : PipeSide.Inlet;
+
         static string Join(string a, string b) => string.IsNullOrEmpty(a) ? b : string.IsNullOrEmpty(b) ? a : a + " " + b;
 
         // ---------------- the buttons ----------------
@@ -409,6 +431,12 @@ namespace MountainPlanner.UI.Tools
                     case "upsize" when i >= 0 && i + 1 < SnowRules.Diameters.Length:
                         done = $"{SnowSnap.Name(p)} upsized to {SnowRules.Diameters[i + 1]} in";
                         return new EditSnowPipe(revision, p.Id, p.Name, SnowRules.Diameters[i + 1], p.FromClosed, p.ToClosed);
+                    case "sidefrom":
+                        done = $"{SnowSnap.Name(p)}: start end swapped";
+                        return new EditSnowPipe(revision, p.Id, p.Name, p.DiameterIn, p.FromClosed, p.ToClosed, Flip(p.FromSide), p.ToSide);
+                    case "sideto":
+                        done = $"{SnowSnap.Name(p)}: far end swapped";
+                        return new EditSnowPipe(revision, p.Id, p.Name, p.DiameterIn, p.FromClosed, p.ToClosed, p.FromSide, Flip(p.ToSide));
                     case "downsize" when i > 0:
                         done = $"{SnowSnap.Name(p)} down to {SnowRules.Diameters[i - 1]} in";
                         return new EditSnowPipe(revision, p.Id, p.Name, SnowRules.Diameters[i - 1], p.FromClosed, p.ToClosed);
@@ -443,8 +471,8 @@ namespace MountainPlanner.UI.Tools
                 case "setdown": return new EditSnowPump(revision, node.Id, new PumpSpec(s.Hp, s.EfficiencyPermille, Math.Max(25, s.BoostPsi - 25), s.On), node.Forward);
                 case "boostup":
                 case "setup": return new EditSnowPump(revision, node.Id, new PumpSpec(s.Hp, s.EfficiencyPermille, s.BoostPsi + 25, s.On), node.Forward);
-                case "airdown" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, Math.Max(500, house.CompressorCfm - 500));
-                case "airup" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, house.CompressorCfm + 500);
+                case "airdown" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, Math.Max(SnowRules.MinCompressorCfm, house.CompressorCfm - 500));
+                case "airup" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, Math.Min(SnowRules.MaxCfmFor(s.Hp), house.CompressorCfm + 500));
             }
             return null;
         }

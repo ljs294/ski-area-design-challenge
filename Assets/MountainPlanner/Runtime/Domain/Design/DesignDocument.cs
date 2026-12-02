@@ -18,8 +18,9 @@ namespace MountainPlanner.Domain.Design
         /// 15 (task 4.15, HY-01): the snowmaking network. 16 (task 4.07 B1 part 2c, SN-20 v4): each trail's and shaped trail's
         /// Open / Closed / Auto switch. 17 (task 4.25, SN-22 v4, GO-01): each trail's and shaped trail's grooming setting and
         /// priority, and the resort's groomers and crew pins. 18 (task 4.29, SN-37): each trail's and shaped trail's
-        /// mowing. 19 (task 4.32, BP-01): the placed buildings.</summary>
-        public const int ShapeVersion = 19;
+        /// mowing. 19 (task 4.32, BP-01): the placed buildings. 20 (task 4.16, HY-11): which side of a pump house each pipe end
+        /// joins (inlet or discharge).</summary>
+        public const int ShapeVersion = 20;
 
         /// <summary>The design's key seed: every ID is a keyed hash of it (SH-04).</summary>
         public ulong Seed { get; }

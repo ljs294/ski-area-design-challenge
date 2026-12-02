@@ -569,6 +569,9 @@ echo    134 The Grooming tab mockup (4.25): Trails (the night strip, each trail'
 echo        (groomers, crews, Buy), last night, a resort with no groomers, a trail card (opens in Edge, nothing to build).
 echo    135 The Grooming tab in the game (4.25 PR B): buy groomers, set each trail's grooming, let a night run, see
 echo        last night and the corduroy on the drawn test resort (a scratch copy; rebuilds the game).
+echo   4.16 making snow, commit 1: the pump house's water rules (rebuilds the game; close the editor first)
+echo    137 The water rule tests (.NET), then the game on the demo mountain: a house beside a pond, a pipe-fed
+echo        booster away from it fed into its inlet, a pump-only house, and the 2,000 sq ft floor (a scratch copy).
 echo.
 echo     Q  Quit
 echo.
@@ -764,6 +767,7 @@ if /i "%CHOICE%"=="133" goto groomsim
 if /i "%CHOICE%"=="134" goto groommock
 if /i "%CHOICE%"=="135" goto groomtab
 if /i "%CHOICE%"=="136" goto reopenclock
+if /i "%CHOICE%"=="137" goto water416
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3097,6 +3101,41 @@ echo      flow and pressure, why a gun is short with a fix, and buttons (Upsize,
 echo      Click a line's or pump house's name to rename it. Names (P1, J2, H12) sit on the map with the Labels layer.
 echo   9. Undo (Ctrl Z) takes each step back; save, quit and reopen: the network is kept.
 start "" "%GAME%" -snowseed -simto 01-15 -data "%SN131%" -notitle
+goto done
+
+:water416
+rem Task 4.16 commit 1 (HY-11): a pump house's water. Reach 300 ft, inlet or discharge, pump only, the floor. A scratch data root.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): reach from the house's centre (300 ft in, 301 ft out), a house out of reach
+echo   draws nothing, only a pump house has an inlet, two houses in series boost a far lake, a house with no water
+echo   says so, a pump-only house feeds no air, the floor caps pumps and compressors, and older saves open with
+echo   every pipe end on a discharge (an old compressor over the floor trimmed, its pumps kept).
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~PumpHouseWaterTests|FullyQualifiedName~HY11_|FullyQualifiedName~TheVersionTwentyFixture" --logger "console;verbosity=normal" <nul | findstr /l /c:"Passed " /c:"Failed " /c:"Total tests" /c:"error"
+echo.
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "WR416=%LOCALAPPDATA%\SkiAreaDesignChallenge-water416"
+if exist "%WR416%" rmdir /s /q "%WR416%"
+mkdir "%WR416%"
+echo   The game opens on the demo mountain on the morning of January 15, paused. A scratch copy: your saves stay
+echo   untouched. Toolbox (T), Snowmaking tab, then try:
+echo   1. Pond (O): draw a pond on gentle ground and Build it. Pump house (P): click within 300 ft of it. The
+echo      review reads the pond and the distance to the water; the Compressor slider runs down to 0, "Pump only".
+echo   2. Pump house again, well up the hill, away from any water: it is not refused. The review reads "Pipe-fed:
+echo      bring a pipe to its inlet". Break ground.
+echo   3. Check (K): the far house says "This pump house has no water: no source in reach and no inlet pipe."
+echo   4. Water line (N): start on the first house (its far gable, the discharge), go up the hill and end on the
+echo      far house's water side: the snap reads "... inlet". Break ground. Check is clear of that problem.
+echo   5. A line from the far house's discharge, hydrants and a gun: the gun runs on the water the main brings, the
+echo      far house lifting it. Turn the far house's pump off on its card: the gun goes short of pressure.
+echo   6. Click the far house: Source reads "Fed by pipe from ...", and a Floor row "1,050 of 2,000 sq ft". Air +
+echo      stops at 12,000 cfm beside 1,000 hp; Air - stops at 0, "pump only".
+echo   7. Click the main: a row for each end at a house with "Feed its inlet" / "Join its discharge" to switch it.
+echo   8. Undo (Ctrl Z) takes each step back; save, quit and reopen: the sides are kept.
+pause
+start "" "%GAME%" -snowseed -simto 01-15 -data "%WR416%" -notitle
 goto done
 
 :reopenclock
