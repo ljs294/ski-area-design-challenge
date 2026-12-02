@@ -640,9 +640,14 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>A save read back as the game reopens it: the state, then the inputs the game resends after every load.</summary>
-        internal static SimWorld Reopen(byte[] bytes)
+        internal static SimWorld Reopen(byte[] bytes) => Reopen(bytes, null);
+
+        /// <summary>The same, with what the game sends between the restore and the snow's inputs (task 4.31: a reopened save's
+        /// terrain edits reach the game's snowpack send there).</summary>
+        internal static SimWorld Reopen(byte[] bytes, Action<SimWorld> beforeInputs)
         {
             var back = SimSidecar.Read(bytes, Steep, GuestFixture.OneDouble(), SnowFieldTests.Site, out _, SimWeatherTests.Golden());
+            beforeInputs?.Invoke(back);
             SnowFieldTests.SendInputs(back, Small);
             return back;
         }

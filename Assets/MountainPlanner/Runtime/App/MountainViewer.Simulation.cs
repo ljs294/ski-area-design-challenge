@@ -149,6 +149,8 @@ namespace MountainPlanner.App
             var world = RestoredWorld(pacing, design, simSite, _simWeather)
                         ?? new SimWorld(pacing, design, simSite, Math.Max(2, startYear), weather: _simWeather);
             HoldForTrailSnow(world.TrailSnowWaiting);
+            _simSnowFromSave = world.Snow.Live;   // task 4.31: only a save's world starts live
+            _simSeedSkipSaid = false;
             var mirror = _resort.States?.Snow;
             _simSnowSent = world.Snow.Set && mirror != null && world.Snow.Width == mirror.Width && world.Snow.Height == mirror.Height;
             // Task 4.05 PR B2: the weather's static inputs are built with the snowpack. Already here: the world takes them before
@@ -345,6 +347,18 @@ namespace MountainPlanner.App
 
         Action<float[], int, int, int, int> _onPipelineSnow;
 
+        /// <summary>Task 4.31: the world's snow came live from the save (a new game's, or an older save's static snow, isn't).</summary>
+        bool _simSnowFromSave, _simSeedSkipSaid;
+
+        /// <summary>
+        /// Whether a static snowpack goes to the worker as a seed: never over a save's live snow (task 4.31, BB29/BB37). A capture
+        /// switch (-lookshots, -shelfcheck…) wants a seed, and a reopened save's terrain edits replay as snowpack rectangles
+        /// before the snow's inputs go: each seeded the save's 8 m snow back to the static depth and dropped its trail snow.
+        /// Otherwise only before the snow's inputs go, and only as the developer seed or when the inputs failed (PR A2).
+        /// </summary>
+        internal static bool SeedsSnowpack(bool snowFromSave, bool snowTerrainSent, bool seedWanted, bool snowTerrainFailed) =>
+            !snowFromSave && !snowTerrainSent && (seedWanted || snowTerrainFailed);
+
         /// <summary>
         /// SI-17: a new snowpack (the ground's snow after an edit) to the worker, which owns the depths; the screen hears back
         /// through the staging ring. The first goes whole, so the worker's field never holds only an edit's rectangle.
@@ -354,7 +368,15 @@ namespace MountainPlanner.App
             var mirror = _resort?.States?.Snow;
             if (_sim == null || mirror == null) return;
             // Task 4.07 PR A2: live, the worker's snow is its own; before that, the static snowpack goes only as the seed.
-            if (_simSnowTerrainSent || !(SnowSeedWanted || SnowTerrainFailed)) return;
+            if (!SeedsSnowpack(_simSnowFromSave, _simSnowTerrainSent, SnowSeedWanted, SnowTerrainFailed))
+            {
+                if (_simSnowFromSave && !_simSnowTerrainSent && (SnowSeedWanted || SnowTerrainFailed) && !_simSeedSkipSaid)
+                {
+                    _simSeedSkipSaid = true;
+                    Debug.Log("[Simulation] the save brought its own live snow, so the static snowpack doesn't seed it (its trail snow waits for the layout)");
+                }
+                return;
+            }
             // Task 4.07 PR A3: the developer seed (-snowseedm, -gunwhale) rides on whichever snowpack goes first, so an edit's
             // snowpack (-styletile builds before the opening's goes) doesn't drop it; an even seed holds over a later edit's
             // rectangle too, so the built area isn't left at the static depth.
