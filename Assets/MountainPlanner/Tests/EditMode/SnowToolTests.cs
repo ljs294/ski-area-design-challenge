@@ -275,6 +275,30 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
+        public void TheGunInHandTurnsWithCtrlWheelLikeABuilding()
+        {
+            // Task 4.16 (owner 2026-12-02: "make it so I can rotate placing guns like buildings").
+            BuildHouse();
+            BuildLine();
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            var tool = (SnowGunTool)_host.Active;
+            var hydrants = Net.Nodes.Where(n => n.Kind == SnowNodeKind.Hydrant).OrderBy(n => n.At.X).ToList();
+            Click(hydrants[2].At.X / 1000f + 1, hydrants[2].At.Y / 1000f - 4);
+            int across = Net.Guns.Single().AimCentideg;
+            // One Ctrl+wheel notch up: 15° anticlockwise seen from above, as a building turns (BP-03).
+            var turn = At(hydrants[3].At.X / 1000f + 1, hydrants[3].At.Y / 1000f - 4);
+            turn.TurnNotches = 1;
+            _host.Tick(turn);
+            Assert.That(tool.TurnCentideg, Is.EqualTo(36_000 - PlaceBuildingTool.NotchCentideg));
+            Click(hydrants[3].At.X / 1000f + 1, hydrants[3].At.Y / 1000f - 4);
+            var second = Net.Guns.Single(g => g.Hydrant == hydrants[3].Id);
+            Assert.That(second.AimCentideg, Is.EqualTo((across - PlaceBuildingTool.NotchCentideg + 36_000) % 36_000), "the same side, turned 15°");
+            // Fill turns every gun it adds the same way.
+            tool.Choose(GunModel.Stick20, 1);
+            Assert.That(tool.TurnCentideg, Is.EqualTo(36_000 - PlaceBuildingTool.NotchCentideg), "the turn holds while the tool is armed");
+        }
+
+        [Test]
         public void TheLinesFreeEndGetsAHydrantAndTheGunToolAddsOneAnywhere()
         {
             BuildHouse();

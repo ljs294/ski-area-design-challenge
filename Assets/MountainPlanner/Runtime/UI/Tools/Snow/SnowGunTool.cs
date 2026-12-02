@@ -43,6 +43,11 @@ namespace MountainPlanner.UI.Tools
         readonly List<PointMm> _fillPoints = new List<PointMm>();
         readonly List<int> _fillAims = new List<int>();
         int _ghostsShown;
+        /// <summary>Task 4.16 (owner 2026-12-02: "rotate placing guns like buildings"): the turn the player has given the guns in
+        /// hand, centidegrees clockwise from the aim each would get across its line (Ctrl+wheel 15°, Ctrl+Shift+wheel 1°, the
+        /// turn keys 5° or 45°, as BP-03 turns a building). It holds while the tool is armed.</summary>
+        int _turnCentideg;
+        float _wheel;
 
         public string Id => ToolId;
         public string Name => "Snow gun";
@@ -58,6 +63,8 @@ namespace MountainPlanner.UI.Tools
             w.SetPlanShown(false);
             w.SetCommit(false, false);
             w.SetNext(false, false);
+            _turnCentideg = 0;
+            _wheel = 0;
             foreach (var o in new[] { "model", "mode", "new" }) w.RemoveOption(o);
             _setModel = w.AddSwitch("model", "Model", Models, (int)_model, i => { _model = (GunModel)i; Card(); },
                 "SLE stick guns throw farther the taller they stand (10, 20, 30 ft); the ground gun is a low sled for narrow trails");
@@ -78,21 +85,38 @@ namespace MountainPlanner.UI.Tools
             w.ShowOption("new", mode < 2);
             w.SetSteps(new[] { mode == 0 ? "Place guns" : mode == 1 ? "Fill a line" : mode == 2 ? "Select guns" : "Add hydrants" });
             w.SetStep(0);
-            w.SetHint(mode == 0 ? "Click beside a hydrant: its 50 ft hose hooks to the nearest free one (a red ring: none in reach; Do: Hydrant adds one)."
-                    : mode == 1 ? "Click a water line: a gun beside every free hydrant on it."
+            w.SetHint(mode == 0 ? "Click beside a hydrant: its 50 ft hose hooks to the nearest free one (a red ring: none in reach; Do: Hydrant adds one). Ctrl+wheel turns it 15°, Ctrl+Shift+wheel 1°."
+                    : mode == 1 ? "Click a water line: a gun beside every free hydrant on it. Ctrl+wheel turns them all 15°, Ctrl+Shift+wheel 1°."
                     : mode == 2 ? "Drag round guns to select them, then set them Auto, On or Off."
                     : "Click a water line to put a hydrant there: anywhere along it, 10 ft from its ends and other hydrants.");
             w.SetMessage(null);
-            w.SetKeys();
+            bool inHand = mode < 2;   // Place and Fill hold guns: Ctrl + wheel turns them, as it turns a building (BP-03)
+            if (inHand) w.SetKeys((GameAction.TerminalTurnLeft, "turn"), (GameAction.TerminalTurnRight, "turn"));
+            else w.SetKeys();
+            _ctx.Claim(GameAction.TerminalTurnLeft, inHand);
+            _ctx.Claim(GameAction.TerminalTurnRight, inHand);
             w.SetButtons();
             _ctx.Preview.Clear();
             Card();
         }
 
+        /// <summary>This frame's turn of the guns in hand (BP-03's keys and wheel); a turn left is anticlockwise from above.</summary>
+        void TakeTurn(in ToolInput input)
+        {
+            int turn = PlaceBuildingTool.TurnOf(input, ref _wheel);
+            if (turn != 0) _turnCentideg = Wrap(_turnCentideg - turn);
+        }
+
+        static int Wrap(int centideg) => ((centideg % 36_000) + 36_000) % 36_000;
+
+        /// <summary>The turn given to the guns in hand, centidegrees clockwise from their automatic aim (tests).</summary>
+        public int TurnCentideg => _turnCentideg;
+
         public void Tick(in ToolInput input)
         {
             var p = _ctx.Preview;
             if (_mode == 2) { HideGuns(0); LassoTick(input); return; }
+            if (_mode < 2) TakeTurn(input);
             if (!input.HasGround || input.OverPanel) { p.Hide(RingSlot); p.Hide(HoseSlot); HideGuns(0); return; }
             var net = _ctx.History.Document.Snow;
             if (_mode == 3) { HideGuns(0); HydrantTick(input, net); return; }
@@ -106,7 +130,7 @@ namespace MountainPlanner.UI.Tools
                     p.Ring(RingSlot, SnowSnap.Xz(h.At), 3, PreviewInk.Ok);
                 }
                 else { p.Hide(HoseSlot); p.Hide(RingSlot); }
-                int aim = h != null ? AimAcross(net, h, input.Point) : 0;
+                int aim = Wrap((h != null ? AimAcross(net, h, input.Point) : 0) + _turnCentideg);
                 // The gun itself, see-through, turned to the aim it will get, its landing patch outlined (green: it hooks).
                 ShowGun(0, input.Point, aim, h != null && input.InCore);
                 HideGuns(1);
@@ -123,6 +147,7 @@ namespace MountainPlanner.UI.Tools
             // Every gun it would add, as it will stand (task 4.16 round 2).
             _fillPoints.Clear(); _fillAims.Clear();
             AddSnowGuns.FillPoints(net, pipe.Id, FillOffsetMm, _fillPoints, _fillAims);
+            if (_turnCentideg != 0) for (int i = 0; i < _fillAims.Count; i++) _fillAims[i] = Wrap(_fillAims[i] + _turnCentideg);
             int shown = Math.Min(_fillPoints.Count, MaxGhosts);
             for (int i = 0; i < shown; i++) ShowGun(i, _fillPoints[i], _fillAims[i], true);
             HideGuns(shown);

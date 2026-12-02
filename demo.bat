@@ -3245,6 +3245,8 @@ echo   4. Click a gun: its card, and its landing patch outlined on the ground.
 echo   5. Snow gun (G), Place: the gun follows the pointer as a see-through model, turned to its aim, with its patch
 echo      outlined (green: it hooks to a hydrant; red: none in reach). Fill hydrants shows every gun it would add.
 echo      Model now offers Fan and Fan tower: the fan gun throws 225 ft, starts at 30 F and needs no hill air.
+echo      Ctrl+wheel turns the gun in hand 15 degrees (Ctrl+Shift+wheel 1), as a building turns; Fill hydrants turns
+echo      every gun it adds the same way.
 echo   6. Check network (K): "Running" says why each gun isn't running (e.g. "9 on Auto (waiting)"); a line of
 echo      hydrants on a pump house's inlet is flagged with a "Join its discharge" fix; a new line from a house always
 echo      leaves its discharge; a gun short of pressure isn't also listed as too warm.
