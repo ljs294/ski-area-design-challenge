@@ -510,6 +510,10 @@ echo        edges on, then off to compare.
 echo   4.08 snow look C-b: tree wells (rebuilds the game; close the editor first)
 echo     176 The tree well tests (Unity's EditMode), then the drawn resort in late February (deep snow: a bowl
 echo        round every tree's trunk, in a cool shade) with the wells on, then off, and mid-March (shallower).
+echo   4.31 trail snow on reopen (BB29, BB37; rebuilds the game; close the editor first)
+echo     177 The reopen tests (Unity's EditMode), then the February 15 benchmark save reopened with no window as
+echo        a capture opens it (all its trail squares come back), then in the game: look at the groomed runs,
+echo        save, close, and the save opens again with the same corduroy and moguls.
 echo   4.26 bug bash PR E: trail hover and a groomer's path (builds the game if there is none)
 echo     145 The hover and map tests, then the drawn resort on January 15 with two groomers: hover trails, then
 echo        Analysis, Grooming, Equipment and a groomer's card (only its path lit).
@@ -734,6 +738,7 @@ if /i "%CHOICE%"=="120" goto snowlook408b
 if /i "%CHOICE%"=="164" goto moguls408
 if /i "%CHOICE%"=="173" goto edges408
 if /i "%CHOICE%"=="176" goto wells408
+if /i "%CHOICE%"=="177" goto reopen431
 if /i "%CHOICE%"=="155" goto grass429
 if /i "%CHOICE%"=="156" goto grassb429
 if /i "%CHOICE%"=="157" goto cardb429
@@ -1709,6 +1714,57 @@ if exist "%SE408%" rmdir /s /q "%SE408%"
 start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30
 if exist "%SE408%" rmdir /s /q "%SE408%"
 start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30 -snowedges off
+pause
+goto menu
+
+rem 4.31: a reopened save keeps its 1 m trail snow (BB29, BB37). A capture switch wanted the static snowpack as a seed,
+rem and the save's terrain edits went to the worker as seed rectangles, which dropped the trail snow.
+:reopen431
+chcp 65001 >nul
+echo.
+echo   Part 1 (Unity's EditMode, a few minutes; close Unity first): a save's live snow is never seeded, a capture run's
+echo   reopen takes every trail square back, and the old seed is shown to be what lost them.
+"%UNITY%" -batchmode -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "TrailSnowReopenTests|TS20_|TS21_" -testResults "%~dp0test-results\reopen431.xml" -logFile "%~dp0test-results\reopen431.log"
+findstr /r /c:"testcasecount=.* result=" "%~dp0test-results\reopen431.xml"
+echo.
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+call :shelfvars
+set "SDATE=02-15"
+set "SNAME=jh-0215"
+set "SROOT=%SHELF%\%SNAME%"
+start "" /wait "%GAME%" -batchmode -nographics -shelfkey "%SHELF%\build.key" -logFile "%SHELF%\shelfkey.log"
+set "STALE="
+if not exist "%SROOT%\FastForward\%SNAME%.key" set "STALE=1"
+if not defined STALE findstr /v /x /g:"%SROOT%\FastForward\%SNAME%.key" "%SHELF%\build.key" >nul && set "STALE=1"
+if defined STALE (
+  echo   The February 15 benchmark save is missing or out of date: building it first ^(several minutes^).
+  call :shelfbuild %SDATE%
+)
+set "R431=%LOCALAPPDATA%\SkiAreaDesignChallenge-reopen431"
+if exist "%R431%" rmdir /s /q "%R431%"
+robocopy "%SROOT%\Saves" "%R431%\Saves" /e /njh /njs /nfl /ndl >nul
+set "SSAVE="
+for /d %%s in ("%R431%\Saves\*") do for /d %%t in ("%%s\*") do set "SSAVE=%%t"
+if not defined SSAVE (echo   No save in %SROOT%& pause& goto menu)
+echo.
+echo   The save reopened with no window, as a capture opens it (-shelfcheck): this is where it lost every square.
+echo   About a minute; the line should say every square came back as saved, 0 seeded again, 0 new.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Start-Process -FilePath '%GAME%' -ArgumentList @('-batchmode','-nographics','-data','\"%R431%\"','-notitle','-offline','-opensave','\"%SSAVE%\"','-shelfcheck','\"%SROOT%\FastForward\%SNAME%.key\"','-logFile','\"%R431%\headless.log\"') -PassThru; for ($i = 0; $i -lt 60; $i++) { Start-Sleep 3; if ((Test-Path '%R431%\headless.log') -and (Select-String -Path '%R431%\headless.log' -Pattern 'came back|didn''t come in|out of date' -Quiet)) { break } }; Start-Sleep 2; if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }"
+findstr /c:"trail snow came back" /c:"doesn't seed it" /c:"out of date" "%R431%\headless.log"
+echo.
+echo   Part 3: the same save in the game (a copy; the benchmark save isn't touched). It opens paused on February 15.
+echo   Switch on the Snow layers and fly low over a groomed run (corduroy) and a mogul run. Then Ctrl+S and close.
+pause
+start "" /wait "%GAME%" -data "%R431%" -notitle -offline -opensave "%SSAVE%" -logFile "%R431%\open1.log"
+findstr /c:"trail snow came back" "%R431%\open1.log"
+echo.
+echo   Part 4: your save again, opened with -snowseed (another switch that used to wipe it): the same corduroy
+echo   and moguls where you left them. Close the game when you're done.
+pause
+start "" /wait "%GAME%" -data "%R431%" -notitle -offline -opensave "%SSAVE%" -snowseed -logFile "%R431%\open2.log"
+findstr /c:"trail snow came back" /c:"doesn't seed it" "%R431%\open2.log"
 pause
 goto menu
 
