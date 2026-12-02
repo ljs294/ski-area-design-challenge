@@ -27,6 +27,10 @@ from liftkit import ao, clash, export, fit, frame, gauge, materials, palette, sw
 from liftkit.mesh import GLASS_CLEAR  # noqa: E402
 
 MODULES = {"drive": "drive_terminal", "return": "return_terminal", "chair": "chair", "sle_ground_gun": "sle_ground_gun",
+           "cse_super_lynx_head": "cse_super_lynx_head",   # the fan gun's barrel head (task 4.33)
+           "cse_super_lynx_carriage": "cse_super_lynx_carriage",   # its wheeled carriage, with the shared equipment
+           "cse_super_lynx_tower": "cse_super_lynx_tower",   # its platform tower (build 3), with the same equipment
+           "cse_super_lynx_head_tower": "cse_super_lynx_head_tower",   # the head's tower version: its hose on down the mast
            "terminal_footing": "terminal_footing",
            "monta_drive": "monta_drive", "monta_return": "monta_return", "monta_return_bottom": "monta_return_bottom",
            # name -> (module, variant): the stick gun's lance in feet of pipe
@@ -77,6 +81,7 @@ CHAIRWORKS = ("chairworks_chair_detach", "chairworks_chair_fixed", "chairworks_c
 STERN = ("stern4_drive", "stern4_return")
 D6 = ("d6_drive", "d6_return", "d6_chair") + tuple(f"d6_tower_{h}" for h in ("s4", "s6", "s10", "b10", "d10", "c8"))
 G8 = ("g8_cabin",)
+CSE = ("cse_super_lynx_head", "cse_super_lynx_carriage", "cse_super_lynx_tower", "cse_super_lynx_head_tower")   # the fan gun (task 4.33): head and mounts
 # the Monta T-bar (surface lifts): towers (assets/tbar.py), terminals and carriers; ids monta_tbar_<name>
 MODULES.update({f"monta_tbar_{v}": ("tbar", v) for v in ("tower_s4", "tower_s6", "tower_d4", "mast", "base")})
 MODULES.update({"monta_tbar_drive": ("tbar_terminal", "drive"), "monta_tbar_return": ("tbar_terminal", "return"),
@@ -94,7 +99,8 @@ CARPET2 = {f"glidepath_carpet2_{v}": ("carpet", "glidepath_carpet2.json", v) for
 CARPET2.update({f"glidepath_carpet2_{v}": ("carpet_station", "glidepath_carpet2.json", v) for v in ("top", "bottom")})
 CARPET = tuple(k for k in MODULES if k.startswith("glidepath_carpet_")) + tuple(CARPET2)
 ALL = ("drive,return,terminal_footing,chair," + ",".join(TOWER) + "," + ",".join(SLE) + "," + ",".join(MONTA) + "," + ",".join(CHAIRWORKS)
-       + "," + ",".join(D6) + "," + ",".join(G8) + "," + ",".join(STERN) + "," + ",".join(OVERLAY) + "," + ",".join(TBAR) + "," + ",".join(CARPET))
+       + "," + ",".join(D6) + "," + ",".join(G8) + "," + ",".join(STERN) + "," + ",".join(OVERLAY) + "," + ",".join(TBAR) + "," + ",".join(CARPET)
+       + "," + ",".join(CSE))
 OVERLAY.update(CARPET2)
 
 
@@ -222,6 +228,29 @@ def check_asset(kind, assets, report, budgets, spec, split=None):
             if abs(abs(p[1]) - g) > 0.001 or abs(p[2] - rope) > 0.001:
                 problems.append(f"socket {name} at {p} is off the rope")
     return problems
+
+
+# A thing built from several assets whose budget is for the whole of it: the assets drawn together, by id. A fan gun
+# is its head on one mount (task 4.33): the carriage or the tower.
+WHOLES = {"fangun": [("cse_super_lynx_head", "cse_super_lynx_carriage"), ("cse_super_lynx_head_tower", "cse_super_lynx_tower")]}
+
+
+def whole_checks(built, budgets):
+    """Failures for the wholes of WHOLES whose assets were all built in this run: their triangles per LOD, summed, must
+    stay within the kind's budget. A set with an asset missing from the run is skipped (each asset's own check ran)."""
+    out = []
+    for kind, sets in WHOLES.items():
+        caps = budgets[kind]["lods"]
+        for ids in sets:
+            if not all(i in built for i in ids):
+                continue
+            for lod, cap in enumerate(caps):
+                total = sum(built[i]["lods"][lod]["shown"] for i in ids)
+                if total > cap["maxTris"]:
+                    out.append(f"{' + '.join(ids)}: LOD{lod} {total:,} tris together > the {kind} budget {cap['maxTris']:,}")
+            print(f"{' + '.join(ids)}: together {[sum(built[i]['lods'][lod]['shown'] for i in ids) for lod in range(len(caps))]}"
+                  f" of {[cap['maxTris'] for cap in caps]}", flush=True)
+    return out
 
 
 def main():
@@ -436,7 +465,13 @@ def main():
                            # a part that hangs plumb: the game turns it back by its parents' turns (a walkway's hanger)
                            **({"plumb": True} if a0.pivots[k].get("plumb") else {}),
                            # a part that turns with another pivot in the world, whatever its parents do (a walkway on links)
-                           **({"follow": a0.pivots[k]["follow"]} if a0.pivots[k].get("follow") else {})}
+                           **({"follow": a0.pivots[k]["follow"]} if a0.pivots[k].get("follow") else {}),
+                           # a part that spins freely about its axis (a fan gun's propeller); opt-in, so no other asset changes
+                           **({"spin": True} if a0.pivots[k].get("spin") else {}),
+                           # a part the game points at another (a fan gun's tilt spring at the head's lug); opt-in, as spin
+                           **({"aim": True} if a0.pivots[k].get("aim") else {}),
+                           # a part the game re-shapes between two sockets (a fan gun tower's free hose); opt-in, as spin
+                           **({"flex": True} if a0.pivots[k].get("flex") else {})}
                        for k in export.pivot_order(a0.pivots)},
             "socketParents": dict(a0.socket_parents),
             "aoTiling": tiling,
@@ -464,6 +499,7 @@ def main():
               + "".join(f", {k} head {[e['heads'][k] for e in rep['lods']]}" for k in swap.keys(a0))
               + (f"  PROBLEMS: {problems}" if problems else ""), flush=True)
         failures += [f"{aid}: {p}" for p in problems]
+    failures += whole_checks(result["assets"], budgets)
     result["failures"] = failures
     result["buildSeconds"] = round(time.time() - t0, 1)
     with open(os.path.join(out_dir, "lifts.json"), "w") as f:

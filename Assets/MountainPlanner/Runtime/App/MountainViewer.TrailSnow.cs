@@ -65,7 +65,7 @@ namespace MountainPlanner.App
             _trailSnowBackSaid = true;
             Debug.Log($"[TrailSnow] trail snow came back: {s.TrailBlocksRestored} squares as saved, {s.TrailBlocksReseeded} seeded again " +
                       $"(they didn't add up), {s.TrailBlocks - s.TrailBlocksRestored - s.TrailBlocksReseeded} new; the layout came after " +
-                      $"{Time.unscaledTime - _trailSnowWaitFrom:F1} s");
+                      $"{Time.unscaledTime - _trailSnowWaitFrom:F1} s (layout {_trailSnowSentHash:X16}, {_trailSnowSent?.FineMetres ?? 0} m squares)");
         }
 
         /// <summary>A new world: nothing has been sent to it.</summary>

@@ -416,10 +416,12 @@ namespace MountainPlanner.Presentation.Lifts
                 b.transform.SetPositionAndRotation(cord.position + Vector3.down * 0.05f, carrier.transform.rotation);
                 var into = carrier.GetComponent<LODGroup>();
                 var from = b.GetComponent<LODGroup>();
+                // the bar's own group goes first, or its renderers are let go and draw at every distance (task 4.33)
+                var extra = from != null ? from.GetLODs() : new[] { new LOD(0, b.GetComponentsInChildren<Renderer>()) };
+                if (from != null) Object.DestroyImmediate(from);
                 if (into != null)
                 {
                     var lods = into.GetLODs();
-                    var extra = from != null ? from.GetLODs() : new[] { new LOD(0, b.GetComponentsInChildren<Renderer>()) };
                     for (int i = 0; i < lods.Length; i++)
                     {
                         var more = extra[Mathf.Min(i, extra.Length - 1)].renderers;
@@ -430,7 +432,6 @@ namespace MountainPlanner.Presentation.Lifts
                     }
                     into.SetLODs(lods);
                 }
-                if (from != null) Object.DestroyImmediate(from);
             }
             return carrier;
         }

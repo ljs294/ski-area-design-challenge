@@ -32,6 +32,17 @@
     "shadowLods": 2,
     "crossFade": false
   },
+  "fangun": {
+    "_about": "Tens of fan guns on a mountain, each a showpiece up close (task 4.33): the whole gun (head, carriage, tower) a little over a gondola cabin's budget near (7,600), gun-class far. The budget is for the head on one mount, drawn together (build_lifts.WHOLES sums them): the head takes 4,200 / 840 / 80 / 8 (built: 4,182 / 830 / 76 / 8) and its mount, the carriage or the tower with the shared equipment, 3,400 / 500 / 44 / 8 (owner 2026-11-30: raised from 1,818 / 370 for smooth wheels with real rims, frame detail and the compressor). The propeller is a spinning part (LOD0-1, exported as spin: true; the game's spinner comes with the Unity import). Shadows to 150 m: these guns stand on towers.",
+    "lods": [
+      {"lod": 0, "maxTris": 7600, "untilM": 12},
+      {"lod": 1, "maxTris": 1340, "untilM": 40},
+      {"lod": 2, "maxTris": 120, "untilM": 150},
+      {"lod": 3, "maxTris": 16, "untilM": 600}
+    ],
+    "shadowLods": 3,
+    "crossFade": false
+  },
   "tower_head": {
     "_about": "Many towers per lift and 16 round sheaves on the heaviest heads: switching earlier than terminals keeps a whole line of 20 towers near 30k triangles in view; sheaves spin only at LOD0.",
     "lods": [

@@ -461,6 +461,17 @@ echo        green metal roofs, honey wood ramps; one black seat pad and a taller
 echo        booster and the ski patrol hut. Rebuilds the game (close the editor first), then four pictures (the
 echo        buildings by day and in snow, the patrol hut, a fixed quad's top with its chairs; waits for a free
 echo        GPU slot) and opens the game on the test mountain with the five buildings placed (-buildings, dev).
+echo   4.33 the CSE Super Lynx fan gun in the Lift Lab (builds the Lab; close the editor first)
+echo     174 The fan gun on its carriage close up, with a row of four at 0, 10, 20 and 30 degrees and the SLE
+echo        guns behind it for scale. [ and ] tilt it 5 degrees a press (Shift 1) between 0 and 30: the tilt
+echo        spring follows the head. O steps the plumes' wind: the plume blows along the barrel (the
+echo        propeller stands still). L steps the detail levels (the overlay counts the whole gun), Shift+8 shows
+echo        the 60-gun field, Shift+7 comes back, T turntable, H help.
+echo     180 The fan gun on its platform tower close up at park, in the middle of its swing, a row of four
+echo        across its stop and the carriage gun for scale; the basket is on the gun's left. , and . swivel it
+echo        5 degrees a press (Shift 1) inside its 150-degree stop, either way from park, [ ] tilt it 0-30: the blue water hose bends to follow, from its clip on the mast to the
+echo        barrel's own hose. / sweeps it slowly through the whole stop and tilt (press again to stop).
+echo        Shift+0 shows the 60-tower field, Shift+9 comes back, L LOD, O plumes, H help.
 echo   4.32 building placement: place buildings CS2-style (rebuilds the game)
 echo     166 Rebuilds the game (close the editor first) and opens the test mountain in summer by the open
 echo        grass. Toolbox, Infrastructure: Garage or Patrol hut rides the pointer, green or red with its
@@ -510,6 +521,10 @@ echo        edges on, then off to compare.
 echo   4.08 snow look C-b: tree wells (rebuilds the game; close the editor first)
 echo     176 The tree well tests (Unity's EditMode), then the drawn resort in late February (deep snow: a bowl
 echo        round every tree's trunk, in a cool shade) with the wells on, then off, and mid-March (shallower).
+echo   4.31 trail snow on reopen (BB29, BB37; rebuilds the game; close the editor first)
+echo     177 The reopen tests (Unity's EditMode), then the February 15 benchmark save reopened with no window as
+echo        a capture opens it (all its trail squares come back), then in the game: look at the groomed runs,
+echo        save, close, and the save opens again with the same corduroy and moguls.
 echo   4.26 bug bash PR E: trail hover and a groomer's path (builds the game if there is none)
 echo     145 The hover and map tests, then the drawn resort on January 15 with two groomers: hover trails, then
 echo        Analysis, Grooming, Equipment and a groomer's card (only its path lit).
@@ -740,6 +755,7 @@ if /i "%CHOICE%"=="120" goto snowlook408b
 if /i "%CHOICE%"=="164" goto moguls408
 if /i "%CHOICE%"=="173" goto edges408
 if /i "%CHOICE%"=="176" goto wells408
+if /i "%CHOICE%"=="177" goto reopen431
 if /i "%CHOICE%"=="155" goto grass429
 if /i "%CHOICE%"=="156" goto grassb429
 if /i "%CHOICE%"=="157" goto cardb429
@@ -754,6 +770,8 @@ if /i "%CHOICE%"=="170" goto shelf434
 if /i "%CHOICE%"=="171" goto shelfopen434
 if /i "%CHOICE%"=="172" goto headless434
 if /i "%CHOICE%"=="168" goto place432
+if /i "%CHOICE%"=="174" goto fangunlab433
+if /i "%CHOICE%"=="180" goto fantowerlab433
 if /i "%CHOICE%"=="142" goto crashnotice
 if /i "%CHOICE%"=="143" goto typing
 if /i "%CHOICE%"=="140" goto trailcards
@@ -1717,6 +1735,57 @@ if exist "%SE408%" rmdir /s /q "%SE408%"
 start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30
 if exist "%SE408%" rmdir /s /q "%SE408%"
 start "" /wait "%GAME%" -data "%SE408%" -notitle -offline -drawnresort -simopen -simhour 13 -simto 03-14 -view 380,-130,30,30,30 -snowedges off
+pause
+goto menu
+
+rem 4.31: a reopened save keeps its 1 m trail snow (BB29, BB37). A capture switch wanted the static snowpack as a seed,
+rem and the save's terrain edits went to the worker as seed rectangles, which dropped the trail snow.
+:reopen431
+chcp 65001 >nul
+echo.
+echo   Part 1 (Unity's EditMode, a few minutes; close Unity first): a save's live snow is never seeded, a capture run's
+echo   reopen takes every trail square back, and the old seed is shown to be what lost them.
+"%UNITY%" -batchmode -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "TrailSnowReopenTests|TS20_|TS21_" -testResults "%~dp0test-results\reopen431.xml" -logFile "%~dp0test-results\reopen431.log"
+findstr /r /c:"testcasecount=.* result=" "%~dp0test-results\reopen431.xml"
+echo.
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+call :shelfvars
+set "SDATE=02-15"
+set "SNAME=jh-0215"
+set "SROOT=%SHELF%\%SNAME%"
+start "" /wait "%GAME%" -batchmode -nographics -shelfkey "%SHELF%\build.key" -logFile "%SHELF%\shelfkey.log"
+set "STALE="
+if not exist "%SROOT%\FastForward\%SNAME%.key" set "STALE=1"
+if not defined STALE findstr /v /x /g:"%SROOT%\FastForward\%SNAME%.key" "%SHELF%\build.key" >nul && set "STALE=1"
+if defined STALE (
+  echo   The February 15 benchmark save is missing or out of date: building it first ^(several minutes^).
+  call :shelfbuild %SDATE%
+)
+set "R431=%LOCALAPPDATA%\SkiAreaDesignChallenge-reopen431"
+if exist "%R431%" rmdir /s /q "%R431%"
+robocopy "%SROOT%\Saves" "%R431%\Saves" /e /njh /njs /nfl /ndl >nul
+set "SSAVE="
+for /d %%s in ("%R431%\Saves\*") do for /d %%t in ("%%s\*") do set "SSAVE=%%t"
+if not defined SSAVE (echo   No save in %SROOT%& pause& goto menu)
+echo.
+echo   The save reopened with no window, as a capture opens it (-shelfcheck): this is where it lost every square.
+echo   About a minute; the line should say every square came back as saved, 0 seeded again, 0 new.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Start-Process -FilePath '%GAME%' -ArgumentList @('-batchmode','-nographics','-data','\"%R431%\"','-notitle','-offline','-opensave','\"%SSAVE%\"','-shelfcheck','\"%SROOT%\FastForward\%SNAME%.key\"','-logFile','\"%R431%\headless.log\"') -PassThru; for ($i = 0; $i -lt 60; $i++) { Start-Sleep 3; if ((Test-Path '%R431%\headless.log') -and (Select-String -Path '%R431%\headless.log' -Pattern 'came back|didn''t come in|out of date' -Quiet)) { break } }; Start-Sleep 2; if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }"
+findstr /c:"trail snow came back" /c:"doesn't seed it" /c:"out of date" "%R431%\headless.log"
+echo.
+echo   Part 3: the same save in the game (a copy; the benchmark save isn't touched). It opens paused on February 15.
+echo   Switch on the Snow layers and fly low over a groomed run (corduroy) and a mogul run. Then Ctrl+S and close.
+pause
+start "" /wait "%GAME%" -data "%R431%" -notitle -offline -opensave "%SSAVE%" -logFile "%R431%\open1.log"
+findstr /c:"trail snow came back" "%R431%\open1.log"
+echo.
+echo   Part 4: your save again, opened with -snowseed (another switch that used to wipe it): the same corduroy
+echo   and moguls where you left them. Close the game when you're done.
+pause
+start "" /wait "%GAME%" -data "%R431%" -notitle -offline -opensave "%SSAVE%" -snowseed -logFile "%R431%\open2.log"
+findstr /c:"trail snow came back" /c:"doesn't seed it" "%R431%\open2.log"
 pause
 goto menu
 
@@ -3246,6 +3315,22 @@ call :projectfree && call :buildliftlab
 if not exist "%LIFTLAB%" goto done
 echo Starting the Lift Lab on the Sessellift G8 gondola. Z this view, L LOD, N snow, C colour, T turntable, H help, Esc quit.
 start "" "%LIFTLAB%" -mode gondola
+goto menu
+
+:fangunlab433
+rem Task 4.33 Gate 3: the CSE Super Lynx (head on its carriage) in the Lift Lab. Always rebuilt, so the Lab is this branch's.
+call :projectfree && call :buildliftlab
+if not exist "%LIFTLAB%" goto done
+echo Starting the Lift Lab on the CSE Super Lynx fan gun. [ ] tilt, O plumes and fan, L LOD, Shift+8 the field, H help, Esc quit.
+start "" "%LIFTLAB%" -mode fangun
+goto menu
+
+:fantowerlab433
+rem Task 4.33 Gate 3 (build 3): the CSE Super Lynx on its platform tower in the Lift Lab. Always rebuilt, so the Lab is this branch's.
+call :projectfree && call :buildliftlab
+if not exist "%LIFTLAB%" goto done
+echo Starting the Lift Lab on the fan gun tower. , . swivel, [ ] tilt, / sweep, O plumes, L LOD, Shift+0 the field, H help, Esc quit.
+start "" "%LIFTLAB%" -mode fantower
 goto menu
 
 :pumphouse450
