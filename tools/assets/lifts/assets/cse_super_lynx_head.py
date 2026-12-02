@@ -43,13 +43,14 @@ def styles(lod):
         "brass": Style("safety_yellow", snow=0.2),
         "motor": Style("paint_grey"),
         "prop": Style("paint_dark"),   # blades and hub read dark inside the mouth (photos o03, o04)
+        "hose_blue": Style("hose_blue", snow=0.2),   # the tower's water hose (only the head's tower version draws it)
     }
 
 
 # the drawings' colours to styles; black tubes are hoses (rubber), black boxes painted steel
 COLOUR = {"chrome": "chrome", "steel": "steel", "white": "white", "alu": "alu", "blue": "blue", "grey": "grey",
-          "dark": "dark", "red": "red", "copper": "brass", "brass": "brass", "black": "black"}
-HOSE = ("black", "blue")
+          "dark": "dark", "red": "red", "copper": "brass", "brass": "brass", "black": "black", "hose_blue": "hose_blue"}
+HOSE = ("black", "blue", "hose_blue")
 POLISHED = ("cam coupling",)   # tycoon: the coupling in bright metal
 
 
@@ -417,10 +418,10 @@ def fittings(mb, spec, H, st, lod):
             prims.tube_path(mb, pts, d / 2000, sides, style, caps=butt)
 
 
-def build(spec, lod, stage):
+def build(spec, lod, stage, asset_id="cse_super_lynx_head"):
     st = styles(lod)
     H = Head(spec)
-    a = Asset("cse_super_lynx_head")
+    a = Asset(asset_id)
     body = MeshBuilder()
     tris = {}
 
@@ -457,7 +458,8 @@ def build(spec, lod, stage):
         a.pivots["prop"] = {"pos": tuple(H.p(spec["propeller"]["u"])), "axis": (1.0, 0.0, 0.0), "spin": True}
 
     a.body = body
-    coupling = one(spec, "cam coupling", lambda f: f["name"] == "cam coupling")["pts"][-1]
+    # the hose socket: the cam coupling's end, or (the tower's version, spec["hose_end"]) its own hose's end at the lip
+    coupling = spec["hose_end"]["at"] if "hose_end" in spec else one(spec, "cam coupling", lambda f: f["name"] == "cam coupling")["pts"][-1]
     hole = one(spec, "lug hole", lambda f: f["colour"] == "hole")["pts"][0]
     a.sockets = {
         "pivot": (0.0, 0.0, 0.0),
@@ -470,8 +472,8 @@ def build(spec, lod, stage):
     a.part_tris = tris
     a.budget_targets = {"head": TARGETS[lod]} if lod == 0 else {}
     total = body.tri_count() + tris.get("propeller", 0)
-    print(f"cse_super_lynx_head LOD{lod}: " + ", ".join(f"{k} {v}" for k, v in tris.items())
+    print(f"{asset_id} LOD{lod}: " + ", ".join(f"{k} {v}" for k, v in tris.items())
           + f"; total {total} (target {TARGETS[lod]})", flush=True)
     if total > TARGETS[lod]:
-        raise SystemExit(f"cse_super_lynx_head LOD{lod}: {total} triangles, over the head's share {TARGETS[lod]}")
+        raise SystemExit(f"{asset_id} LOD{lod}: {total} triangles, over the head's share {TARGETS[lod]}")
     return a

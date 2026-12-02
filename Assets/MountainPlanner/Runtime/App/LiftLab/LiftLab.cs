@@ -25,6 +25,11 @@ namespace MountainPlanner.App
     ///   Shift+7 fan gun (task 4.33: the CSE Super Lynx close up, a row of four at 0, 10, 20 and 30 degrees and the SLE guns
     ///     for scale; [ and ] tilt the close-up gun 5 degrees, Shift 1, within its carriage's range)
     ///   Shift+8 fan-gun field (60 CSE Super Lynx along 6 trails, each turned and tilted its own way: the benchmark scene)
+    ///   Shift+9 fan gun tower (task 4.33 Gate 3: the Super Lynx on its platform tower close up at park, in the middle of
+    ///     its swing, a row of four across its stop (each end and two between), the carriage gun for scale; , and . swivel the
+    ///     close-up gun 5 degrees, Shift 1, inside its stop; [ ] tilt; / sweeps it slowly through the whole stop and tilt and
+    ///     back from park, its hose following)
+    ///   Shift+0 fan-gun tower field (60 towers laid out as the Shift+8 field, each at its own swivel and tilt: a benchmark)
     ///   9 Monta FG4 (its drive as the bottom station, the rope climbing out with Sessellift chairs; the return beside)
     ///   0 chairs (the Sessellift chair and the Chairworks chair with either grip, side by side on the rope)
     ///   X six-pack (the Sessellift D6: both terminals, its chair, and its six tower heads on full towers with ropes)
@@ -40,8 +45,8 @@ namespace MountainPlanner.App
     ///   T turntable · G ground on/off · O the snow guns' plumes: off, calm, breeze, strong wind (task 4.06; 7 and 8, and the fan
     ///     guns; their propellers stand still, owner 2026-11-30)
     ///   B benchmark · P screenshot · H help · Esc quit (camera: ViewCamera's keys)
-    /// Unattended: -mode drive|return|chair|lineup|stress|empty|towers|guns|gunfield|monta|chairs|sixpack|fixedgrip|d4|stern|tbar|carpet|gondola|fangun|fanfield, -lod n,
-    /// -tilt degrees (the close-up fan gun's tilt; else its rest),
+    /// Unattended: -mode drive|return|chair|lineup|stress|empty|towers|guns|gunfield|monta|chairs|sixpack|fixedgrip|d4|stern|tbar|carpet|gondola|fangun|fanfield|fantower|fantowerfield, -lod n,
+    /// -tilt degrees (the close-up fan gun's tilt; else its rest), -swivel degrees (the close-up tower gun's swivel; else park),
     /// -snow 0..1, -livery n and -accent n (the colours C and I step to, from 0),
     /// -head bottom|top|top6|top8 (the head every fixed-grip terminal shows; else its own),
     /// -view yaw,pitch,distance, -focus id (with -view: frame the first placed asset whose id starts so, at its hood),
@@ -71,7 +76,7 @@ namespace MountainPlanner.App
         };
         /// <summary>The accents I cycles (LT41): the default dark, a light blue and red; the carpet galleries' glass takes it (C16).</summary>
         static readonly Color[] Accents = { LiftLivery.DarkAccent, new Color(0.61f, 0.78f, 0.91f), LiftLivery.Red };
-        static readonly string[] ModeNames = { "drive", "return", "chair", "lineup", "stress", "empty", "towers", "guns", "gunfield", "monta", "chairs", "sixpack", "fixedgrip", "d4", "stern", "tbar", "carpet", "gondola", "fangun", "fanfield" };
+        static readonly string[] ModeNames = { "drive", "return", "chair", "lineup", "stress", "empty", "towers", "guns", "gunfield", "monta", "chairs", "sixpack", "fixedgrip", "d4", "stern", "tbar", "carpet", "gondola", "fangun", "fanfield", "fantower", "fantowerfield" };
         /// <summary>The fixed-grip mode's rows, front to back: each model's terminals, left to right.</summary>
         static readonly string[][] FixedGrip =
         {
@@ -101,7 +106,14 @@ namespace MountainPlanner.App
         const float GunLineSpacing = 40f;            // between trails
         const float GunSpacing = 30f;                // between guns along a trail
         /// <summary>Task 4.33: the fan gun, its carriage (the gun's root) and the head it carries.</summary>
-        const string FanMount = "cse_super_lynx_carriage", FanHead = "cse_super_lynx_head";
+        const string FanMount = FanGun.Carriage;
+        /// <summary>Task 4.33 Gate 3: the platform tower (it carries the head's tower version, FanGun.HeadFor).</summary>
+        const string FanTowerMount = FanGun.Tower;
+        /// <summary>The tower view's row beside the close-up gun: each one's place in its stop, 0 one end to 1 the other
+        /// (rest tilt); the stop comes from the tower's dims.</summary>
+        static readonly float[] FanTowerRow = { 0f, 1f / 3f, 2f / 3f, 1f };
+        const float FanTowerRowSpacing = 4.5f;       // side by side along X (each swings about 0.8 m round its mast)
+        const float SweepSwivelSeconds = 24f, SweepTiltSeconds = 9f;   // / : one swing through the stop and back; the tilt's
         /// <summary>The fan gun mode's row beside the close-up gun: each one's tilt, degrees nozzle up.</summary>
         static readonly float[] FanRow = { 0f, 10f, 20f, 30f };
         const float FanRowSpacing = 3.5f;            // side by side along X, all firing along +Z
@@ -137,12 +149,15 @@ namespace MountainPlanner.App
         const float CarpetPlateTop = 0.372f, CarpetBottomPlate = -0.6f, CarpetTopPlate = -1.0f;
         const float CarpetFlat = 4.9f, CarpetEase = 0.10f, CarpetMargin = 1.0f, CarpetRunOff = 2.0f, CarpetRunOffFall = 0.05f;
 
-        enum Mode { Drive, Return, Chair, Lineup, Stress, Empty, Towers, Guns, GunField, Monta, Chairs, SixPack, FixedGrip, Quad, Stern, Tbar, Carpet, Gondola, FanGun, FanField }
+        enum Mode { Drive, Return, Chair, Lineup, Stress, Empty, Towers, Guns, GunField, Monta, Chairs, SixPack, FixedGrip, Quad, Stern, Tbar, Carpet, Gondola, FanGun, FanField, FanTower, FanTowerField }
 
         readonly List<GameObject> _spawned = new List<GameObject>();
         /// <summary>Task 4.33: the close-up fan gun, the one [ and ] tilt.</summary>
         FanGun _fanFocus;
         float _fanTilt = -1f;                        // -tilt: the close-up fan gun's tilt; below 0 its rest
+        float _fanSwivel = float.NaN;                // -swivel: the close-up tower gun's swivel; NaN park (the stop runs both sides of 0)
+        bool _sweep;                                 // / : the close-up gun swings through its stop and tilt
+        float _sweepTime;
         /// <summary>Task 4.06: the snow guns' plumes (7 and 8), from each gun's nozzle socket; O steps the wind they blow in.</summary>
         readonly WindRibbons _plumes = new WindRibbons();
         static readonly float[] PlumeWinds = { 0f, 1.5f, 5f, 11f };   // m/s; 0 is off
@@ -201,6 +216,7 @@ namespace MountainPlanner.App
             if (float.TryParse(Arg(args, "-glass"), NumberStyles.Float, CultureInfo.InvariantCulture, out float glass))
                 _glassAlpha = Mathf.Clamp01(glass);
             if (float.TryParse(Arg(args, "-tilt"), NumberStyles.Float, CultureInfo.InvariantCulture, out float tilt)) _fanTilt = tilt;
+            if (float.TryParse(Arg(args, "-swivel"), NumberStyles.Float, CultureInfo.InvariantCulture, out float swivel)) _fanSwivel = swivel;
             string head = Arg(args, "-head");
             if (head != null && Array.IndexOf(HeadKeys, head) > 0) _head = Array.IndexOf(HeadKeys, head);
             Show(_mode);
@@ -385,9 +401,9 @@ namespace MountainPlanner.App
                 {
                     // the close-up gun in front; behind it and downwind, side by side and all firing along +Z, the row of four
                     // at their tilts and the SLE guns for scale (no plume crosses the default view)
-                    _fanFocus = SpawnFanGun(Vector3.zero, Quaternion.identity, livery, _fanTilt);
+                    _fanFocus = SpawnFanGun(FanMount, Vector3.zero, Quaternion.identity, livery, _fanTilt);
                     for (int i = 0; i < FanRow.Length; i++)
-                        SpawnFanGun(new Vector3((i + 1) * FanRowSpacing, 0, FanRowZ), Quaternion.identity, livery, FanRow[i]);
+                        SpawnFanGun(FanMount, new Vector3((i + 1) * FanRowSpacing, 0, FanRowZ), Quaternion.identity, livery, FanRow[i]);
                     for (int i = 0; i < SnowGuns.Length; i++)
                     {
                         var prefab = Asset(SnowGuns[i].id);
@@ -401,7 +417,28 @@ namespace MountainPlanner.App
                     break;
                 }
                 case Mode.FanField:
-                    BuildFanField();
+                    BuildFanField(FanMount);
+                    break;
+                case Mode.FanTower:
+                {
+                    // Gate 3: the tower gun close up at park; behind it and downwind, the row of four at their swivels and the
+                    // carriage gun for scale, as the carriage view (no plume crosses the default view)
+                    _fanFocus = SpawnFanGun(FanTowerMount, Vector3.zero, Quaternion.identity, livery, _fanTilt, _fanSwivel);
+                    for (int i = 0; i < FanTowerRow.Length; i++)
+                    {
+                        var row = SpawnFanGun(FanTowerMount, new Vector3((i + 1) * FanTowerRowSpacing, 0, FanRowZ), Quaternion.identity, livery, -1f);
+                        if (row != null) row.Swivel(Mathf.Lerp(row.MinSwivel, row.MaxSwivel, FanTowerRow[i]));
+                    }
+                    SpawnFanGun(FanMount, new Vector3((FanTowerRow.Length + 1) * FanTowerRowSpacing, 0, FanRowZ), Quaternion.identity, livery, -1f);
+                    if (_fanFocus != null)
+                    {
+                        _focus = _fanFocus.gameObject;
+                        FrameOn(_focus, 13f, 135f, 12f);   // from ahead on the gun's left, upwind of every plume
+                    }
+                    break;
+                }
+                case Mode.FanTowerField:
+                    BuildFanField(FanTowerMount);
                     break;
                 case Mode.Monta:
                 {
@@ -944,12 +981,13 @@ namespace MountainPlanner.App
             if (Camera != null) { Camera.Frame(new Vector3(0, 3, 0), 140f); Camera.SetAngles(205f, 22f); }
         }
 
-        /// <summary>Task 4.33: a CSE Super Lynx (its carriage with the head on it) at a tilt (below 0: its rest), or null
-        /// when the models are missing.</summary>
-        FanGun SpawnFanGun(Vector3 position, Quaternion rotation, Color livery, float tilt)
+        /// <summary>Task 4.33: a CSE Super Lynx (the mount <paramref name="mountId"/>, its carriage or its tower, with the
+        /// head it carries) at a tilt (below 0: its rest) and a swivel (the tower's; NaN: park), or null when the models
+        /// are missing.</summary>
+        FanGun SpawnFanGun(string mountId, Vector3 position, Quaternion rotation, Color livery, float tilt, float swivel = float.NaN)
         {
-            var mount = Asset(FanMount);
-            var head = Asset(FanHead);
+            var mount = Asset(mountId);
+            var head = Asset(FanGun.HeadFor(mountId));
             if (mount == null || head == null) return null;
             var go = Spawn(mount, position, rotation, livery);
             var gun = FanGun.Assemble(go, head);
@@ -957,13 +995,15 @@ namespace MountainPlanner.App
             _materials.Apply(go, new LiftLivery(livery, Accents[_accent % Accents.Length]));   // the head's renderers too
             var group = go.GetComponent<LODGroup>();
             if (group != null) group.ForceLOD(_forcedLod);
-            gun.Tilt(tilt >= 0f ? tilt : gun.RestTilt);
+            gun.Aim(float.IsNaN(swivel) ? gun.SwivelDegrees : swivel, tilt >= 0f ? tilt : gun.RestTilt);
             return gun;
         }
 
-        /// <summary>Task 4.33: 60 fan guns along 6 trails (40 m apart, a gun every 30 m), each turned across its trail give
-        /// or take 30 degrees and tilted its own way within its range. Seeded, so every run builds the same field.</summary>
-        void BuildFanField()
+        /// <summary>Task 4.33: 60 fan guns on the mount <paramref name="mountId"/> along 6 trails (40 m apart, a gun every
+        /// 30 m), each turned across its trail give or take 30 degrees and tilted its own way within its range (a tower also
+        /// swivelled its own way inside its stop, after the carriage's numbers, so the carriage field stays as it was).
+        /// Seeded, so every run builds the same field.</summary>
+        void BuildFanField(string mountId)
         {
             var random = new System.Random(20261130);
             var livery = Liveries[_livery % Liveries.Length];
@@ -974,9 +1014,10 @@ namespace MountainPlanner.App
                     float z = (k - (FansPerLine - 1) / 2f) * GunSpacing;
                     float yaw = (line % 2 == 0 ? 90f : -90f) + (float)(random.NextDouble() * 60.0 - 30.0);
                     float u = (float)random.NextDouble();
-                    var gun = SpawnFanGun(new Vector3(x, 0, z), Quaternion.Euler(0, yaw, 0), livery, -1f);
+                    var gun = SpawnFanGun(mountId, new Vector3(x, 0, z), Quaternion.Euler(0, yaw, 0), livery, -1f);
                     if (gun == null) continue;
-                    gun.Tilt(Mathf.Lerp(gun.MinTilt, gun.MaxTilt, u));
+                    float spin = gun.HasSwivel ? (float)random.NextDouble() : 0f;
+                    gun.Aim(Mathf.Lerp(gun.MinSwivel, gun.MaxSwivel, spin), Mathf.Lerp(gun.MinTilt, gun.MaxTilt, u));
                     if (line == FanLines / 2 && k == FansPerLine / 2) { _fanFocus = gun; _focus = gun.gameObject; }
                 }
             if (Camera != null) { Camera.Frame(new Vector3(0, 3, 0), 110f); Camera.SetAngles(205f, 22f); }
@@ -987,8 +1028,31 @@ namespace MountainPlanner.App
         {
             if (_fanFocus == null) return;
             _fanFocus.Tilt(_fanFocus.TiltDegrees + degrees);
-            if (_mode == Mode.FanGun) _fanTilt = _fanFocus.TiltDegrees;   // kept when C, I or V rebuild the view
+            if (_mode == Mode.FanGun || _mode == Mode.FanTower) _fanTilt = _fanFocus.TiltDegrees;   // kept when C, I or V rebuild the view
             SetPlumes();
+        }
+
+        /// <summary>, and .: the close-up tower gun's swivel by <paramref name="degrees"/>, its hose and plume after it.</summary>
+        void SwivelFan(float degrees)
+        {
+            if (_fanFocus == null || !_fanFocus.HasSwivel) return;
+            _fanFocus.Swivel(_fanFocus.SwivelDegrees + degrees);
+            if (_mode == Mode.FanTower) _fanSwivel = _fanFocus.SwivelDegrees;
+            SetPlumes();
+        }
+
+        /// <summary>/ : the close-up gun swings slowly through its whole stop and tilt and back (each on its own beat, so every
+        /// pairing comes round), then stops where it is when / is pressed again. No allocation per frame.</summary>
+        static float Phase(float min, float max, float at) => Mathf.Acos(1f - 2f * Mathf.Clamp01(Mathf.InverseLerp(min, max, at)));
+
+        void Sweep(float dt)
+        {
+            if (!_sweep || _fanFocus == null) return;
+            _sweepTime += dt;
+            // from park and the rest tilt (each a phase into its cosine), out to each end and back
+            float s = 0.5f - 0.5f * Mathf.Cos(_sweepTime * 2f * Mathf.PI / SweepSwivelSeconds + Phase(_fanFocus.MinSwivel, _fanFocus.MaxSwivel, _fanFocus.ParkSwivel));
+            float t = 0.5f - 0.5f * Mathf.Cos(_sweepTime * 2f * Mathf.PI / SweepTiltSeconds + Phase(_fanFocus.MinTilt, _fanFocus.MaxTilt, _fanFocus.RestTilt));
+            _fanFocus.Aim(Mathf.Lerp(_fanFocus.MinSwivel, _fanFocus.MaxSwivel, s), Mathf.Lerp(_fanFocus.MinTilt, _fanFocus.MaxTilt, t));
         }
 
         void AddRope(Vector3 from, Vector3 to, GameObject chair, Color livery, bool uphill)
@@ -1129,8 +1193,20 @@ namespace MountainPlanner.App
                 if (keys.digit8Key.wasPressedThisFrame) Show(shift ? Mode.FanField : Mode.GunField);
                 if (keys.leftBracketKey.wasPressedThisFrame) TiltFan(shift ? -1f : -5f);
                 if (keys.rightBracketKey.wasPressedThisFrame) TiltFan(shift ? 1f : 5f);
-                if (keys.digit9Key.wasPressedThisFrame) Show(Mode.Monta);
-                if (keys.digit0Key.wasPressedThisFrame) Show(Mode.Chairs);
+                if (keys.digit9Key.wasPressedThisFrame) Show(shift ? Mode.FanTower : Mode.Monta);
+                if (keys.digit0Key.wasPressedThisFrame) Show(shift ? Mode.FanTowerField : Mode.Chairs);
+                if (keys.commaKey.wasPressedThisFrame) SwivelFan(shift ? -1f : -5f);
+                if (keys.periodKey.wasPressedThisFrame) SwivelFan(shift ? 1f : 5f);
+                if (keys.slashKey.wasPressedThisFrame)
+                {
+                    _sweep = !_sweep && _fanFocus != null;
+                    if (!_sweep && _fanFocus != null)
+                    {
+                        if (_mode == Mode.FanGun || _mode == Mode.FanTower) _fanTilt = _fanFocus.TiltDegrees;
+                        if (_mode == Mode.FanTower) _fanSwivel = _fanFocus.SwivelDegrees;
+                        SetPlumes();
+                    }
+                }
                 if (keys.xKey.wasPressedThisFrame) Show(Mode.SixPack);
                 if (keys.zKey.wasPressedThisFrame) Show(Mode.Gondola);
                 if (keys.mKey.wasPressedThisFrame) Show(Mode.FixedGrip);
@@ -1153,9 +1229,11 @@ namespace MountainPlanner.App
                 if (keys.escapeKey.wasPressedThisFrame) Application.Quit();
             }
             if (_turntable && Camera != null) Camera.SetAngles(Camera.Yaw + 12f * dt, Camera.Pitch);
+            Sweep(dt);
             if (Time.unscaledTime >= _nextOverlay)
             {
                 _nextOverlay = Time.unscaledTime + 0.25f;
+                if (_sweep) SetPlumes();   // the plume follows the sweeping barrel, four times a second
                 OverlayText = BuildOverlay();
             }
         }
@@ -1205,6 +1283,10 @@ namespace MountainPlanner.App
                     var focusFan = _focus.GetComponent<FanGun>();
                     if (focusFan != null)   // the whole gun: the carriage and the head it carries
                     {
+                        if (focusFan.HasSwivel)
+                            _text.Append(" · swivel ").Append(focusFan.SwivelDegrees.ToString("F0")).Append("° (")
+                                 .Append(focusFan.MinSwivel.ToString("F0")).Append('–').Append(focusFan.MaxSwivel.ToString("F0")).Append(')');
+                        if (_sweep) _text.Append(" · sweeping");
                         _text.Append(" · tilt ").Append(focusFan.TiltDegrees.ToString("F0")).Append("° (")
                              .Append(focusFan.MinTilt.ToString("F0")).Append('–').Append(focusFan.MaxTilt.ToString("F0")).Append(')');
                         tris = ShownTriangles(_focus);
@@ -1231,7 +1313,7 @@ namespace MountainPlanner.App
                  .Append(" · accent ").Append(_accent % Accents.Length + 1).Append('/').Append(Accents.Length);
             if (_plumes.Count > 0) _text.Append(" · plumes: ").Append(_plumes.Count).Append(", ").Append(PlumeWindNames[_plumeWind % PlumeWindNames.Length]);
             if (Help)
-                _text.Append("\n1 drive · 2 return · 3 chair · 4 line-up · 5 stress · 6 towers · 7 snow guns · 8 gun field · Shift+7 fan gun · Shift+8 fan-gun field ([ ] tilt) · 9 Monta · 0 chairs · X six-pack · Z G8 gondola · J D4 quad · K Stern · U T-bar · Y carpets · M fixed-grip · V head (")
+                _text.Append("\n1 drive · 2 return · 3 chair · 4 line-up · 5 stress · 6 towers · 7 snow guns · 8 gun field · Shift+7 fan gun · Shift+8 fan-gun field · Shift+9 fan gun tower · Shift+0 tower field ([ ] tilt · , . swivel · / sweep) · 9 Monta · 0 chairs · X six-pack · Z G8 gondola · J D4 quad · K Stern · U T-bar · Y carpets · M fixed-grip · V head (")
                      .Append(HeadKeys[_head] ?? "own").Append(") · Tab next · L LOD · N snow · C colour · I accent · T turntable · G ground · O plumes' wind · B benchmark · P screenshot · H help · Esc quit")
                      .Append("\nWASD move · Q/E rotate · R/F tilt · wheel zoom · middle-drag rotate · right-drag move · Shift faster");
             return _text.ToString();
@@ -1246,7 +1328,7 @@ namespace MountainPlanner.App
             Application.targetFrameRate = -1;
             if (Overlay != null) Overlay.enabled = false;
             var centre = _mode == Mode.Stress ? new Vector3(0, 3, TerminalSpacing * 0.5f)
-                : _mode == Mode.GunField || _mode == Mode.FanField ? new Vector3(0, 3, 0)
+                : _mode == Mode.GunField || _mode == Mode.FanField || _mode == Mode.FanTowerField ? new Vector3(0, 3, 0)
                 : (_focus != null ? Bounds(_focus).center : Vector3.up * 3);
             float start = Time.unscaledTime;
             while (Time.unscaledTime - start < 5f) { CameraPath(centre, 0f); yield return null; }

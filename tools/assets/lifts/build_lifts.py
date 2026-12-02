@@ -29,6 +29,8 @@ from liftkit.mesh import GLASS_CLEAR  # noqa: E402
 MODULES = {"drive": "drive_terminal", "return": "return_terminal", "chair": "chair", "sle_ground_gun": "sle_ground_gun",
            "cse_super_lynx_head": "cse_super_lynx_head",   # the fan gun's barrel head (task 4.33)
            "cse_super_lynx_carriage": "cse_super_lynx_carriage",   # its wheeled carriage, with the shared equipment
+           "cse_super_lynx_tower": "cse_super_lynx_tower",   # its platform tower (build 3), with the same equipment
+           "cse_super_lynx_head_tower": "cse_super_lynx_head_tower",   # the head's tower version: its hose on down the mast
            "terminal_footing": "terminal_footing",
            "monta_drive": "monta_drive", "monta_return": "monta_return", "monta_return_bottom": "monta_return_bottom",
            # name -> (module, variant): the stick gun's lance in feet of pipe
@@ -79,7 +81,7 @@ CHAIRWORKS = ("chairworks_chair_detach", "chairworks_chair_fixed", "chairworks_c
 STERN = ("stern4_drive", "stern4_return")
 D6 = ("d6_drive", "d6_return", "d6_chair") + tuple(f"d6_tower_{h}" for h in ("s4", "s6", "s10", "b10", "d10", "c8"))
 G8 = ("g8_cabin",)
-CSE = ("cse_super_lynx_head", "cse_super_lynx_carriage")   # the fan gun (task 4.33): head and carriage
+CSE = ("cse_super_lynx_head", "cse_super_lynx_carriage", "cse_super_lynx_tower", "cse_super_lynx_head_tower")   # the fan gun (task 4.33): head and mounts
 # the Monta T-bar (surface lifts): towers (assets/tbar.py), terminals and carriers; ids monta_tbar_<name>
 MODULES.update({f"monta_tbar_{v}": ("tbar", v) for v in ("tower_s4", "tower_s6", "tower_d4", "mast", "base")})
 MODULES.update({"monta_tbar_drive": ("tbar_terminal", "drive"), "monta_tbar_return": ("tbar_terminal", "return"),
@@ -229,8 +231,8 @@ def check_asset(kind, assets, report, budgets, spec, split=None):
 
 
 # A thing built from several assets whose budget is for the whole of it: the assets drawn together, by id. A fan gun
-# is its head on one mount (task 4.33); the tower joins as a second set when it is built.
-WHOLES = {"fangun": [("cse_super_lynx_head", "cse_super_lynx_carriage")]}
+# is its head on one mount (task 4.33): the carriage or the tower.
+WHOLES = {"fangun": [("cse_super_lynx_head", "cse_super_lynx_carriage"), ("cse_super_lynx_head_tower", "cse_super_lynx_tower")]}
 
 
 def whole_checks(built, budgets):
@@ -467,7 +469,9 @@ def main():
                            # a part that spins freely about its axis (a fan gun's propeller); opt-in, so no other asset changes
                            **({"spin": True} if a0.pivots[k].get("spin") else {}),
                            # a part the game points at another (a fan gun's tilt spring at the head's lug); opt-in, as spin
-                           **({"aim": True} if a0.pivots[k].get("aim") else {})}
+                           **({"aim": True} if a0.pivots[k].get("aim") else {}),
+                           # a part the game re-shapes between two sockets (a fan gun tower's free hose); opt-in, as spin
+                           **({"flex": True} if a0.pivots[k].get("flex") else {})}
                        for k in export.pivot_order(a0.pivots)},
             "socketParents": dict(a0.socket_parents),
             "aoTiling": tiling,
