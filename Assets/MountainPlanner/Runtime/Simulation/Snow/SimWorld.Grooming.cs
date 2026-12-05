@@ -466,7 +466,8 @@ namespace MountainPlanner.Simulation
             for (int day = prev / 1440 - 1; day <= now / 1440; day++)
             {
                 NightTimes(day, out int swingStart, out int nightStart, out int nightEnd);
-                AddBoundary(ref nb, prev, now, day * 1440 + Pacing.GroomDayStartHour * 60, 0, day);
+                DayTimes(day, out int dayStart, out _);
+                AddBoundary(ref nb, prev, now, dayStart, 0, day);
                 AddBoundary(ref nb, prev, now, swingStart, 1, day);
                 AddBoundary(ref nb, prev, now, nightStart, 2, day);
                 AddBoundary(ref nb, prev, now, nightEnd, 3, day);
@@ -487,7 +488,7 @@ namespace MountainPlanner.Simulation
                 NightTimes(day, out int swingStart, out int nightStart, out int nightEnd);
                 switch (_gBKind[i])
                 {
-                    case 0: PlanDay(day, at, day * 1440 + Pacing.GroomDayEndHour * 60); break;
+                    case 0: { DayTimes(day, out _, out int dayEnd); PlanDay(day, at, dayEnd); break; }
                     case 1: PlanNight(day, swingStart, nightStart, nightEnd); break;
                     case 2: if (_gNight == day) ReplanNight(nightStart); break;
                     case 3: if (_gNight == day) Morning(day); break;
@@ -517,6 +518,28 @@ namespace MountainPlanner.Simulation
             if (nightEnd < swingStart) nightEnd = swingStart;
             // GO-03 v2 (owner 2026-11-21): two equal shifts, 8 h each at the default hours (4:30 PM to 8:30 AM)
             nightStart = swingStart + (nightEnd - swingStart) / 2;
+        }
+
+        /// <summary>
+        /// GO-03 v3 (task 4.16 round 3; owner 2026-12-02, finding F5: "groomers should be permitted a day time shift on
+        /// closed trails"): face day <paramref name="day"/>'s day shift, from its hour or the end of the night before,
+        /// whichever is later, to its end hour or the swing's start, whichever is sooner. (The day was planned at its hour,
+        /// 8 AM, while the night still ran to the opening at 8:30, so it was skipped every day.)
+        /// </summary>
+        void DayTimes(int day, out int start, out int end)
+        {
+            NightTimes(day - 1, out _, out _, out int nightEnd);
+            NightTimes(day, out int swingStart, out _, out _);
+            start = Math.Max(day * 1440 + Pacing.GroomDayStartHour * 60, nightEnd);
+            end = Math.Min(day * 1440 + Pacing.GroomDayEndHour * 60, swingStart);
+            if (end < start) end = start;
+        }
+
+        /// <summary>Whether a trail is open now (the board's flag and the run's own).</summary>
+        bool GroomTrailOpen(int t)
+        {
+            int k = NetIndexOf(t);
+            return k >= 0 && k < _trailOpenNet.Length && _trailOpenNet[k] != 0 && (k >= _trailRunOpen.Length || _trailRunOpen[k] != 0);
         }
 
         // ---------- planning ----------
@@ -579,11 +602,14 @@ namespace MountainPlanner.Simulation
         {
             if (_trailLayout == null || _fine == null || _gSetting.Length != _trailLayout.Trails) return;
             if (_gNight >= 0 && now < _gShiftEnd[1]) { BuildTasks(false); DecideCrews(false); Schedule(now, false); }
+            // GO-03 v3: an order given while the day shift is out is planned at once too.
+            else if (_gNight < 0 && _gShiftStart[2] > 0 && now >= _gShiftStart[2] && now < _gShiftEnd[2]) { BuildTasks(true); DecideCrews(true); Schedule(now, true); }
         }
 
         void PlanDay(int day, int dayStart, int dayEnd)
         {
             if (_gNight >= 0 && _gShiftEnd[1] > dayStart) return;   // the night hasn't ended (hours set very late)
+            if (dayEnd <= dayStart) return;                          // no day between the night and the swing
             _gDayPlanned = day;
             _gShiftStart[0] = 0; _gShiftEnd[0] = 0; _gShiftStart[1] = 0; _gShiftEnd[1] = 0;
             _gShiftStart[2] = dayStart; _gShiftEnd[2] = dayEnd;
@@ -618,13 +644,18 @@ namespace MountainPlanner.Simulation
                 var state = GroomRowState.None;
                 bool pile = pileMm3 > 0;
                 bool high = _gPrio[t] == GroomPriority.High;
+                // SN-23 v6: what a push would move and how far (no snow moved), read for a trail with a pile or a push on it.
+                long pushMl = 0;
+                bool pushRibbon = false;
+                if (pile || order == GroomOrder.Push || order == GroomOrder.PushOn)
+                    PushRun(t, anyWinch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade, long.MaxValue, false, out pushMl, out pushRibbon, out _);
                 if (order == GroomOrder.Skip) state = GroomRowState.Skipped;
                 else if (setting == GroomSetting.Never && order == GroomOrder.None)
                 {
                     state = GroomRowState.Never;
                     if (pile && !open) Warn(t, GroomWarningKind.WhalesBlockOpening);
                 }
-                else if (order == GroomOrder.Push) job = GroomJob.Push;
+                else if (order == GroomOrder.Push || order == GroomOrder.PushOn) job = GroomJob.Push;
                 else if (order == GroomOrder.Till) job = GroomJob.Till;
                 else if (setting == GroomSetting.WhenOrdered)
                 {
@@ -634,14 +665,16 @@ namespace MountainPlanner.Simulation
                 else
                 {
                     bool scheduled = setting == GroomSetting.EveryNight || setting == GroomSetting.UnlessSnowing;
-                    // SM-05: a whale waits for its cure unless the trail is High; a push that would open a closed trail goes.
+                    // SM-05 v2: a whale waits for its cure unless the trail is High; a push that would open a closed trail (it
+                    // would lay a ribbon the whole length, SN-20 v5) goes at once, cured or not (owner 2026-12-02, finding F6:
+                    // this branch asked for a cured pile too, so a whale under running guns was never pushed).
                     if (pile && (!uncured || high)) job = GroomJob.Push;
-                    else if (pile && !open && !uncured) job = GroomJob.Push;
+                    else if (pile && !open && pushRibbon) job = GroomJob.Push;
                     else if (scheduled) job = GroomJob.Till;
                     // GO-16 v2 (owner 2026-11-21): a job left part done is finished by a later shift
                     else if (passes > 0 || newUm >= Pacing.GroomNewSnowUm || icy || _gCarryPpm[t] != 0) job = GroomJob.Till;
                     // SN-22 v4: Autopilot keeps the powder on a steep trail.
-                    if (job == GroomJob.Till && !scheduled && _gStormUm[t] >= Pacing.GroomPowderKeepUm && _gGrade[t] >= Pacing.GroomPowderGrade && !dayShift)
+                    if (job == GroomJob.Till && !scheduled && _gStormUm[t] >= Pacing.GroomPowderKeepUm && _gGrade[t] >= Pacing.GroomPowderGrade)
                     {
                         job = GroomJob.None; state = GroomRowState.PowderHeld;
                         if (_gPowderNights[t] + 1 >= Pacing.GroomPowderWarnNights) Warn(t, GroomWarningKind.PowderHeld);
@@ -652,9 +685,10 @@ namespace MountainPlanner.Simulation
                         if (scheduled) Warn(t, GroomWarningKind.TooBare);
                     }
                 }
-                // GO-03: the day shift works closed trails only, and only what the night left: an unfinished task, an order or a
-                // push (a trail's nightly till is the night's).
-                if (dayShift && job == GroomJob.Till && order == GroomOrder.None && _gCarryPpm[t] == 0) job = GroomJob.None;
+                // GO-03 v3 (owner 2026-12-02, finding F5): the day shift works closed trails only, and all their work: their
+                // grooming, pushes, orders and what the night left. A trail the night finished isn't tilled again by day.
+                if (dayShift && job == GroomJob.Till && order == GroomOrder.None && _gCarryPpm[t] == 0
+                    && (_gLast[t] == GroomRowState.Done || _gLast[t] == GroomRowState.PitchSkipped)) job = GroomJob.None;
                 if (dayShift && (open || job == GroomJob.None)) { job = GroomJob.None; if (state != GroomRowState.Never) state = GroomRowState.None; }
                 if (job == GroomJob.None) { if (!dayShift) _kStateFor(t, state); continue; }
                 if (_gCount == 0) { _kStateFor(t, GroomRowState.NoGroomer); continue; }
@@ -670,8 +704,12 @@ namespace MountainPlanner.Simulation
                 if (_gCarryPpm[t] < 0) flags |= KFromTail;   // a part-done trail goes on the way it started
                 int i = _kCount++;
                 _kTrail[i] = t; _kJob[i] = (byte)job; _kState[i] = (byte)GroomRowState.Planned; _kFlags[i] = flags;
-                _kDone[i] = Math.Abs(_gCarryPpm[t]); _kNeed[i] = 0; _kGroomer[i] = 0; _kStart[i] = -1; _kEnd[i] = -1;
-                _kPushYd3[i] = job == GroomJob.Push ? (int)Math.Min(int.MaxValue, pileMm3 / 1000 * 1308 / 1000) : 0;   // litres → m³ → yd³
+                // A push's share starts at 0 every plan: its work is read from the snow as it lies (SN-23 v6).
+                _kDone[i] = job == GroomJob.Push ? 0 : Math.Abs(_gCarryPpm[t]); _kNeed[i] = 0; _kGroomer[i] = 0; _kStart[i] = -1; _kEnd[i] = -1;
+                // The push's work, yd³: its piles (evened where they stand) or, when more, the snow it lays out × its haul.
+                _kPushYd3[i] = job == GroomJob.Push
+                    ? (int)Math.Min(int.MaxValue, Math.Max(pileMm3 / 1000 * 1308 / 1000, pushMl / 1_000_000 * 1308 / 1000))   // litres, mL → m³ → yd³
+                    : 0;
                 // GO-08's order: High; pushes that open; open by passes since the groom; closed; Low; then the trail id.
                 int cls = high ? 0 : _gPrio[t] == GroomPriority.Low ? 4 : job == GroomJob.Push && !open ? 1 : open ? 2 : 3;
                 _gKey[i] = ((long)cls << 40) - Math.Min(passes, (1L << 39) - 1);
@@ -736,6 +774,16 @@ namespace MountainPlanner.Simulation
                 pileMm3 += over / 1000 * cellM2;
                 if (fine.Age[f] < Pacing.GroomCureHours) uncured = true;
             }
+            // SN-23 v6: a gun's snow just past the painted edge is a pile of this trail's too (a push collects it).
+            if (_pushRow0.Length > t + 1)
+                for (int x = _pushApron0[_pushRow0[t]]; x < _pushApron0[_pushRow0[t + 1]]; x++)
+                {
+                    int f = _pushApron[x];
+                    long over = fine.DepthUm(f) - mean - rise;
+                    if (over <= 0) continue;
+                    pileMm3 += over / 1000 * cellM2;
+                    if (fine.Age[f] < Pacing.GroomCureHours) uncured = true;
+                }
         }
 
         bool IsWinch(int g) => _gModel[g] == (byte)GroomerModel.S400W || _gModel[g] == (byte)GroomerModel.S800W;
@@ -751,8 +799,13 @@ namespace MountainPlanner.Simulation
             long acres = _gAcres[t * 4] + 2L * _gAcres[t * 4 + 1] + (IsWinch(g) ? 2L * _gAcres[t * 4 + 2] : 0);
             long minutes = Pacing.GroomTaskMinutes + acres * 60 / Math.Max(1, till);
             if (_kJob[k] == (byte)GroomJob.Push) minutes += (long)_kPushYd3[k] * 60 / Math.Max(1, Pacing.GroomPushYd3[m]);
-            return (int)Math.Min(24 * 60, Math.Max(1, minutes));
+            // SN-23 v6 (owner 2026-12-02: "It is ok if a push takes many many hours"): a push has no day's cap; it carries
+            // over the nights (the tab's figure is a short: about 500 h).
+            return (int)Math.Min(_kJob[k] == (byte)GroomJob.Push ? PushMaxMinutes : 24 * 60, Math.Max(1, minutes));
         }
+
+        /// <summary>The longest push the plan counts, minutes.</summary>
+        const int PushMaxMinutes = 30_000;
 
         /// <summary>GO-05: Autopilot crews just enough, night before swing (day only for the day's tasks); pins win.</summary>
         void DecideCrews(bool dayShift)
@@ -1104,13 +1157,20 @@ namespace MountainPlanner.Simulation
         // ---------- GO-15: routes over the trails ----------
 
         /// <summary>The trails' ends and the depot, again when the network or the layout changed.</summary>
+        long _gRoutesMap;
+
         void GroomRoutes()
         {
             var L = _trailLayout;
             var net = Design.Network;
             if (L == null) return;
-            if (ReferenceEquals(net, _gNet) && ReferenceEquals(L, _gRoutesLayout) && _gHead.Length == L.Trails) return;
-            _gNet = net; _gRoutesLayout = L;
+            // The routes also hang on which network trail each of the layout's is (the board's ids): made before the board
+            // knew its trails (the first morning, now that GO-03 v3's day shift is planned then), every head and foot was −1
+            // and stayed so, the night's groomers driving to nowhere.
+            long map = 1469598103934665603L;
+            for (int t = 0; t < L.Trails; t++) map = (map ^ (NetIndexOf(t) + 1)) * 1099511628211L;
+            if (ReferenceEquals(net, _gNet) && ReferenceEquals(L, _gRoutesLayout) && _gHead.Length == L.Trails && map == _gRoutesMap) return;
+            _gNet = net; _gRoutesLayout = L; _gRoutesMap = map;
             int n = L.Trails;
             _gHead = new int[n]; _gTail = new int[n];
             for (int t = 0; t < n; t++) { _gHead[t] = -1; _gTail[t] = -1; }
@@ -1284,9 +1344,16 @@ namespace MountainPlanner.Simulation
                     continue;
                 }
                 if (_kState[k] == (byte)GroomRowState.Done || _kState[k] == (byte)GroomRowState.PitchSkipped) continue;
+                // GO-03 v3: the day shift never works an open trail. One that opens under it (Auto, once its ribbon is down)
+                // is left there; the night finishes it.
+                if ((_kFlags[k] & KDay) != 0 && GroomTrailOpen(_kTrail[k])) continue;
                 int span = Math.Max(1, _pTo[p] - _pFrom[p]);
                 int share = (int)((long)_pPpm[p] * (b - a) / span);
                 if (b == _pTo[p]) share = _pPpm[p] - (int)((long)_pPpm[p] * (a - _pFrom[p]) / span);   // the piece's last minute lands its rest exactly
+                // SN-23 v6: a push has no carry to finish a few ppm of rounding another night (its share starts at 0 every
+                // plan), so its slices add up to its piece exactly: each is the difference of the piece's share by then.
+                if (_kJob[k] == (byte)GroomJob.Push)
+                    share = (int)((long)_pPpm[p] * (b - _pFrom[p]) / span) - (int)((long)_pPpm[p] * (a - _pFrom[p]) / span);
                 int before = _kDone[k];
                 _kDone[k] = Math.Min(1_000_000, _kDone[k] + share);
                 _gSeasonMin[_pLane[p] / 3] += b - a;
@@ -1301,7 +1368,12 @@ namespace MountainPlanner.Simulation
                 }
                 if (_kState[k] == (byte)GroomRowState.Planned) _kState[k] = (byte)GroomRowState.Partial;
                 GroomSlice(k, before, _kDone[k], _pLane[p]);
-                _gCarryPpm[_kTrail[k]] = (_kFlags[k] & KFromTail) != 0 ? -_kDone[k] : _kDone[k];
+                if (_kJob[k] == (byte)GroomJob.Push)
+                {
+                    // A push begun stays on the list until it is finished, whatever its pile looks like by then.
+                    if (_gOrder[_kTrail[k]] == (byte)GroomOrder.None) _gOrder[_kTrail[k]] = (byte)GroomOrder.PushOn;
+                }
+                else _gCarryPpm[_kTrail[k]] = (_kFlags[k] & KFromTail) != 0 ? -_kDone[k] : _kDone[k];
             }
             for (int k = 0; k < _kCount; k++)
             {
@@ -1316,6 +1388,14 @@ namespace MountainPlanner.Simulation
             bool push = _kJob[k] == (byte)GroomJob.Push;
             // GO-04: a W works to the winch's limit, any other groomer to the winch grade; steeper pitches are left as they are
             bool winch = LaneOfTaskIsWinch(k);
+            if (push)
+            {
+                // SN-23 v6: what the slices' rounding left of the laying, then the snow over the floor evened where it stands.
+                int grade = winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade;
+                bool any = PushRun(t, grade, long.MaxValue, true, out _, out _, out _);
+                any |= GroomTrail(t, GroomStrength.Heavy(Pacing).WithMaxGrade(grade));
+                if (any) _kFlags[k] = (byte)(_kFlags[k] | KAny);
+            }
             bool ok = (_kFlags[k] & KAny) != 0;   // GO-16: the snow was groomed as the work went
             if (ok && push && (_kFlags[k] & KGreen) != 0) MarkPushedGreen(t);
             long skipped = _gAcres[t * 4 + 3] + (winch ? 0 : _gAcres[t * 4 + 2]);
@@ -1347,7 +1427,20 @@ namespace MountainPlanner.Simulation
             int bandLo = d0 <= 0 ? 0 : d0, bandHi = d1 >= 1_000_000 ? int.MaxValue : d1;
             bool push = _kJob[k] == (byte)GroomJob.Push;
             bool winch = IsWinch(lane / 3);
-            var s = (push ? GroomStrength.Heavy(Pacing) : GroomStrength.Light(Pacing)).WithMaxGrade(winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
+            if (push)
+            {
+                // SN-23 v6: the slice's share of the push's work (the plan's yd³ back to mL), laid from the piles outward.
+                long budget = (long)_kPushYd3[k] * 1_000_000 / 1308 * (d1 - d0) / 1000;
+                int grade = winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade;
+                bool any = PushRun(t, grade, budget, true, out long spent, out _, out _);
+                // What the laying didn't use lowers the piles where they stand (every hour of a push shows on the snow).
+                if (budget > spent) any |= EvenPiles(t, grade, budget - spent);
+                if (!any) return;
+                _kFlags[k] = (byte)(_kFlags[k] | KAny);
+                if (t < _gGroomedHour.Length) _gGroomedHour[t] = HourIndex + 1;
+                return;
+            }
+            var s = GroomStrength.Light(Pacing).WithMaxGrade(winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
             if (!GroomTrail(t, s, -1, -1, bandLo, bandHi)) return;
             _kFlags[k] = (byte)(_kFlags[k] | KAny);
             if (t < _gGroomedHour.Length) _gGroomedHour[t] = HourIndex + 1;   // GO-14 (screen only)
@@ -1463,7 +1556,13 @@ namespace MountainPlanner.Simulation
             if (_gPreviewDirty && !_snowRunning) PreviewTonight();
             // only a preview made for this layout (its per-trail arrays are this long); while the next one waits on the
             // hour's snow the last one stays on show (a new layout dropped it, GroomLayoutChanged)
-            bool pv = _gPreviewOn && _gNight < 0 && _gPreview.Warned.Length == _gSetting.Length && _gPreview.Tonight.Length == _gSetting.Length;
+            // GO-03 v3: while the day shift is out with work, the tab shows today's plan, not tonight's preview.
+            int dayNow = (int)Math.Min(int.MaxValue, FaceMs / 60_000);
+            bool dayOn = _gNight < 0 && _gShiftStart[2] > 0 && dayNow >= _gShiftStart[2] && dayNow < _gShiftEnd[2] && _kCount > 0;
+            v.DayStartAbsMin = dayOn ? _gShiftStart[2] : 0; v.DayEndAbsMin = dayOn ? _gShiftEnd[2] : 0;
+            v.AnyClosed = false;
+            for (int t = 0; t < _gSetting.Length && !v.AnyClosed; t++) v.AnyClosed = !GroomTrailOpen(t);
+            bool pv = !dayOn && _gPreviewOn && _gNight < 0 && _gPreview.Warned.Length == _gSetting.Length && _gPreview.Tonight.Length == _gSetting.Length;
             if (pv) SwapPlan();
             try
             {

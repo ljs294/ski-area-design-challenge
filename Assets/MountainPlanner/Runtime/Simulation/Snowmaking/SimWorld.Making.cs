@@ -370,6 +370,18 @@ namespace MountainPlanner.Simulation
             return b < 0 ? -1 : b * L.BlockCells + fj * p + fi;
         }
 
+        /// <summary>The 8 m cell a step from a fine cell when no block holds that neighbour (the fine field's edge), or −1 off the map.</summary>
+        static int CellBeyond(Domain.Snow.TrailSnowLayout L, int w, int h, int ci, int cj, int fi, int fj, int dir)
+        {
+            int p = L.PerSide;
+            fi += StepX[dir]; fj += StepY[dir];
+            if (fi < 0) ci--; else if (fi >= p) ci++;
+            if (fj < 0) cj--; else if (fj >= p) cj++;
+            if (ci < 0 || cj < 0 || ci >= w || cj >= h) return -1;
+            int c = cj * w + ci;
+            return L.BlockOf(c) < 0 ? c : -1;
+        }
+
         /// <summary>
         /// How much depth (µm) to move from a cell <paramref name="d"/> deep to one <paramref name="dn"/> deep: half the
         /// step over the angle of repose, or what stands over the cap (to any lower neighbour: the top flattens at the cap). On the depth alone (the
@@ -395,6 +407,9 @@ namespace MountainPlanner.Simulation
             int p = L.PerSide, bc = L.BlockCells, n = fine.Cells;
             long maxStep = (long)L.FineMetres * 1_000_000 * ReposeRisePermille / 1000;
             long capUm = (long)Pacing.WhaleMaxMm * 1000;
+            // Off the fine field's edge the neighbour is an 8 m cell, its centre half of both cells away.
+            long edgeStep = ((long)Domain.Snow.SurfaceGrid.CellMetres + L.FineMetres) * 500_000 * ReposeRisePermille / 1000;
+            var field = Snow.Field;
             if (_slumpIn.Length < n) { _slumpIn = new bool[n]; _slumpQueue = new int[n]; }
             int head = 0, count = 0, cap = _slumpQueue.Length;
             void Push(int f)
@@ -411,7 +426,9 @@ namespace MountainPlanner.Simulation
                 head = (head + 1) % cap; count--;
                 _slumpIn[f] = false;
                 if (visits >= SlumpMaxVisits) continue;   // drain the flags; the next hour carries on
-                if (fine.Type[f] != (byte)SnowType.MM || fine.Swe[f] <= 0) continue;
+                // Any snow slumps, not only cells still typed machine made (finding F8: a thaw passes the 8 m cell's type
+                // to a whale's fine cells, and they then stood over the cap and steeper than repose for good).
+                if (fine.Swe[f] <= 0) continue;
                 long d = fine.DepthUm(f);
                 if (d <= maxStep && d <= capUm) continue;
                 int b = f / bc, k = f - b * bc, fi = k % p, fj = k / p, cell = L.BlockCell[b], ci = cell % w, cj = cell / w;
@@ -419,7 +436,35 @@ namespace MountainPlanner.Simulation
                 for (int dir = 0; dir < 4; dir++)
                 {
                     int nb = FineNeighbour(L, w, h, ci, cj, fi, fj, dir);
-                    if (nb < 0) continue;
+                    if (nb < 0)
+                    {
+                        // Finding F8: a pile that fills its fine squares spills onto the 8 m snow beyond them (it could
+                        // only build a wall at the edge and rise past the cap). Whole 8 m µm, so every mL stays.
+                        int oc = CellBeyond(L, w, h, ci, cj, fi, fj, dir);
+                        if (oc < 0) continue;
+                        ref var pn = ref field.Pack[oc];
+                        long on = pn.Swe <= 0 || pn.Density <= 0 ? 0 : (long)pn.Swe * 1_000_000 / pn.Density;
+                        long out8 = SlideUm(d, on, edgeStep, capUm) * fine.Density[f] / (1000L * FineSnow.DensityOne) / bc;   // 8 m µm of water
+                        if (out8 <= 0 || out8 * bc > fine.Swe[f] || (long)pn.Swe + out8 > int.MaxValue) continue;
+                        long rho8 = Math.Max(1, (long)fine.Density[f] * 1000 / FineSnow.DensityOne);   // kg/m³ × 1000
+                        if (pn.Swe <= 0) { field.Seed(oc, 1, Snow.Rules.SeedDensity); pn.Swe = 0; on = 0; }
+                        long to8 = pn.Swe + out8;
+                        pn.Density = (int)Math.Max(1, Math.Min(917_000, to8 * 1_000_000 / Math.Max(1, on + out8 * 1_000_000 / rho8)));
+                        pn.Swe = (int)to8;
+                        pn.Albedo = Math.Max(pn.Albedo, Pacing.AlbedoFresh * 1000);
+                        field.Type[oc] = (byte)SnowType.MM;
+                        field.Age[oc] = 0;
+                        _trailRemovedToday -= out8; _trailRemovedTotal -= out8;   // the field's ledger: the resort's term (its block gives it up at the roll-up)
+                        fine.Swe[f] -= (int)(out8 * bc);
+                        _blockTouched[b] = true;
+                        _cellTouched.Add(oc);   // the 8 m slump carries it on
+                        int oi = oc % w, oj = oc / w;
+                        if (oi < i0) i0 = oi; if (oi > i1) i1 = oi; if (oj < j0) j0 = oj; if (oj > j1) j1 = oj;
+                        gave = true;
+                        d = fine.DepthUm(f);
+                        if (d <= maxStep && d <= capUm) break;
+                        continue;
+                    }
                     long dn = fine.DepthUm(nb);
                     long move = SlideUm(d, dn, maxStep, capUm);
                     if (move <= 0) continue;
@@ -442,8 +487,59 @@ namespace MountainPlanner.Simulation
                     d = fine.DepthUm(f);
                     if (d <= maxStep && d <= capUm) break;
                 }
-                if (gave) Push(f);   // what it gave may have left another side steep
+                if (!gave) continue;
+                Push(f);   // what it gave may have left another side steep
+                // And it now stands lower, so a higher neighbour's side onto it may be too steep (finding F8: only the
+                // receiver was looked at again, and the slump stopped with faces still standing).
+                for (int dir = 0; dir < 4; dir++)
+                {
+                    int nb = FineNeighbour(L, w, h, ci, cj, fi, fj, dir);
+                    if (nb >= 0 && fine.Swe[nb] > 0) Push(nb);
+                }
             }
+        }
+
+        /// <summary>
+        /// SN-27 v4 after the groomers (task 4.16 round 3; owner 2026-12-02, finding F1: "snow piles from snowmaking gets
+        /// lumps around them"): a till works only snow 1 to 10 ft deep, so it carved a pile's skirt night after night and
+        /// left its core standing as a cliff (measured: 0.7 m steps as made, 2.6 m after two nights). Wherever a cell of a
+        /// trail groomed this hour stands steeper than repose over a neighbour, the pile slumps onto the groomed snow.
+        /// </summary>
+        void SlumpGroomed()
+        {
+            var L = _trailLayout;
+            var fine = _fine;
+            if (L == null || fine == null || !Snow.Live || L.GridWidth != Snow.Width || L.GridHeight != Snow.Height) return;
+            int w = Snow.Width, h = Snow.Height, p = L.PerSide, bc = L.BlockCells;
+            long maxStep = (long)L.FineMetres * 1_000_000 * ReposeRisePermille / 1000;
+            _fineTouched.Clear(); _cellTouched.Clear();
+            for (int t = 0; t < L.Trails && t < _gGroomedHour.Length; t++)
+            {
+                if (_gGroomedHour[t] != HourIndex + 1) continue;
+                for (int i = _trailStart[t]; i < _trailStart[t + 1]; i++)
+                {
+                    int f = _trailOrder[i];
+                    long d = fine.DepthUm(f);
+                    if (d <= maxStep) continue;   // too shallow to stand over anything
+                    int b = f / bc, k = f - b * bc, fi = k % p, fj = k / p, cell = L.BlockCell[b], ci = cell % w, cj = cell / w;
+                    for (int dir = 0; dir < 4; dir++)
+                    {
+                        int nb = FineNeighbour(L, w, h, ci, cj, fi, fj, dir);
+                        if (nb < 0 || d - fine.DepthUm(nb) <= maxStep + SlumpToleranceUm * 2) continue;
+                        _fineTouched.Add(f);
+                        break;
+                    }
+                }
+            }
+            if (_fineTouched.Count == 0) return;
+            int i0 = int.MaxValue, j0 = int.MaxValue, i1 = -1, j1 = -1;
+            SlumpFine(L, w, h, ref i0, ref j0, ref i1, ref j1);
+            if (_cellTouched.Count > 0)
+            {
+                SlumpCells(L, w, h, ref i0, ref j0, ref i1, ref j1);
+                if (i1 >= 0) Snow.Refresh(Math.Max(0, i0 - 1), Math.Max(0, j0 - 1), Math.Min(w - 1, i1 + 1), Math.Min(h - 1, j1 + 1));
+            }
+            _fineTouched.Clear(); _cellTouched.Clear();
         }
 
         /// <summary>SN-27 v3 on the 8 m field's cells (where no fine block lies), the same rule at 8 m, from this hour's cells.</summary>

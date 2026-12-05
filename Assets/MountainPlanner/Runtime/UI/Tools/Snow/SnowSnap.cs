@@ -71,15 +71,25 @@ namespace MountainPlanner.UI.Tools
                     else hit = new SnowSnapHit(SnowSnapKind.Node, n.Id, n.At, Label(net, n));
                 }
             }
-            if (hit.Any) return hit;
+            // A pump house wins, and so does a node within half the reach (10 ft at least: no junction can stand nearer one).
+            // Farther than that the nearest line does, so a click between two hydrants joins the pipe there (finding F7:
+            // any node in reach used to win, and the reach covers a hydrant from most of the gap between two).
+            long near = Math.Max(SnowRules.TapGapMm, reachMm / 2);
+            if (hit.Kind == SnowSnapKind.House || hit.Any && best <= near * near) return hit;
+            long reach = (long)reachMm * reachMm;
+            SnowSnapHit onPipe = default;
+            long bestPipe = reach;
             foreach (var p in net.Pipes)
             {
                 var on = SnowGeometry.Project(p.Route, at);
                 long d = (long)(on.DistanceMm * on.DistanceMm);
-                if (d >= best) continue;
-                best = d;
-                hit = new SnowSnapHit(SnowSnapKind.Pipe, p.Id, on.Point, Name(p));
+                if (d >= bestPipe) continue;
+                // A spot the tap rule would refuse (within the gap of a node on that line) is no join: the node is.
+                if (TapProblem(net, p, on.ChainageMm) != null) continue;
+                bestPipe = d;
+                onPipe = new SnowSnapHit(SnowSnapKind.Pipe, p.Id, on.Point, Name(p));
             }
+            if (onPipe.Any) return onPipe;
             if (hit.Any) return hit;
             var water = ctx.SourceNear?.Invoke(at, 0);
             if (water.HasValue && water.Value.DistanceMetres <= 0.01)

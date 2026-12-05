@@ -270,11 +270,19 @@ namespace MountainPlanner.Domain.Snowmaking
                         break;
                 }
             }
-            // Taps (hydrants, junctions; pumps make two sides), then each pipe split at them.
+            // Taps (hydrants, junctions; pumps make two sides), then each pipe split at them. A branch ends on another
+            // line's tap, and the lines come in ID order (a keyed hash), so the branch may come before its host: a tap's
+            // node is made by whichever line needs it first (owner's finding F7, 2026-12-02: about half of all branches
+            // sorted first and the compile threw). A network that compiled before keeps its node order.
             foreach (var p in net.Pipes)
             {
                 var stops = new List<(double c, int node, int nodeAfter)>();
-                int from = b.EndOf(p, true);
+                int from = b.EndOrTap(net, p, true), to = b.EndOrTap(net, p, false);
+                if (from < 0 || to < 0)
+                {
+                    b.Diag(23, p.Id, $"{p.Name} ends on something that isn't there: remove it and lay it again.");
+                    continue;
+                }
                 stops.Add((0, from, from));
                 foreach (var t in net.TapsOn(p.Id))
                 {
@@ -292,12 +300,11 @@ namespace MountainPlanner.Domain.Snowmaking
                     }
                     else
                     {
-                        int at = b.NodeAt(t, t.Kind == SnowNodeKind.Hydrant ? HNodeKind.Hydrant : HNodeKind.Junction);
+                        int at = b.TapNode(t);
                         stops.Add((c, at, at));
                     }
                 }
                 double len = SnowGeometry.Length(p.Route);
-                int to = b.EndOf(p, false);
                 stops.Add((len, to, to));
                 stops.Sort((x, y) => x.c.CompareTo(y.c));
                 for (int i = 0; i + 1 < stops.Count; i++)
@@ -444,6 +451,23 @@ namespace MountainPlanner.Domain.Snowmaking
                 return NodeOf(id);
             }
 
+            /// <summary>A hydrant's or junction's node on its host line, made the first time a line needs it (F7).</summary>
+            public int TapNode(SnowNode t)
+            {
+                int at = NodeOf(t.Id);
+                return at >= 0 ? at : NodeAt(t, t.Kind == SnowNodeKind.Hydrant ? HNodeKind.Hydrant : HNodeKind.Junction);
+            }
+
+            /// <summary><see cref="EndOf"/>, making the node when the end is a tap on a line that comes later; −1 when the
+            /// end is no node of the network (or a pump, which no line ends on).</summary>
+            public int EndOrTap(SnowNetwork net, SnowPipe p, bool from)
+            {
+                int at = EndOf(p, from);
+                if (at >= 0) return at;
+                var n = net.FindNode(from ? p.From : p.To);
+                return n != null && n.IsTap && n.Kind != SnowNodeKind.Pump ? TapNode(n) : -1;
+            }
+
             public void Diag(int code, SnowId on, string text) => Diags.Add(new SnowDiagnostic(code, on, text));
 
             public int Node(HNodeKind kind, PointMm at, double elev, double grade, SnowId design, ulong source = 0)
@@ -550,7 +574,7 @@ namespace MountainPlanner.Domain.Snowmaking
         }
     }
 
-    /// <summary>One HY-09 diagnostic: its number (1–21), the entity it points at and the player's words.</summary>
+    /// <summary>One HY-09 diagnostic: its number (1–23), the entity it points at and the player's words.</summary>
     public readonly struct SnowDiagnostic
     {
         public readonly int Code;

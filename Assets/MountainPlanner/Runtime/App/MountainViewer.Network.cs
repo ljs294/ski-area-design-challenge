@@ -212,7 +212,7 @@ namespace MountainPlanner.App
             Vector3 Drape(double latticeX, double latticeY)
             {
                 float x = (float)(latticeX - site.OriginX), z = (float)(latticeY - site.OriginY);
-                float y = surface.SurfaceAt(x, z);   // task 4.07 PR A3: draped on the snow
+                float y = PendingPreview.CalmSurfaceAt(surface, x, z);   // task 4.07 PR A3: draped on the snow; finding F3: not up a gun's pile
                 return new Vector3(x, float.IsNaN(y) ? 0 : y + 2, z);
             }
             Vector3 DrapePoint(PointMm p) => Drape(site.OriginX + p.XMetres, site.OriginY + p.YMetres);

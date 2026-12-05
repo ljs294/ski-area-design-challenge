@@ -594,8 +594,10 @@ namespace MountainPlanner.Domain.Design
             {
                 if (net.PipesAt(t.Id).Count > 0)
                 {
-                    // A junction other pipes end on stays, as a free node where it stood.
-                    net = net.Put(new SnowNode(t.Id, SnowNodeKind.Junction, t.At, t.Label));
+                    // A junction other pipes end on stays, as a free node where it stood; a hydrant a branch ends on stays a
+                    // hydrant, with its gun (finding F7: as a junction its gun hung on "a hydrant that isn't there" and
+                    // the removal was refused).
+                    net = net.Put(new SnowNode(t.Id, t.Kind == SnowNodeKind.Hydrant ? SnowNodeKind.Hydrant : SnowNodeKind.Junction, t.At, t.Label));
                     continue;
                 }
                 net = Disconnect(net, t.Id).Without(t.Id);

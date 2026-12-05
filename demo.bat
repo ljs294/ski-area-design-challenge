@@ -3220,8 +3220,12 @@ echo   hour, snow made, and what a 16 h night puts over a 100 x 100 ft spacing),
 echo   hand, gallons for an acre-foot (the industry's 160-180k), each gun's fixed landing patch (nothing in the first
 echo   quarter of the throw, the most at 0.7 of it, the same in any wind), a night of guns slumping to 35 degree sides
 echo   and a flat top at 26 ft, a push spreading a 15 ft whale to an even depth, a save mid-night opening to the same
-echo   guns, and the guns stopping over the wind limit.
-dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~GunSnowTests|FullyQualifiedName~GunStencilTests|FullyQualifiedName~TS31_|FullyQualifiedName~TheVersionSeventeenSidecar" --logger "console;verbosity=normal" <nul | findstr /v /r /c:"^ *$" | findstr /v /l /c:"warning" /c:"Build started" /c:"Determining" /c:"Restored" /c:"->"
+echo   guns, and the guns stopping over the wind limit. Round 3: a branch line compiling whichever line's ID sorts
+echo   first, and whales melting through the spring with no cell lighter than powder or over the cap; a push laying
+echo   a ribbon the whole length then widening from the pile, cut short and carried on, and collecting snow past the
+echo   edge; a line one groomer pass wide opening a run; the day shift working a closed run and stopping when it
+echo   opens; and a pile on a groomed run keeping no cliff.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~GunSnowTests|FullyQualifiedName~GunStencilTests|FullyQualifiedName~TS31_|FullyQualifiedName~TheVersionSeventeenSidecar|FullyQualifiedName~ABranch|FullyQualifiedName~BranchesLaid|FullyQualifiedName~TP0|FullyQualifiedName~GP01|FullyQualifiedName~GD0|FullyQualifiedName~F1_|FullyQualifiedName~TR03" --logger "console;verbosity=normal" <nul | findstr /v /r /c:"^ *$" | findstr /v /l /c:"warning" /c:"Build started" /c:"Determining" /c:"Restored" /c:"->"
 echo.
 pause
 echo   Part 2: the game (rebuilding it first, a few minutes).
@@ -3230,9 +3234,12 @@ if not exist "%GAME%" goto done
 set "GN416=%LOCALAPPDATA%\SkiAreaDesignChallenge-guns416"
 if exist "%GN416%" rmdir /s /q "%GN416%"
 mkdir "%GN416%"
-echo   The game opens on the demo mountain on January 15, paused, and builds a test line by itself: a pond, a pump
+echo   The game opens on the demo mountain on November 5, paused, on bare ground with cold nights (the pre-season
+echo   your findings came from), and builds a test line by itself: a pond, a pump
 echo   house, a water line up the hill and 12 guns on it (two each of the 10, 20 and 30 ft sticks, the ground gun, and
-echo   the CSE fan gun on its carriage and on its tower), all On. A scratch copy: your saves stay untouched. Then try:
+echo   the CSE fan gun on its carriage and on its tower), all On. Round 3 adds a run under the guns (Gun Run), a quad
+echo   beside it (Gun Quad), two groomers, and two branch lines with guns: one from the middle of the line, one from a
+echo   hydrant. A scratch copy: your saves stay untouched. Then try:
 echo   1. Play into the night (under 28 F wet bulb): each running gun throws a plume from its nozzle that falls on its
 echo      patch, out in front of it. The wind only ruffles it. Over 25 mph the guns stop.
 echo   2. Layers: Snow depth. Each whale grows in front of its gun, clear of it, and its sides slump to about 35
@@ -3255,8 +3262,29 @@ echo      whale a Push, with a groomer from the dev menu).
 echo   8. Play on a few nights: when the pond reaches its minimum pool the guns stop, and a gun's card and Check say
 echo      the source is at its floor (not a closed valve).
 echo   9. Save, quit and reopen: the figures carry on where they were.
+echo   Round 3, your findings of December 2:
+echo   10. F7 branch lines: both branches' guns make snow. Water line (N): start a new line on the middle of a line,
+echo       between two hydrants, or on a hydrant, and end it anywhere: it joins and Break ground lays it. Check (K) is
+echo       clear of it. A click between two hydrants now joins the pipe there; within 10 ft of a hydrant, the hydrant.
+echo   11. F8 tall whales: play through warm days and cold nights. A melting pile's edge no longer shoots up as a
+echo       spire, and a pile left for weeks spreads past its fine snow instead of climbing over 26 ft.
+echo   12. F2 menus: Analysis, Grooming, with the window small or the row low: the Grooming and Priority menus open
+echo       upward when there is no room below. The trail card's and the lift tools' menus are the same control.
+echo   13. F3 trail lines: click Gun Run. Its line and highlight keep to the run's snow and pass under the guns'
+echo       piles instead of climbing them.
+echo   14. F6 the push: Gun Run starts too thin to ski, with fresh piles under the guns. Play into the evening. The
+echo       crews push the piles at once (Analysis, Grooming: the row reads Push, with its hours and, when it is longer
+echo       than the night, its nights). The snow is laid as a ribbon one groomer pass wide down the whole run first,
+echo       then wider out from the piles. Snow just past the painted edge is collected too.
+echo   15. F4 opening: when the ribbon is down the run's card reads Covered and Auto opens it, with its Cover figure
+echo       well under 90 per cent.
+echo   16. F5 the day shift: with a run closed in the morning, Analysis, Grooming, Equipment shows a Day column
+echo       (8:30 AM to 4 PM); Auto crews it for the closed run's work, the tab shows Today's plan, and the groomers
+echo       stop on a run the hour it opens. Give a closed run a push by day: it starts that day.
+echo   17. F1 lumps: a pile on a run groomed every night keeps its natural slope down to the groomed snow; the
+echo       grooming no longer leaves it standing as a cliff.
 pause
-start "" "%GAME%" -snowseed -simto 01-15 -gunline -data "%GN416%" -notitle
+start "" "%GAME%" -simto 11-05 -gunline -data "%GN416%" -notitle
 goto done
 
 :reopenclock

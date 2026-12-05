@@ -221,6 +221,7 @@ namespace MountainPlanner.UI.Tools
             w.SetMessage(null);
             ShowHydrantRows();
             _solvedKey = null;
+            _readout = null;   // the drawing's figures had a free end: the review waits for its own check (finding F7)
             Review();
         }
 
@@ -261,7 +262,9 @@ namespace MountainPlanner.UI.Tools
             // A result dropped as stale (an edit landed meanwhile) never calls back: free the next solve.
             if (_solving && _ctx.Running == 0) _solving = false;
             if (_route.Count == 0) return;
-            int n = _route.Count + (_step == Step.Route && _hasCursor ? 1 : 0);
+            // The cursor adds a point only a metre past the last one (as Command builds it): a one-point draft is no line to
+            // check (finding F7: its "Add at least two pipe points." stuck on the readout and drew the line as "can't").
+            int n = _route.Count + (_step == Step.Route && _hasCursor && !_route[_route.Count - 1].Within(_cursor, 1000) ? 1 : 0);
             if (n < 2) return;
             string key = $"{_step}|{_route.Count}|{(_hasCursor ? _cursor.X / 1000 + "," + _cursor.Y / 1000 : "-")}|{Diameter}|{SpacingMm}|{_ctx.History.Revision}";
             _wantKey = key;
@@ -283,13 +286,26 @@ namespace MountainPlanner.UI.Tools
         public static Readout Analyse(DesignDocument doc, AddSnowPipe cmd, SnowService service)
         {
             var r = new Readout();
+            try { Analyse(doc, cmd, service, r); }
+            catch (Exception e)
+            {
+                // Finding F7: a check that threw was only logged, its callback never ran and the tool asked again every frame
+                // on stale figures. A failed check is a problem the review shows, and the line can't be laid on it.
+                Debug.LogException(e);
+                r.Problem = "This line couldn't be checked here. Try another route, or send feedback with this save.";
+            }
+            return r;
+        }
+
+        static void Analyse(DesignDocument doc, AddSnowPipe cmd, SnowService service, Readout r)
+        {
             var after = cmd.Apply(doc);
             r.LengthM = SnowGeometry.Length(cmd.Route) / 1000.0;
-            if (!after.Accepted) { r.Problem = after.Reason; return r; }
+            if (!after.Accepted) { r.Problem = after.Reason; return; }
             var net = after.Document.Snow;
             SnowPipe pipe = null;
             foreach (var p in net.Pipes) if (doc.Snow.FindPipe(p.Id) == null) pipe = p;
-            if (pipe == null) { r.Problem = "Nothing to lay."; return r; }
+            if (pipe == null) { r.Problem = "Nothing to lay."; return; }
             var hydrants = net.HydrantsOn(pipe.Id);
             r.Hydrants = hydrants.Count;
             if (cmd.SpacingMm > 0)
@@ -309,7 +325,7 @@ namespace MountainPlanner.UI.Tools
                     if (c > lastC) { lastC = c; r.LastHydrant = SnowSnap.Label(net, h); }
                 }
             }
-            if (service == null) { r.NoGround = true; return r; }
+            if (service == null) { r.NoGround = true; return; }
             if (service.Ground.TryHeightMm(pipe.Route[0], out int z0) && service.Ground.TryHeightMm(pipe.Route[pipe.Route.Count - 1], out int z1))
                 r.ClimbM = (z1 - z0) / 1000.0;
             // A gun beside every free hydrant on the new line: what it can feed.
@@ -351,7 +367,7 @@ namespace MountainPlanner.UI.Tools
                 }
             }
             if (!sol.Solved) r.Problem = "The network doesn't solve: check the problems (Check, K).";
-            return r;
+            return;
         }
 
         // While drawing: the readouts at the cursor in the window (the mockup's live panel).

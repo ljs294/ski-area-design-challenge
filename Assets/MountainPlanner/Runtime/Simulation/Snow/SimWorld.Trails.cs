@@ -155,6 +155,7 @@ namespace MountainPlanner.Simulation
             Wear();
             if (prof != null) prof.WearUs += Lap(prof, ref t);
             GroomHour(hour);   // task 4.25: the shifts, Autopilot and the fleet (GO-03…GO-09)
+            SlumpGroomed();    // SN-27 v4: a pile whose skirt the groomers cut slumps onto the groomed snow
             if (prof != null) prof.GroomUs += Lap(prof, ref t);
             RollUpTouched();
             if (prof != null) prof.RollUpUs += Lap(prof, ref t);
@@ -467,7 +468,10 @@ namespace MountainPlanner.Simulation
             // SN-23 v5 (task 4.16): a push works every cell, any depth, and spreads onto the thin and bare ones; a till keeps
             // the floor and the limit.
             bool push = strength.Push;
-            bool Can(int f) => (push || Workable(f)) && (maxGrade <= 0 || GradeAt(L.BlockCell[f / bc]) <= maxGrade);
+            // SN-23 v6 (task 4.16 round 3): the push's laying is PushRun's; here it evens the snow at or over the floor where
+            // it stands (over thinner cells it would smear the ribbon it just laid back under the floor).
+            long pushFloor = push ? PushFloorUm(t) : 0;
+            bool Can(int f) => (push ? fine.DepthUm(f) >= pushFloor : Workable(f)) && (maxGrade <= 0 || GradeAt(L.BlockCell[f / bc]) <= maxGrade);
             {
                 int a = _trailStart[t], z = _trailStart[t + 1];
                 if (from >= 0) { a = Math.Max(a, from); z = Math.Min(z, upTo); }
@@ -535,11 +539,7 @@ namespace MountainPlanner.Simulation
                 {
                     if (_groomTarget[k] < 0) continue;
                     int f = _trailOrder[k];
-                    _blockTouched[f / bc] = true;
-                    // The groomer works the surface: the new-snow count (SN-18 v2's 0.1 in) starts again from tonight, so
-                    // the day's earlier flakes can't turn the corduroy back to powder.
-                    Snow.Field.NewSince[_trailLayout.BlockCell[f / bc]] = 0;
-                    _blockWorked[f / bc] = true;
+                    GroomTouch(f);
                     long oldSwe = fine.Swe[f], oldDepth = fine.DepthUm(f);
                     fine.Swe[f] = _groomTarget[k];
                     if (fine.Swe[f] == 0) { ClearFine(f); continue; }
@@ -551,21 +551,45 @@ namespace MountainPlanner.Simulation
                     }
                     long d = fine.Density[f], want = (long)Pacing.GroomedDensity * FineSnow.DensityOne;
                     if (d < want) fine.Density[f] = (ushort)(d + (want - d) * strength.Pack / 1000);
-                    var type = (SnowType)fine.Type[f];
-                    int grooms = Math.Min(7, ((fine.Flags[f] & FineSnow.GroomMask) >> FineSnow.GroomShift) + 1);
-                    // SN-14 v4 (owner 2026-11-23): fresh and packed snow grooms to packed powder, its finish the corduroy;
-                    // the third grooming in a row with no new snow, or old granular snow worked, is machine groomed.
-                    if (type == SnowType.IS || type == SnowType.FG) type = SnowType.LG;
-                    else if (grooms >= Pacing.GroomsToHard) type = SnowType.HP;
-                    else if (grooms >= Pacing.GroomsToMachine) type = SnowType.MG;
-                    else if (type == SnowType.P || type == SnowType.WP || type == SnowType.MM || type == SnowType.PP) type = SnowType.PP;
-                    else type = SnowType.MG;
-                    fine.Type[f] = (byte)type;
-                    fine.Flags[f] = (byte)((fine.Flags[f] & ~(FineSnow.GroomMask | FineSnow.RainWet | FineSnow.PushedGreen)) | FineSnow.Packed | (grooms << FineSnow.GroomShift));
-                    fine.Age[f] = 0; fine.Passes[f] = 0; fine.Moguls[f] = 0;
+                    GroomMark(f, push);
                 }
             }
             return true;
+        }
+
+        /// <summary>A fine cell a groomer works: its square is touched and worked, and the new-snow count (SN-18 v2's
+        /// 0.1 in) starts again from tonight, so the day's earlier flakes can't turn the corduroy back to powder.</summary>
+        void GroomTouch(int f)
+        {
+            int b = f / _fine.BlockCells;
+            _blockTouched[b] = true;
+            Snow.Field.NewSince[_trailLayout.BlockCell[b]] = 0;
+            _blockWorked[b] = true;
+        }
+
+        /// <summary>A cell a push worked within this many hours is the same night's work (its grooming isn't counted again).</summary>
+        const int PushSameNightHours = 16;   // the two shifts' length at the default hours
+
+        /// <summary>The groomed finish on a worked cell (SN-14 v4, owner 2026-11-23): fresh and packed snow grooms to packed
+        /// powder, its finish the corduroy; the third grooming in a row with no new snow, or old granular snow worked, is
+        /// machine groomed. Packed, and its age, passes and moguls start again.</summary>
+        void GroomMark(int f, bool push = false)
+        {
+            var fine = _fine;
+            var type = (SnowType)fine.Type[f];
+            int had = (fine.Flags[f] & FineSnow.GroomMask) >> FineSnow.GroomShift;
+            // SN-23 v6: a push works a cell hour after hour (laying, then lowering the piles): one grooming a night, not one
+            // an hour, or a night's push would count as seven groomings and leave hardpack.
+            bool again = push && had > 0 && fine.Age[f] < PushSameNightHours && (fine.Flags[f] & FineSnow.Packed) != 0;
+            int grooms = Math.Min(7, had + (again ? 0 : 1));
+            if (type == SnowType.IS || type == SnowType.FG) type = SnowType.LG;
+            else if (grooms >= Pacing.GroomsToHard) type = SnowType.HP;
+            else if (grooms >= Pacing.GroomsToMachine) type = SnowType.MG;
+            else if (type == SnowType.P || type == SnowType.WP || type == SnowType.MM || type == SnowType.PP) type = SnowType.PP;
+            else type = SnowType.MG;
+            fine.Type[f] = (byte)type;
+            fine.Flags[f] = (byte)((fine.Flags[f] & ~(FineSnow.GroomMask | FineSnow.RainWet | FineSnow.PushedGreen)) | FineSnow.Packed | (grooms << FineSnow.GroomShift));
+            fine.Age[f] = 0; fine.Passes[f] = 0; fine.Moguls[f] = 0;
         }
 
         /// <summary>The groomer's floor and push limit (owner 2026-11-18): it can't work thin snow, nor push a deep pile.</summary>

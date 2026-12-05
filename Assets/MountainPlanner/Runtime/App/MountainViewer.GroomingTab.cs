@@ -326,7 +326,7 @@ namespace MountainPlanner.App
             var pts = new Vector3[line.Length];
             for (int i = 0; i < line.Length; i++)
             {
-                float y = surface.SurfaceAt(line[i].x, line[i].y);
+                float y = PendingPreview.CalmSurfaceAt(surface, line[i].x, line[i].y);   // finding F3: not up a gun's pile
                 pts[i] = new Vector3(line[i].x, float.IsNaN(y) ? 0 : y + 2, line[i].y);
             }
             return pts;

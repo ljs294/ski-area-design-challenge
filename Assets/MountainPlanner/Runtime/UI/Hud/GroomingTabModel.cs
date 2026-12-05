@@ -255,6 +255,8 @@ namespace MountainPlanner.UI.Hud
                 long h = 1469598103934665603L;
                 void Mix(long x) { h = (h ^ x) * 1099511628211L; }
                 Mix(v.Live ? 1 : 0); Mix(v.Preview ? 1 : 0); Mix(v.NightDay);   // the preview flag: the real plan at the swing may equal it Mix(v.SwingStartAbsMin); Mix(v.SwingEndAbsMin); Mix(v.NightEndAbsMin);
+                Mix(v.SwingStartAbsMin); Mix(v.SwingEndAbsMin); Mix(v.NightEndAbsMin);   // (these three sat behind the comment above)
+                Mix(v.DayStartAbsMin); Mix(v.DayEndAbsMin); Mix(v.AnyClosed ? 1 : 0);
                 Mix(v.CrewsSwing); Mix(v.CrewsNight); Mix(v.CrewsDay); Mix(v.SnowingTonight ? 1 : 0);
                 Mix(v.WantMinutes); Mix(v.CrewMinutes); Mix(v.ShortMinutes); Mix(v.CostUsd);
                 Mix(v.LastNotReached); Mix(v.LastShortMinutes); Mix(v.LastWorkMinutes); Mix(v.LastCostUsd); Mix(v.LastNightDay);
@@ -341,9 +343,11 @@ namespace MountainPlanner.UI.Hud
             else if (!lastNight)
             {
                 m.DayShift = true;
-                zero = p.GroomDayStartHour * 60;
+                // GO-03 v3: the day's own window when it is out (it starts when the night ends); else the pacing's hours.
+                bool dayOn = v != null && v.DayEndAbsMin > v.DayStartAbsMin;
+                zero = dayOn ? v.DayStartAbsMin : p.GroomDayStartHour * 60;
                 m.SwingEnd = 0;
-                m.NightEnd = (p.GroomDayEndHour - p.GroomDayStartHour) * 60;
+                m.NightEnd = dayOn ? v.DayEndAbsMin - v.DayStartAbsMin : (p.GroomDayEndHour - p.GroomDayStartHour) * 60;
             }
             else
             {
@@ -549,6 +553,11 @@ namespace MountainPlanner.UI.Hud
                     var s = lastNight ? agg[r].LastState : agg[r].State;
                     if (s != GroomRowState.Partial) continue;
                     if (lastNight) AddNeed(r, GroomSeverity.Warn, "Cut short: out of hours. The rest goes first tonight.", null, GroomFix.None, GroomOrder.None, 0, false, "cs:" + trails[r].Id);
+                    else if (agg[r].Short > 0 && agg[r].Job == GroomJob.Push)
+                        // SN-23 v6 (owner 2026-12-02, finding F6: a push may take many hours, "but the user should be made aware").
+                        AddNeed(r, GroomSeverity.Warn, $"A long push: about {H(agg[r].Need)} h of work, {H(Math.Max(0, agg[r].Need - agg[r].Short))} h of it tonight, " +
+                                $"about {PushNights(agg[r])} nights in all. It carries on each night; more groomers out shorten it.",
+                                null, GroomFix.None, GroomOrder.None, 0, false, "pl:" + trails[r].Id);
                     else if (agg[r].Short > 0)
                         AddNeed(r, GroomSeverity.Warn, $"Out of hours after {H(Math.Max(0, agg[r].Need - agg[r].Short))} of {H(agg[r].Need)} h; the rest goes first tomorrow night.",
                                 null, GroomFix.None, GroomOrder.None, 0, false, "cs:" + trails[r].Id);
@@ -641,10 +650,12 @@ namespace MountainPlanner.UI.Hud
             if (v != null && v.NightDay >= 0) { sz = v.SwingStartAbsMin; se = v.SwingEndAbsMin; ne = v.NightEndAbsMin; }
             else if (v != null && v.LastNightDay >= 0) { sz = v.LastSwingStartAbsMin; ne = v.LastNightEndAbsMin; se = sz + (ne - sz) / 2; }
             else { sz = -1; se = -1; ne = -1; }
-            int[] winLen = { sz >= 0 ? se - sz : 0, sz >= 0 ? ne - se : 0, (p.GroomDayEndHour - p.GroomDayStartHour) * 60 };
+            // GO-03 v3: the day shift starts when the night ends (8:30 AM at the default hours) and ends at its hour.
+            int dayFrom = Math.Max(p.GroomDayStartHour * 60, sz >= 0 ? ne % 1440 : 0), dayTo = Math.Max(dayFrom, p.GroomDayEndHour * 60);
+            int[] winLen = { sz >= 0 ? se - sz : 0, sz >= 0 ? ne - se : 0, dayTo - dayFrom };
             m.Shifts[0].Window = sz >= 0 ? $"{Hour(sz)}–{Hour(se)}" : "after the lifts stop";
             m.Shifts[1].Window = sz >= 0 ? $"{Hour(se)}–{Hour(ne)}" : "to before opening";
-            m.Shifts[2].Window = $"{Hour(p.GroomDayStartHour * 60)}–{Hour(p.GroomDayEndHour * 60)}";
+            m.Shifts[2].Window = $"{Hour(dayFrom)}–{Hour(dayTo)}";
             // each crewed groomer's hours out on a shift (an electric one runs a charge's worth)
             foreach (var f in m.Fleet)
                 for (int s = 0; s < 3; s++)
@@ -673,11 +684,19 @@ namespace MountainPlanner.UI.Hud
                 m.WorkMin = m.UsedMin + m.ShortMin;
                 string what = m.Preview ? "Tonight's plan (preview)" : m.DayShift ? "Today's plan" : "Tonight's plan";
                 m.Budget = $"{what} · {H(m.WorkMin)} h of work · {H(m.UsedMin)} h fits";
-                m.BudgetWarn = m.ShortMin > 0;
-                m.BudgetRest = m.BudgetWarn ? $"{H(m.ShortMin)} h won't" : m.WorkMin > 0 ? "all of it" : "";
+                // SN-23 v6 (finding F6): a push longer than the night carries on; its hours past tonight aren't work that
+                // "won't" be done.
+                int pushLater = 0;
+                foreach (var a in agg) if (a.Job == GroomJob.Push && a.State == GroomRowState.Partial) pushLater += a.Short;
+                pushLater = Math.Min(pushLater, m.ShortMin);
+                int wont = m.ShortMin - pushLater;
+                m.BudgetWarn = wont > 0;
+                m.BudgetRest = (wont > 0 ? $"{H(wont)} h won't" : pushLater == 0 && m.WorkMin > 0 ? "all of it" : "") +
+                               (pushLater > 0 ? (wont > 0 ? " · " : "") + $"{H(pushLater)} h of pushing carries on" : "");
                 m.BudgetCost = $"≈ {Usd(v.CostUsd)}";
                 m.BudgetTip = $"The work: {H(m.GroomMin)} h grooming and {H(m.DriveMin)} h driving between the runs" +
-                              (m.BudgetWarn ? $", and {H(m.ShortMin)} h that no groomer can fit in: crew another shift or buy a groomer" : "") +
+                              (m.BudgetWarn ? $", and {H(wont)} h that no groomer can fit in: crew another shift or buy a groomer" : "") +
+                              (pushLater > 0 ? $", and {H(pushLater)} h of pushing that carries on over the next nights" : "") +
                               $". The crews are out {H(m.CrewedMin)} h in all" +
                               (m.Preview ? ". A preview: the night is planned at the swing's start, as it stands then." : ".");
                 m.BudgetShown = true;
@@ -695,6 +714,9 @@ namespace MountainPlanner.UI.Hud
             m.FleetHeader = fleet == 0 ? "none yet" : $"Skogkatt · {fleet} groomer{(fleet == 1 ? "" : "s")}";
             foreach (var f in m.Fleet) if (f.Crewed[2] || f.UsedOn(2) > 0) m.DayColumn = true;
             if (m.Shifts[2].Crews > 0) m.DayColumn = true;
+            // GO-03 v3 (owner 2026-12-02, finding F5): and whenever a trail is closed, which is the day shift's work, so
+            // a day crew can be set for it (still "no Day column unless used", owner 2026-11-21, when every trail is open).
+            if (v != null && v.AnyClosed && fleet > 0) m.DayColumn = true;
             m.CrewsPinned = m.Shifts[0].Pinned || m.Shifts[1].Pinned || m.Shifts[2].Pinned;
             m.CrewsLine = m.CrewsPinned ? "Crews: set by you" : "Crews: Auto staffs just enough";
             return m;
@@ -713,6 +735,13 @@ namespace MountainPlanner.UI.Hud
             return g >= 0 ? v.Number[g] : truncated;
         }
 
+        /// <summary>About how many nights a push takes at tonight's hours (SN-23 v6: it carries over, with no nightly cap).</summary>
+        static int PushNights(Agg a)
+        {
+            int tonight = Math.Max(1, a.Need - a.Short);
+            return Math.Max(2, (a.Need + tonight - 1) / tonight);
+        }
+
         static (string, GroomSeverity) TonightWhat(Agg a, int fleet, int swingEnd, bool day, GroomView v)
         {
             string job = a.Job == GroomJob.Push ? "Push" : "Till";
@@ -722,6 +751,8 @@ namespace MountainPlanner.UI.Hud
                 case GroomRowState.Done:
                     return ($"{(a.State == GroomRowState.Done ? (a.Job == GroomJob.Push ? "Pushed" : "Tilled") : job)} · {Who(a, v, swingEnd, day)}", GroomSeverity.None);
                 case GroomRowState.Partial:
+                    // A push longer than the night isn't short: it says its hours and its nights, and carries on (finding F6).
+                    if (a.Short > 0 && a.Job == GroomJob.Push) return ($"Push · about {H(a.Need)} h · {PushNights(a)} nights", GroomSeverity.Warn);
                     return a.Short > 0 ? ($"Short by {H(a.Short)} h", GroomSeverity.Warn) : ($"{job} · {Who(a, v, swingEnd, day)}", GroomSeverity.None);
                 case GroomRowState.PitchSkipped: return ("Pitch skipped", GroomSeverity.Warn);
                 case GroomRowState.TooBare: return ("Too bare to till", GroomSeverity.Warn);
@@ -765,7 +796,8 @@ namespace MountainPlanner.UI.Hud
                 case GroomRowState.Planned:
                 case GroomRowState.Done:
                     tonight = a.Groomer > 0 && v != null ? $"tonight on Groomer {NumberOf(v, a.Groomer, 255)}" : "groomed tonight"; break;
-                case GroomRowState.Partial: tonight = a.Short > 0 ? $"tonight short by {H(a.Short)} h" : a.Groomer > 0 && v != null ? $"tonight on Groomer {NumberOf(v, a.Groomer, 255)}" : "tonight in part"; break;
+                case GroomRowState.Partial: tonight = a.Short > 0 && a.Job == GroomJob.Push ? $"a push of about {H(a.Need)} h, {PushNights(a)} nights"
+                                                   : a.Short > 0 ? $"tonight short by {H(a.Short)} h" : a.Groomer > 0 && v != null ? $"tonight on Groomer {NumberOf(v, a.Groomer, 255)}" : "tonight in part"; break;
                 case GroomRowState.NotReached: tonight = "not reached tonight"; break;
                 case GroomRowState.NoGroomer: tonight = "no groomer tonight"; break;
                 case GroomRowState.NoRoute: tonight = "no trail leads a groomer here"; break;

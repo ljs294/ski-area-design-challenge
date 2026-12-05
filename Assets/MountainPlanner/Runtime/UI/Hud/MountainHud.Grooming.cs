@@ -1011,6 +1011,25 @@ namespace MountainPlanner.UI
             FillGrooming();
         }
 
+        /// <summary>
+        /// Opens the first trail row's Grooming menu (captures; finding F2: it opened off screen) and, once it is laid out,
+        /// says where it sits: its top and bottom, the status bar's top and the screen's bottom, px. Null with no row.
+        /// </summary>
+        public string GroomMenuForCapture(bool open)
+        {
+            if (_groomDropdowns.Count == 0) return null;
+            var d = _groomDropdowns[0];
+            if (open) { d.Show(); return "opened"; }
+            VisualElement menu = null;
+            _root.Query<VisualElement>(className: "tw-menu").ForEach(m => menu ??= m);
+            if (menu == null) return "no menu";
+            var bar = _root.Q("bar");
+            var mb = menu.worldBound;
+            return $"menu {mb.yMin:0}..{mb.yMax:0} px (button {d.Button.worldBound.yMin:0}..{d.Button.worldBound.yMax:0}), " +
+                   $"bar top {(bar != null ? bar.worldBound.yMin : float.NaN):0}, screen {_root.worldBound.yMax:0}; " +
+                   $"{(mb.yMax <= (bar != null ? bar.worldBound.yMin : _root.worldBound.yMax) && mb.yMin >= 0 ? "on screen" : "OFF SCREEN")}";
+        }
+
         /// <summary>Opens a groomer's card or a model's buy card (tests and captures).</summary>
         public void OpenGroomerCardFor(int number) => OpenGroomerCard(number);
         public void OpenGroomerBuyCardFor(GroomerModel model) => OpenBuyCard(model);

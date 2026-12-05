@@ -113,6 +113,71 @@ namespace MountainPlanner.Presentation.Design
             return float.IsNaN(h) ? 0 : h;
         }
 
+        // ---------- lines keep to the calm snow (owner's finding F3, 2026-12-02) ----------
+
+        /// <summary>How far each way along a line its snow is compared, in samples of <see cref="Spacing"/>: 100 ft.</summary>
+        const int CalmReach = 5;
+        // A line's lifts while it is laid, and the window sorted for its median: kept, so laying a line allocates nothing.
+        float[] _lifts = new float[64];
+        readonly float[] _window = new float[2 * CalmReach + 1];
+        [ThreadStatic] static float[] _ring;
+
+        void Sample(Slot s, int n, Vector2 p)
+        {
+            float earth = _surface != null ? _surface.HeightAt(p.x, p.y) : 0, lift = _surface != null ? _surface.LiftAt(p.x, p.y) : 0;
+            if (_lifts.Length <= n) Array.Resize(ref _lifts, Mathf.NextPowerOfTwo(n + 1));
+            _lifts[n] = float.IsNaN(lift) ? 0 : lift;
+            s.Points[n] = new Vector3(p.x, float.IsNaN(earth) ? 0 : earth, p.y);
+        }
+
+        /// <summary>
+        /// "Trail lines follow the snow and become distorted by whales" (F3): each point takes the lesser of its own snow
+        /// and the median snow within 100 ft along the line, so the line rides the snow the trail has and passes under a
+        /// gun's pile instead of climbing it.
+        /// </summary>
+        void Settle(Slot s, int n)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                int a = Mathf.Max(0, i - CalmReach), z = Mathf.Min(n - 1, i + CalmReach), k = 0;
+                for (int j = a; j <= z; j++) _window[k++] = _lifts[j];
+                s.Points[i].y += Mathf.Min(_lifts[i], Median(_window, k)) + Lift;
+            }
+        }
+
+        static float Median(float[] v, int n)
+        {
+            for (int i = 1; i < n; i++)
+            {
+                float x = v[i];
+                int j = i - 1;
+                while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; }
+                v[j + 1] = x;
+            }
+            return n == 0 ? 0 : (n & 1) == 1 ? v[n / 2] : 0.5f * (v[n / 2 - 1] + v[n / 2]);
+        }
+
+        /// <summary>
+        /// The same for one point with no line to compare along (the Network and Grooming maps' lines): the top of the calm
+        /// snow there, the lesser of the point's own lift and the median of nine spots 60 ft apart round it. NaN off the terrain.
+        /// </summary>
+        public static float CalmSurfaceAt(ITerrainSurface surface, float x, float z)
+        {
+            const float R = 18f;
+            float earth = surface.HeightAt(x, z);
+            if (float.IsNaN(earth)) return float.NaN;
+            var ring = _ring ??= new float[9];
+            int k = 0;
+            for (int j = -1; j <= 1; j++)
+                for (int i = -1; i <= 1; i++)
+                {
+                    float l = surface.LiftAt(x + i * R, z + j * R);
+                    ring[k++] = float.IsNaN(l) ? 0 : l;
+                }
+            float own = ring[4];
+            return earth + Mathf.Min(own, Median(ring, 9));
+        }
+
         void Ensure(Slot s, int n)
         {
             // Grown keeping the points already written: a long line fills its buffer segment by segment (task 08 found
@@ -181,12 +246,13 @@ namespace MountainPlanner.Presentation.Design
                 for (int i = 0; i < steps && n < MaxPoints; i++)
                 {
                     var p = Vector2.Lerp(a, b, i / (float)steps);
-                    s.Points[n++] = new Vector3(p.x, Ground(p) + Lift, p.y);
+                    Sample(s, n++, p);
                 }
             }
             var last = closed ? xz[0] : xz[count - 1];
             Ensure(s, n + 1);
-            s.Points[n++] = new Vector3(last.x, Ground(last) + Lift, last.y);
+            Sample(s, n++, last);
+            Settle(s, n);
             s.Count = n;
             s.Renderer.loop = false;
             Push(s);

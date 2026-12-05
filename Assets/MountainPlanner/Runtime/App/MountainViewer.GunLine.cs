@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Domain.Snowmaking;
+using MountainPlanner.Presentation.Design;
 using MountainPlanner.UI.Tools;
 using UnityEngine;
 
@@ -15,6 +16,8 @@ namespace MountainPlanner.App
     /// pump house on its shore, a water line 400 m up the fall line with hydrants (4.15's tools, driven by script as
     /// <c>-snowshots</c> does), then two guns of each model (10, 20 and 30 ft sticks, the ground gun, the fan gun on its carriage and on its
     /// tower) on its hydrants, all On.
+    /// Round 3 (the owner's findings, 2026-12-02): a run under the guns' patches, a quad beside it (the groomers' depot is
+    /// a lift's foot), two groomers, and two branch lines with guns, one from the middle of the line and one from a hydrant.
     /// With <c>-simto</c> it waits for the date first. It is an ordinary design edit (undoable, saved with the design), so
     /// it belongs on a scratch data root.
     /// </summary>
@@ -139,9 +142,118 @@ namespace MountainPlanner.App
                 else Debug.LogWarning($"[GunLine] {GunCatalog.Spec(GunLineModels[m]).Name}: {r2.Reason}");
             }
             Debug.Log($"[GunLine] built: {placed} guns on {pipe.Name} ({points.Count} hydrants free), 2 of each of {GunLineModels.Length} models, all On");
+            GunLineResort(pipe, pondAt, up, side, r, lineTop);
             _gunLineDone = true;
             var mid = Xz(SnowGeometry.At(pipe.Route, SnowGeometry.Length(pipe.Route) / 2));
             LookAt(mid, lineLen * 0.9f, Yaw(up) + 30, 45);
+        }
+
+        /// <summary>The branch lines' guns (for the pictures' log: finding F7's proof in the built game).</summary>
+        readonly List<ulong> _gunLineBranchGuns = new List<ulong>();
+        /// <summary>The run under the guns, or 0.</summary>
+        ulong _gunLineRun;
+        /// <summary>The run's middle and the fall line (the pictures' camera).</summary>
+        Vector2 _gunLineRunMid, _gunLineUp, _gunLineBranchAt;
+
+        /// <summary>
+        /// Round 3's resort round the line: the run where the guns' snow lands, a quad along its far side, two groomers,
+        /// and the two branches (F7). Each is an ordinary design edit; one that is refused is logged and the rest go on.
+        /// </summary>
+        void GunLineResort(SnowPipe pipe, Vector2 pondAt, Vector2 up, Vector2 side, float r, Vector2 lineTop)
+        {
+            var history = Design;
+            var gun0 = history.Document.Snow.Guns.Count > 0 ? history.Document.Snow.Guns[0] : null;
+            // The side the guns throw to (a gun's aim is clockwise from north).
+            float aim = gun0 != null ? gun0.AimCentideg / 100f * Mathf.Deg2Rad : 0;
+            var across = Vector2.Dot(new Vector2(Mathf.Sin(aim), Mathf.Cos(aim)), side) >= 0 ? side : -side;
+            Vector2 bottom = pondAt + up * (r + 60), top = lineTop - up * 12;
+            _gunLineUp = up;
+            _gunLineRunMid = (bottom + top) / 2 + across * 32;
+
+            // The quad, 72 m off the line on the guns' side (the run lies between the line and it).
+            Vector2 liftBottom = bottom + across * 72, liftTop = top + across * 72;
+            try
+            {
+                var type = LiftType.Of(LiftCatalogIds.SesselliftFgq4);
+                var a = _resort.Frame.ToAlbers(liftBottom.x, liftBottom.y);
+                var b = _resort.Frame.ToAlbers(liftTop.x, liftTop.y);
+                var built = LiftBuild.Build(type, Ground.Heights, a.X, a.Y, b.X, b.Y, TowerStance.Plumb);
+                var cmd = new AddLift(history.Revision, "Gun Quad", type.CatalogId, DesignFrame.ToDesign(liftBottom), DesignFrame.ToDesign(liftTop),
+                                      TowerMode.Automatic, TowerStance.Plumb, built.Towers, WorkStage.Built, built.Levels);
+                Debug.Log("[GunLine] lift: " + GunLineSubmit(cmd));
+            }
+            catch (Exception e) { Debug.LogWarning("[GunLine] lift: " + e.Message); }
+
+            // The run: 200 ft wide, from beside the quad's top, down between the line and the quad, to beside its foot.
+            {
+                Vector2 centreTop = top + across * 32, centreBottom = bottom + across * 32;
+                var head = DesignFrame.ToDesign(liftTop - across * 6 - up * 6);
+                var tail = DesignFrame.ToDesign(liftBottom - across * 6 + up * 6);
+                var path = new[] { head, DesignFrame.ToDesign(centreTop - up * 20), DesignFrame.ToDesign(centreBottom + up * 20), tail };
+                var shape = TrailShape.FromStrokes(null, new[] { new Stroke(DesignUnits.FeetToMm(200), false, path) });
+                var cmd = new AddTrail(history.Revision, "Gun Run", TrailSettings.NaturalRun, shape, head, tail, WorkStage.Built,
+                                       MountainPlanner.Domain.Measure.SlopeBands.Band.Green);
+                string why = GunLineSubmit(cmd);
+                Debug.Log("[GunLine] run: " + why);
+                if (why == "built") _gunLineRun = history.Document.Trails[history.Document.Trails.Count - 1].Id.Value;
+            }
+
+            foreach (var m in new[] { GroomerModel.S800, GroomerModel.S800W })
+                Debug.Log($"[GunLine] groomer {m}: {SubmitGrooming(new BuyGroomer(Design.Revision, m, GroomerDrive.Diesel)) ?? "bought"}");
+
+            // Finding F7's two branches, away from the run: one from the middle of the line (a new junction between two
+            // hydrants), one from a hydrant; hydrants along each and a gun on every one.
+            {
+                var net = history.Document.Snow;
+                double len = SnowGeometry.Length(pipe.Route), c = len * 0.55;
+                while (c < len - 4_000 && SnowSnap.TapProblem(net, pipe, c) != null) c += 1_000;
+                var from = SnowGeometry.At(pipe.Route, c);
+                var end = DesignFrame.ToDesign(Xz(from) - across * 90);
+                _gunLineBranchAt = Xz(from) - across * 40;
+                GunLineBranch("Mid branch", new[] { from, end }, SnowEnd.OnPipe(pipe.Id, from), SnowEnd.Free(end));
+            }
+            {
+                var net = history.Document.Snow;
+                SnowNode free = null;
+                foreach (var h in net.HydrantsOn(pipe.Id)) if (h.Host == pipe.Id && net.GunOn(h.Id) == null) free = h;
+                if (free == null) Debug.LogWarning("[GunLine] hydrant branch: no free hydrant on the line");
+                else
+                {
+                    var end = DesignFrame.ToDesign(Xz(free.At) - across * 70);
+                    GunLineBranch("Hydrant branch", new[] { free.At, end }, SnowEnd.OnNode(free), SnowEnd.Free(end));
+                }
+            }
+        }
+
+        /// <summary>A design edit through the history and the earthwork, as the tools commit one: "built", or why not.</summary>
+        string GunLineSubmit(DesignCommand cmd)
+        {
+            var history = Design;
+            var after = cmd.Apply(history.Document);
+            if (!after.Accepted) return after.Reason;
+            var rebuilt = Ground.Earthwork.Rebuild(after.Document, history.Terrain);
+            var r = history.Submit(cmd, rebuilt.Edits);
+            if (!r.Accepted) return r.Reason;
+            Ground.Earthwork.Accept(rebuilt);
+            return "built";
+        }
+
+        void GunLineBranch(string name, PointMm[] route, SnowEnd from, SnowEnd to)
+        {
+            var before = Design.Document.Snow;
+            var laid = Design.Submit(new AddSnowPipe(Design.Revision, name, 6, route, from, to, SnowRules.DefaultSpacingMm), null);
+            if (!laid.Accepted) { Debug.LogWarning($"[GunLine] {name}: {laid.Reason}"); return; }
+            SnowPipe branch = null;
+            foreach (var p in Design.Document.Snow.Pipes) if (before.FindPipe(p.Id) == null) branch = p;
+            var points = new List<PointMm>();
+            var aims = new List<int>();
+            AddSnowGuns.FillPoints(Design.Document.Snow, branch.Id, 3_048, points, aims);
+            var guns = points.Count > 0 ? Design.Submit(new AddSnowGuns(Design.Revision, GunModel.Stick20, points, aims, GunOverride.On), null) : null;
+            int n = 0;
+            foreach (var g in Design.Document.Snow.Guns) if (before.FindGun(g.Id) == null) { _gunLineBranchGuns.Add(g.Id.Value); n++; }
+            bool first = Design.Document.Snow.Pipes[0].Id == branch.Id;
+            Debug.Log($"[GunLine] {name}: laid, {Design.Document.Snow.HydrantsOn(branch.Id).Count} hydrants, {n} guns" +
+                      $"{(guns != null && !guns.Accepted ? " (" + guns.Reason + ")" : "")}; its ID sorts {(first ? "before" : "after")} the line's");
         }
     }
 }

@@ -643,6 +643,13 @@ density, so water and snow balance (SI-10).
 - **SN-19 v1 (retired (task 4.07 PR B1, owner 2026-11-17)), footprints on cells.** SN-03 v3 gives every fine cell to one trail, so no area
   shares are kept. The old text: each trail's area share per 8 m cell is precomputed from its 250 mm mask when
   built (and per segment, NW-08); coverage, quality and wear use these shares.
+- **SN-20 v5, a line one groomer pass wide opens a trail (task 4.16 round 3, owner 2026-12-02, finding F4: "Auto
+  opening should not require perfect wall to wall coverage").** v3's labels, with one more way to be **Covered**: no
+  walk, and the skiable line at least one groomer pass wide (`GroomPassMm`, 18 ft, or the trail's own widest unbroken
+  stretch at a row where it is narrower) at every row it crosses. 90 % of the trail's cells covered still counts, as
+  before. A line narrower than a pass with under 90 % cover is Marginal. Auto (v4) is unchanged: it opens at Covered
+  and keeps a Marginal trail as it was. The card's Cover figure stays the share of cells. A 30 m run with a 7 m line
+  (23 % cover) is Covered; with a 4 m line it is Marginal (`TR03`). No new Pacing row.
 - **SN-20 v4, the Open / Closed / Auto switch, and the board saved (task 4.07 B1 part 2c; owner 2026-11-19).** v3's
   readiness is unchanged; v4 replaces its "who opens it" and saves the board.
   - **The switch:** every trail and every shaped line has one, *Auto*, *Open* or *Closed* (default Auto; every older
@@ -771,6 +778,40 @@ density, so water and snow balance (SI-10).
   its blend `GroomBlend = 100 %`, so every cell takes the mean of the trail's full width within 100 ft each way. The
   snow a push brings into a cell comes at the groomed density. A 15 ft whale 40 ft long across a 2 ft run falls to
   4.2 ft, the snow beside it rises from 2 to 4.2 ft, and each station is one depth across (`TS31`).
+- **SN-23 v6, a push lays the snow at the groomer's floor, a ribbon first (task 4.16 round 3, owner 2026-12-02,
+  finding F6: "A push should flatten snow across a trail as wide as possible down to a minimum viable depth for snow
+  grooming. It is ok if a push takes many many hours ... If pushing only gets a single groomer pass at an acceptable
+  depth, then so be it.").** A till is v4's. A **push** has two parts.
+  - **Laying (`PushRun`).** The *floor* is the groomer's 12 in (`GroomMinDepthMm`) or the trail's cover need (SN-20,
+    up to 15 in on an ungraded, grassy run), whichever is deeper; the *push depth* is a tenth over it
+    (`SimWorld.PushDepthPermille = 1100`), so the first thaw doesn't put laid snow under the floor. Every cell gives
+    what it holds over the push depth (at its own density, or the groomed density if it is lighter). So does the snow
+    in fine cells no trail owns within one groomer pass of the trail's edge (a gun's snow that landed just past the
+    paint). Every cell under the floor is filled to the push depth at the groomed density. First each row's
+    **ribbon**, its centre-most cells spanning one groomer pass (SN-20 v5's width), outward along the trail from the
+    row with the most to give; then the rest of each row, centre-out, outward from that row again. A receiving row
+    takes from the nearest rows that have snow to give (the lower row first on a tie). Cells it doesn't reach are
+    untouched, and every µm of water stays.
+  - **Evening.** What each slice of work has left after the laying lowers the piles where they stand: the snow
+    more than `WhaleRiseMm` over the trail's mean depth is evened as v5 did (the full width, 100 ft each way, only the
+    snow at or over the floor, so the ribbon isn't smeared back under it), a stretch at a time centred on the
+    tallest pile's nearer edge (a pile is worked down from its edges, where there is lower snow to push it onto),
+    and part way when the slice's work is short of the stretch's. So every hour of a push shows on the snow. (At
+    first the evening came only when the whole push was finished, and a push longer than a night never was: three
+    nights of "Push" left the piles standing in the review pictures of 2026-12-03.) When the push is finished the
+    whole trail gets one last pass. A cell a push works again within 16 h is the same night's grooming (SN-14's
+    count is one a night, not one an hour), and a push's slices add up to its pieces exactly, so it finishes.
+    A 22.6 h push with one groomer: 17,300 m³ of pile, 6,700 m³ after the first night, none after the second (`GP02`).
+  - **Work and hours.** The work is the snow moved × (100 ft + its haul) ÷ 100 ft, in yd³ at the groomed density: a
+    groomer's `GroomPushYd3` an hour holds for a 100 ft push, and a longer haul takes in proportion. The plan reads
+    it from the snow with the same routine that does the work (nothing moved), so the hours shown are the hours
+    worked. A push has no 24-hour cap (the plan counts up to 500 h); each slice of work lays the nearest part, the
+    next shift reads the snow again and carries on, and a push begun stays on the list until it is finished
+    (`GroomOrder.PushOn`, the worker's own; a trail's order byte, so no format changes). The row, the trail card
+    and the plan line say "Push · about 31 h · 3 nights" and "23 h of pushing carries on"; a push still going isn't
+    listed as work that "won't" be done.
+  - A whale 30 m long and 4 m deep on a bare 30 m run 760 m long: Bare becomes Covered at 53 % cover, a 6 m ribbon
+    260 m up the run and the full width by the pile, 22,800 yd³·haul, about 23 groomer hours (`TP01`–`TP04`, `GP01`).
 - **SN-30 v2, a packed base lasts (task 4.07 PR B1, owner 2026-11-17), Q2).** As v1, but `Pacing.PackedMeltFactor` applies only to
   **packed fine cells**: ones groomed or skied since their last powder reset. Naturally settled snow, dense or not,
   melts as A1 calibrated it, so the mountain's snow away from the trails doesn't move.
@@ -862,6 +903,21 @@ density, so water and snow balance (SI-10).
   that gave or took until each side stands. Integers only and in a fixed order (SI-06); every µm of water stays in its
   field (fine snow within the fine squares, 8 m snow within the 8 m cells), so SM-06 balances with nothing spilled but
   dustings under a µm. A night of short-throw guns builds a mound with a flat top at the cap and 35° sides.
+- **SN-27 v4, a pile slumps whatever its snow has become, and past its fine squares (task 4.16 round 3, owner
+  2026-12-02, finding F8: whales "really tall for no reason").** As v3, but (1) any snow slumps, not only cells still
+  typed machine made (a thaw passes the 8 m cell's type to a whale's fine cells, which then stood for good); (2) a
+  cell that gives snow has its neighbours looked at again as well as the receiver (it now stands lower, so a higher
+  neighbour's side onto it may be too steep); (3) at the edge of the fine squares the neighbour is the 8 m cell
+  beyond, half of both cells away (a step of 0.7 × (8 + fine) ÷ 2 m), and the pile spills onto it in whole 8 m µm, so
+  a pile that fills its apron spreads instead of rising past the cap behind a wall. Every mL still stays (SM-06).
+  (4) After the groomers (finding F1: "snow piles from snowmaking gets lumps around them"): a till works only snow 1 to
+  10 ft deep, so it cut a pile's skirt night after night and left the core standing as a cliff (measured: 0.7 m steps
+  as made, 1.2 m after one night, 2.6 m after two). Each hour, wherever a cell of a trail groomed that hour stands
+  steeper than repose over a neighbour, the slump runs from it, so the pile settles onto the groomed snow (0.7 m
+  after every night, test `F1_APileOnAGroomedRunKeepsNoCliff`).
+  Beside it, SN-03's settling: a fine cell settles by its 8 m cell's density ratio only while that cell has a density.
+  The hour an 8 m cell melted out its density of 0 was taken as a ratio of 0, which left every unpacked fine cell
+  still holding water at 1/64 kg/m³: a mm of water stood 64 m deep, drawn as a spire.
 
 ### 4.1 GO · Grooming operations (task 4.25 PR A, owner rounds 1–6, 2026-11-19…20)
 
@@ -884,6 +940,18 @@ density, so water and snow balance (SI-10).
   starts at the lift stop and the night ends at the opening (`GroomSweepMinutes = 0`, `GroomNightEndsBeforeOpenMinutes
   = 0`); the two split the time between in half, so at the default hours each is 8 h: *swing* 4:30 PM–12:30 AM, *night*
   12:30 AM–8:30 AM. Other resort hours keep the shifts equal. `GroomSwingEndHour` is retired.
+- **GO-03 v3, the day shift works closed trails (task 4.16 round 3, owner 2026-12-02, finding F5: "groomers should
+  be permitted a day time shift on closed trails. They should be able to drive to a trail during the day as well.").**
+  The day shift runs from `GroomDayStartHour` or the end of the night before, whichever is later, to `GroomDayEndHour`
+  or the swing's start, whichever is sooner: 8:30 AM to 4 PM at the default hours. (It was planned at 8 AM while the
+  night still ran to 8:30, so it was skipped every day.) It works **closed trails only**, and all their work: their
+  grooming, pushes, orders and what the night left; a trail the night finished isn't tilled again. A piece of day
+  work on a trail that has opened is left where it is (Auto opens a run once its ribbon is down); the night finishes
+  it. An order given while the day shift is out is planned at once. Drives were never limited by the hour or by open
+  trails, and still aren't. Auto crews the day just enough for its work; the Equipment tab's Day column always shows,
+  so a day crew can be pinned at any time; while the day shift is out with work the tab shows today's plan.
+  The groomers' routes are remade when the board learns which network trail each run is (they were cached from before
+  it knew, on the first morning, with every head and foot unknown).
 - **GO-04, slopes.** Full speed to `GroomFullSpeedGrade = 40 %`, half speed to `GroomWinchGrade = 70 %`; past it only a
   W works, at half speed, to `GroomWinchMaxGrade = 100 %`. A pitch no groomer can work is left as it is: the trail is
   groomed around it (*Pitch skipped*), and with no W in the fleet Autopilot warns (GO-10).
@@ -1559,7 +1627,14 @@ these beyond its height and reach limits):
   12 gun short of pressure (shut off); 13 pipe over its pressure class; 14 velocity high; 15 air lock at a high point;
   16 source at minimum pool; 17 lake at its drawdown limit; 18 gun short of air (SG-06); 19 valve closed isolates
   these guns; 20 gun forced on while too warm (water drawn, no snow; SM-02); 21 a pump house too far from its water
-  (HY-11). (1–11 are MapLibre's list, kept and renumbered; 12–21 are new.)
+  (HY-11); 22 a line carrying hydrants joins a pump house's inlet (no pump pressure reaches its guns; HY-11); 23 a
+  line ends on something that isn't in the network (remove it and lay it again). (1–11 are MapLibre's list, kept and
+  renumbered; 12–23 are new.)
+  **Branches (task 4.16 round 3, owner 2026-12-02, finding F7).** A line may start or end on another line's
+  junction or hydrant. Lines compile in ID order and IDs are keyed hashes, so a branch comes before its host about
+  half the time: a junction's or hydrant's hydraulic node is made by whichever line needs it first (the compile
+  used to throw, the tool showed a stale "can't" and the game kept solving the network as it was before). A
+  network that compiled before keeps its node order and its results.
 - **HY-10, the pressure overlay.** Pressure at every node and high point, coloured over the pipe, range at least
   10 psi (kept), as an info layer.
 - **HY-11, a pump house's water (task 4.16, owner 2026-11-23).**
@@ -1706,6 +1781,10 @@ model, any number of steps) and `GunYield`.
   pushed green snow (SN-27 v2). Until pushed, the whale stands and skiers route round it (its cells count as closed for
   GU-07 when deeper than `WhaleRiseMm = 3 ft` above the trail's mean). A Never or When-ordered trail's whales that keep it
   closed are Autopilot's first warning (GO-10). Replaces v1's "grooming spreads it".
+  Task 4.16 round 3 (finding F6): "when it would open a closed trail" is read off the push itself: its laying would
+  put down a new ribbon the whole length (SN-23 v6, SN-20 v5). The code asked for a cured pile in that case too, so
+  a whale under running guns (its snow never older than an hour) was never pushed; it now goes at once. A gun's
+  snow just past the painted edge counts in the trail's pile.
 - **SM-06, the balance.** Water drawn × (1 − loss) = SWE deposited, every tick, to the quantum (SI-10): a test.
 - **SM-07, opening earlier.** A night of guns at stage 3 on a 100 ft × 2,000 ft trail with 20 guns at 100 ft spacing
   puts about 2 ft of snow on it: that trail opens (SN-20) the next morning where the ungunned twin does not: the

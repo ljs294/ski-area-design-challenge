@@ -216,6 +216,8 @@ namespace MountainPlanner.UI.Tools
                 case 19: return "Valve closed";
                 case 20: return "Too warm";
                 case 21: return "Too far from its water";
+                case 22: return "Hydrants on a pump's inlet";
+                case 23: return "Line joins nothing";
                 default: return "Problem";
             }
         }

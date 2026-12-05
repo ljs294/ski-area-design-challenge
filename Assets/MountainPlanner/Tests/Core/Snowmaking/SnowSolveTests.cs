@@ -330,6 +330,57 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(s.DemandGpm, Is.Zero);
         }
 
+        /// <summary>
+        /// Finding F7 (owner 2026-12-02: "Making a branch snowmaking water line is impossible"): a branch joins another
+        /// line's junction or hydrant, and lines compile in ID order (a keyed hash), so the branch comes before its host
+        /// about half the time. The compile used to throw then; a tap's node is now made by whichever line needs it first.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ABranchCompilesWhicheverLineComesFirst(bool branchesFirst)
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            SnowId early1 = n.Id(), early2 = n.Id();   // IDs below every later one
+            var house = n.House(0, 0, Pond, PumpSpec.House);
+            var end = n.Node(SnowNodeKind.Junction, 600, 0);
+            var host = n.Pipe(house, end, 8);
+            var tee = n.Tap(SnowNodeKind.Junction, host, 200, 0);
+            var hydrant = n.Tap(SnowNodeKind.Hydrant, host, 400, 0);
+            var a = n.Node(SnowNodeKind.Hydrant, 200, 300);
+            var b = n.Node(SnowNodeKind.Hydrant, 400, 300);
+            // One branch leaves the mid-line junction; the other ends on the hydrant.
+            n.Pipes.Add(new SnowPipe(branchesFirst ? early1 : n.Id(), "", 6, new List<PointMm> { tee.At, a.At }, tee.Id, a.Id));
+            n.Pipes.Add(new SnowPipe(branchesFirst ? early2 : n.Id(), "", 6, new List<PointMm> { b.At, hydrant.At }, b.Id, hydrant.Id));
+            n.Gun(a); n.Gun(b); n.Gun(hydrant);
+            Assert.That(n.Network().Pipes[0].Id == host.Id, Is.EqualTo(!branchesFirst), "the order under test");
+            var s = Run(n, Cold, out bool ok);
+            Assert.That(ok, Is.True);
+            Assert.That(Has(s, 23) || Has(s, 4), Is.False, "no line left unjoined, no gun without a route");
+            Assert.That(s.GunStates, Is.All.EqualTo(GunState.Running), "water reaches both branches' guns");
+        }
+
+        /// <summary>The same network gives the same pressures whichever way its IDs sort (F7).</summary>
+        [Test]
+        public void ABranchSolvesTheSameInEitherOrder()
+        {
+            double[] Psi(bool first)
+            {
+                var n = new SnowNet().Water(Pond, 0);
+                SnowId early = n.Id();
+                var house = n.House(0, 0, Pond, PumpSpec.House);
+                var end = n.Node(SnowNodeKind.Junction, 600, 0);
+                var host = n.Pipe(house, end, 8);
+                var tee = n.Tap(SnowNodeKind.Junction, host, 200, 0);
+                var a = n.Node(SnowNodeKind.Hydrant, 200, 300);
+                n.Pipes.Add(new SnowPipe(first ? early : n.Id(), "", 6, new List<PointMm> { tee.At, a.At }, tee.Id, a.Id));
+                n.Gun(a);
+                var s = Run(n, Cold, out bool ok);
+                Assert.That(ok, Is.True);
+                return s.GunPsi.Select(p => Math.Round(p, 3)).ToArray();
+            }
+            Assert.That(Psi(true), Is.EqualTo(Psi(false)));
+        }
+
         sealed class NoGround : IGroundHeights
         {
             public bool TryHeightMm(PointMm p, out int heightMm) { heightMm = 0; return false; }

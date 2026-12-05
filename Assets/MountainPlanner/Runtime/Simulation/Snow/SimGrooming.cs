@@ -43,7 +43,13 @@ namespace MountainPlanner.Simulation
     public enum GroomWarningKind : byte { WhalesBlockOpening = 1, TooBare = 2, PowderHeld = 3, PitchSkippedNoWinch = 4 }
 
     /// <summary>GO-07: the player's order for one trail tonight. Values are saved (sidecar v13): never renumber.</summary>
-    public enum GroomOrder : byte { None = 0, Till = 1, Push = 2, Skip = 3 }
+    public enum GroomOrder : byte
+    {
+        None = 0, Till = 1, Push = 2, Skip = 3,
+        /// <summary>SN-23 v6 (task 4.16): a push the crews have begun, kept on the list until it is finished (a push can
+        /// take several nights). The worker sets it; no command sends it.</summary>
+        PushOn = 4,
+    }
 
     /// <summary>
     /// Task 4.25 (GO-01, GO-05, SN-22 v4): <see cref="SimCommandKind.SetGrooming"/>'s payload, the design's grooming made
@@ -147,6 +153,10 @@ namespace MountainPlanner.Simulation
         public bool Preview;
         public int NightDay = -1;
         public int SwingStartAbsMin, SwingEndAbsMin, NightEndAbsMin;
+        /// <summary>GO-03 v3: the day shift out now with work (absolute face minutes), else 0: the plan below is today's.</summary>
+        public int DayStartAbsMin, DayEndAbsMin;
+        /// <summary>GO-03 v3: a trail is closed now, so there is work a day shift may do (the tab offers its Day column).</summary>
+        public bool AnyClosed;
         public int CrewsSwing, CrewsNight, CrewsDay;
         public bool SnowingTonight;
         public int WantMinutes, CrewMinutes, ShortMinutes, CostUsd;
@@ -228,6 +238,6 @@ namespace MountainPlanner.Simulation
             WarningKind = new GroomWarningKind[MaxWarnings]; WarningTrail = new short[MaxWarnings];
         }
 
-        public int SizeBytes => 113 + Job.Length * (1 + 1 + 1 + 1 + 2 + 2 + 2 + 4) + Number.Length * (4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 4 * 4 + 1 + 1 + 2 + 3 * 2 * 2) + MaxTransit * 7 + MaxWarnings * 3;
+        public int SizeBytes => 122 + Job.Length * (1 + 1 + 1 + 1 + 2 + 2 + 2 + 4) + Number.Length * (4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 4 * 4 + 1 + 1 + 2 + 3 * 2 * 2) + MaxTransit * 7 + MaxWarnings * 3;
     }
 }

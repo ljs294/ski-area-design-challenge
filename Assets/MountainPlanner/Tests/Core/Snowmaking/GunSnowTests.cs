@@ -336,6 +336,56 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(l.Spilled, Is.LessThan(l.Landed / 1000 + 1), "nothing thrown away but dustings");
         }
 
+        /// <summary>
+        /// Finding F8 (owner 2026-12-02: "sometimes whales glitch and are really tall for no reason"): gun snow on bare
+        /// ground melting off through the spring. No fine cell ever stands over the cap, and no snow is lighter than powder
+        /// (the hour a square's 8 m snow melted out, settling took its density of 0 as a ratio of 0 and left every cell
+        /// still holding water at 1/64 kg/m³: a mm of water stood 64 m deep).
+        /// </summary>
+        [Test]
+        public void F8_MeltingWhalesNeverStandTallerThanTheCap()
+        {
+            var w = SnowFieldTests.World(P);
+            var t = WaterSourceTests.Table();
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetWaterBodies, 0, t));
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetWaterSources, 0, WaterSourceTests.Sources(t)));
+            SnowFieldTests.RunTo(w, 1, 15, P.IdleTickFactor);
+            var net = Line(GunModel.Stick10, GunModel.Ground, GunModel.Stick20);
+            var aprons = TrailSnowInputs.GunApronCells(net.Graph.Guns, GridW, GridD, GridOrigin, GridOrigin);
+            var layout = Domain.Snow.TrailSnowLayout.Build(GridW, GridD, GridOrigin, GridOrigin, Array.Empty<Domain.Snow.TrailSnowInput>(),
+                                                           P.FineCellCap, 0, aprons);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0, layout));
+            Send(w, net);
+            var fine = w.FineSnow;
+            long cap = (long)P.WhaleMaxMm * 1000, worstGuns = 0, worstAfter = 0;
+            int lightest = int.MaxValue, light = 0, overGuns = 0, overAfter = 0, snowy = 0;
+            const int GunDays = 20;
+            for (int day = 0; day < 150; day++)
+            {
+                if (day == GunDays) Send(w, Line());   // three weeks of guns, then the piles are left to the spring
+                long until = w.FaceMs + 24 * Hour;
+                while (w.FaceMs < until) w.Step(P.IdleTickFactor);
+                w.JoinSnow();
+                snowy = 0;
+                for (int f = 0; f < fine.Cells; f++)
+                {
+                    if (fine.Swe[f] <= 0) continue;
+                    snowy++;
+                    long d = fine.DepthUm(f);
+                    lightest = Math.Min(lightest, fine.Density[f]);
+                    if (fine.Density[f] < 20 * FineSnow.DensityOne) light++;
+                    // New snow falls on a whale too, so a cell at the cap may stand a storm's depth over it.
+                    if (day < GunDays) { worstGuns = Math.Max(worstGuns, d); if (d > cap + 600_000) overGuns++; }
+                    else { worstAfter = Math.Max(worstAfter, d); if (d > cap + 600_000) overAfter++; }
+                }
+            }
+            Say($"[F8] {GunDays} days of guns, then {150 - GunDays} without: tallest fine cell {worstGuns / 304_800.0:N1} ft with the guns on, " +
+                $"{worstAfter / 304_800.0:N1} ft after (cap {cap / 304_800.0:N1} ft); lightest snow {lightest / (double)FineSnow.DensityOne:F1} kg/m³; " +
+                $"{light} cell-days lighter than 20 kg/m³, {overGuns} + {overAfter} over the cap by 2 ft; {snowy} of {fine.Cells} fine cells still hold snow");
+            Assert.That(light, Is.Zero, "no snow lighter than 20 kg/m³");
+            Assert.That(overGuns + overAfter, Is.Zero, "no fine cell stands over the cap by more than a storm's new snow");
+        }
+
         /// <summary>Over the wind limit a gun draws nothing and says why (SG-04).</summary>
         [Test]
         public void SG04_OverTheWindLimitTheGunsStop()

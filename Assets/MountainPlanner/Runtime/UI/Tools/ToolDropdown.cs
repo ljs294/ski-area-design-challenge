@@ -88,21 +88,63 @@ namespace MountainPlanner.UI.Tools
             // button has its layout (a menu opened the frame the window appears waits a frame, hidden).
             _menu.style.visibility = Visibility.Hidden;
             _host.Add(_menu);
+            _menu.RegisterCallback<GeometryChangedEvent>(_ => Place());   // its own size, once laid out, settles which way it opens
             Place();
             _host.panel?.visualTree.RegisterCallback<PointerDownEvent>(Outside, TrickleDown.TrickleDown);
             if (Button.focusController?.focusedElement == Button) first?.Focus();
         }
 
+        /// <summary>The gap between the button and its menu, and the least the menu keeps from the screen's edges (px).</summary>
+        const float Gap = 3, Margin = 4;
+        /// <summary>A menu item's height and the menu's own padding in HudTools.uss: its height before its first layout.</summary>
+        const float ItemPx = 26, PadPx = 10;
+
+        /// <summary>
+        /// Under the button; above it when the menu would pass the status bar or the screen's bottom (owner's finding F2,
+        /// 2026-12-02: the Grooming rows' menus opened off screen), and pulled left when it would pass the right edge.
+        /// </summary>
         void Place()
         {
             if (_menu == null) return;
             var wb = Button.worldBound;
             if (float.IsNaN(wb.x) || float.IsNaN(wb.width) || wb.width <= 0) return;
-            var at = _host.WorldToLocal(new Vector2(wb.xMin, wb.yMax));
-            _menu.style.left = at.x;
-            _menu.style.top = at.y + 3;
+            var root = _host.panel?.visualTree;
+            float height = _menu.layout.height, width = _menu.layout.width;
+            if (float.IsNaN(height) || height <= 0) height = _options.Length * ItemPx + PadPx;   // not laid out yet
+            if (float.IsNaN(width) || width < wb.width) width = wb.width;
+            var at = TopLeft(wb, root != null ? root.worldBound : default, Floor(root), width, height);
+            var local = _host.WorldToLocal(at);
+            _menu.style.left = local.x;
+            _menu.style.top = local.y;
             _menu.style.minWidth = wb.width;
             _menu.style.visibility = Visibility.Visible;
+        }
+
+        /// <summary>The lowest a menu may reach: the status bar's top where the panel has one, else the screen's bottom.</summary>
+        static float Floor(VisualElement root)
+        {
+            if (root == null) return float.NaN;
+            float floor = root.worldBound.yMax;
+            var bar = root.Q("bar");
+            if (bar != null && !float.IsNaN(bar.worldBound.yMin) && bar.worldBound.height > 0) floor = Mathf.Min(floor, bar.worldBound.yMin);
+            return floor;
+        }
+
+        /// <summary>
+        /// Where a menu of this size opens for a button: under it, or above it when it won't fit under and fits above (else
+        /// as low as it fits), and inside the screen's sides. With no screen to fit (not laid out yet) it opens under.
+        /// </summary>
+        internal static Vector2 TopLeft(Rect button, Rect screen, float floor, float width, float height)
+        {
+            float x = button.xMin, y = button.yMax + Gap;
+            if (float.IsNaN(floor) || float.IsNaN(screen.width) || screen.width <= 0) return new Vector2(x, y);
+            if (y + height > floor - Margin)
+            {
+                float above = button.yMin - Gap - height;
+                y = above >= screen.yMin + Margin ? above : Mathf.Max(screen.yMin + Margin, floor - Margin - height);
+            }
+            if (x + width > screen.xMax - Margin) x = Mathf.Max(screen.xMin + Margin, screen.xMax - Margin - width);
+            return new Vector2(x, y);
         }
 
         void Outside(PointerDownEvent e)
