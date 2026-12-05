@@ -4,28 +4,27 @@ by Alpine Labs
 A ski resort designer on real mountains, built from U.S. Geological Survey lidar.
 
 
-NEW IN 0.3.4
+NEW IN 0.3.5
 
-- Weather you can see: clouds and a cloud deck, valley fog, sun rays, falling snow and rain, travelling storm
-  fronts, cloud shadows, trees that lean in the wind. Settings > Weather turns the picture, or parts of it, off.
-- Live snow: every 8 m of the mountain gets its own snow from the weather. It falls, settles, drifts and melts
-  faster on sunny faces. Shift+9 shows snow depth and Shift+0 the snow conditions, with a legend.
-- Trails open by their snow: each hour a trail is rated Covered, Marginal or Bare, and closes without a skiable
-  line. Skiers wear the snow; moguls and ice build where runs aren't groomed.
-- The trail card shows Conditions, Cover, Snow rating and the surface, with an Auto / Open / Closed switch.
-  Analysis > Trails shows Conditions, and Status says why a trail is closed.
-- Lakes freeze and thaw, each by its depth, and carry snow on their ice.
-- Ponds and dams (Toolbox > Snowmaking): build them with a live preview at full pool. Lakes, streams, ponds and
-  dams have cards and names, and ponds fill through the season.
-- Snowmaking network: pump houses, water lines, boosters, hydrants and guns, with Check network and the pipe
-  pressure layer. The guns don't make snow yet.
-- Gondola: the Sessellift G8 eight-seat cabin. Guests ride gondolas up and down.
-- Grooming (Analysis > Grooming): buy groomers under Equipment, choose how each trail is groomed, and see tonight's
-  plan, hours and cost. A new resort starts with no groomers; saves from 0.3.3 are given a fleet.
+- Snow looks its type: powder, groomed, hard pack, ice and spring snow each have their own colour and shine, and
+  corduroy reads from far away. Each trail's snow is drawn metre by metre.
+- Moguls grow on steep runs that aren't groomed; groomers flatten them and fresh snow fills them.
+- Thin snow breaks into ragged patches, deep snow smooths over rough ground, and snow sinks into wells round trees.
+- Place buildings: the groomer garage and patrol hut, pump houses and boosters, with a preview, turning, levelling
+  and a graded pad. Click a placed building for Move and Remove.
+- Lift terminals come with their operator hut; fixed-grip tops get an unload ramp, stop gate and pedestal.
+- Building lamps and windows glow after dark, and a lift's hut stays lit while it runs.
+- A bolder look for every building and lift chair.
+- Grass follows the land and the season; grass on trails needs more snow before a trail counts as covered.
+- Broadleaf trees in the forests (no leaves yet).
+- Lift lines queue in winding lanes clear of the trees.
+- Skipping ahead is faster, with a progress window and Cancel.
 - Opening your mountain: the season still starts from the developer panel. Build a lift and a trail down from it,
   press F1 and click Start the season.
-- Fixed: a save with lifts or trails keeps its clock when opened with Continue or Load, and a save with a dam opens.
-- Saves from 0.3.3 open. Saves made in 0.3.4 don't open in 0.3.3.
+- Fixed: reopened saves keep their trail snow; saves made during a groomers' night plan reopen; no false crash
+  notice; typing and renames in every form; tooltips; towers lean and line up by default; Ctrl+wheel brush size;
+  terminals clear of snow; fewer stutters.
+- Saves from 0.3.4 open. Saves made in 0.3.5 don't open in 0.3.4. Snow guns don't make snow yet.
 
 
 INSTALLING THE GAME
