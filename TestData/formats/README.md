@@ -129,6 +129,13 @@ reads: a version number, and a name for the greyed library row.
   groomer garage and a ski patrol hut turned 37.5°. v1 to v18 saves migrate with no buildings. `SaveFileTests` checks that
   the writer reproduces it byte for byte. (No v18-save entry was written; v18 is the v17 save plus `Mowing`.)
 
+- **`v20-save/Saves/5792676e513f5302/save-001/`** is the same save in format v20 (task 4.16: HY-11 and SM-02 v4): the v19
+  save with each snowmaking pipe's `FromSide` and `ToSide` (`"discharge"` or `"inlet"`) and each trail's and shaped
+  trail's `MakeSnow` (`"on"` or `"off"`), `SnowPriority` (1 to 5) and `SnowTargetIn` (12, 18, 24, 36 or 48) after its
+  `Mowing`. Here one run makes no snow and one shaped trail runs at priority 1 to 36 in. v1 to v19 saves migrate with every
+  pipe end on its house's discharge, every trail on (priority 3, 24 in), and a pump house over the floor cap trimmed.
+  `SaveFileTests` checks that the writer reproduces it byte for byte.
+
 - **`v3-package/`** is a package manifest in format v3 (task 4.14, WS-08, LK-10): the `v2-package` manifest plus a
   `Water` entry and its `water.json`: `streams`, the OSM stream lines (way, class, name, width and whether OSM gave it,
   Albers points), and `names`, each named OSM water area with a point inside it (which names the lake under it). The

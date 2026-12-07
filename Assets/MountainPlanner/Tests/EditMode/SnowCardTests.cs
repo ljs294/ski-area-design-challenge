@@ -142,8 +142,8 @@ namespace MountainPlanner.Tests
             var gun = SnowCards.For(n.Network(), sol, cut.Id, 0, null, false).Value;
             Assert.That(Row(gun, "Now"), Is.EqualTo("no water reaches its hydrant"));
             Assert.That(Row(gun, "Pressure"), Is.Null, "a cut-off gun shows no pressure");
-            Assert.That(Row(gun, "Stage"), Is.Null);
-            StringAssert.StartsWith("stage ", Row(gun, "Would run at"));
+            Assert.That(Row(gun, "Step"), Is.Null);
+            StringAssert.StartsWith("step ", Row(gun, "Would run at"));
             var card = SnowCards.For(n.Network(), sol, pump.Id, 0, null, false).Value;
             Assert.That(Row(card, "Status"), Is.EqualTo("faces away from the water: flip it"));
             Assert.That(Row(SnowCards.For(n.Network(), sol, above.Id, 0, null, false).Value, "Pressure"), Is.EqualTo("no water reaches it"));

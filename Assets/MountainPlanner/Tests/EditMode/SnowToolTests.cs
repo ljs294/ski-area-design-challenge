@@ -92,6 +92,8 @@ namespace MountainPlanner.Tests
                     return new SourceNear(Pond, "Pond 1", new PointMm(Math.Min(p.X, PondWater.X), p.Y), d, true);
                 };
                 c.SetSnowCheck = on => _checkOn = on;
+                // SM-02 v5: a trail with Make snow off east of x = 60 m (its guns' patches land east of the gun).
+                c.OffTrailUnderGun = (p, aim, model) => _offTrailEast && p.X > 60_000 ? "Gun Run" : null;
                 return c;
             }, _ => { });
         }
@@ -166,12 +168,14 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
-        public void HY01_APumpHouseStandsBesideItsSourceNotFarFromIt()
+        public void HY01_APumpHouseStandsBesideItsSourceOrIsPipeFed()
         {
+            // HY-11 (task 4.16): 160 m from the shore is past the 300 ft reach, so the house is a pipe-fed booster, not refused.
             Assert.That(_host.Choose(PumpHouseTool.ToolId), Is.True);
-            Click(100, 0);   // 160 m from the shore: too far
-            Assert.That(((PumpHouseTool)_host.Active).Reviewing, Is.False);
-            Assert.That(_host.Active.HasWork, Is.False, "refused: still on its centre");
+            Click(100, 0);
+            var far = (PumpHouseTool)_host.Active;
+            Assert.That(far.Reviewing, Is.True);
+            Assert.That(far.Source, Is.EqualTo(0UL), "no water in reach: fed by a pipe at its inlet");
             _host.Close();
             var h = BuildHouse();
             Assert.That(h.Source, Is.EqualTo(Pond));
@@ -244,7 +248,7 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
-        public void SG04_GunsHookToTheNearestFreeHydrantAndStartOn()
+        public void SG04_GunsHookToTheNearestFreeHydrantAndStartOnAuto()
         {
             BuildHouse();
             BuildLine();
@@ -253,7 +257,7 @@ namespace MountainPlanner.Tests
             Click(hydrant.At.X / 1000f + 1, hydrant.At.Y / 1000f - 4);
             var gun = Net.Guns.Single();
             Assert.That(gun.Hydrant, Is.EqualTo(hydrant.Id));
-            Assert.That(gun.Override, Is.EqualTo(GunOverride.On), "new guns are On until 4.16's schedules");
+            Assert.That(gun.Override, Is.EqualTo(GunOverride.Auto), "new guns run by their trail's schedule (4.16 commit 3)");
             Assert.That(gun.Model, Is.EqualTo(GunModel.Stick20));
             // Fill hydrants: a gun beside every free hydrant of the line, in one step.
             var tool = (SnowGunTool)_host.Active;
@@ -270,6 +274,55 @@ namespace MountainPlanner.Tests
             Assert.That(_design.Submit(off, null).Accepted, Is.True);
             Assert.That(Net.Guns.All(g => g.Override == GunOverride.Off), Is.True);
             Assert.That(_design.Revision, Is.EqualTo(rev + 1));
+        }
+
+        bool _offTrailEast;
+
+        [Test]
+        public void SM02_ANewGunOnATrailWithMakeSnowOffStartsOff()
+        {
+            BuildHouse();
+            BuildLine();
+            _offTrailEast = true;
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            var hydrants = Net.Nodes.Where(n => n.Kind == SnowNodeKind.Hydrant).OrderBy(n => n.At.X).ToList();
+            var west = hydrants.First(h => h.At.X < 60_000);
+            var east = hydrants.Last(h => h.At.X > 60_000);
+            Click(west.At.X / 1000f + 1, west.At.Y / 1000f - 4);
+            Click(east.At.X / 1000f + 1, east.At.Y / 1000f - 4);
+            Assert.That(Net.Guns.Single(g => g.Hydrant == west.Id).Override, Is.EqualTo(GunOverride.Auto), "on no off trail: the New guns setting");
+            Assert.That(Net.Guns.Single(g => g.Hydrant == east.Id).Override, Is.EqualTo(GunOverride.Off), "its trail has Make snow off: starts Off");
+            // Fill hydrants: each gun by its own trail, one step.
+            var tool = (SnowGunTool)_host.Active;
+            tool.Choose(GunModel.Stick20, 1);
+            Click(50, 0);
+            Assert.That(Net.Guns.Where(g => g.At.X > 60_000).All(g => g.Override == GunOverride.Off), Is.True);
+            Assert.That(Net.Guns.Where(g => g.At.X < 60_000).All(g => g.Override == GunOverride.Auto), Is.True);
+            _offTrailEast = false;
+        }
+
+        [Test]
+        public void TheGunInHandTurnsWithCtrlWheelLikeABuilding()
+        {
+            // Task 4.16 (owner 2026-12-02: "make it so I can rotate placing guns like buildings").
+            BuildHouse();
+            BuildLine();
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            var tool = (SnowGunTool)_host.Active;
+            var hydrants = Net.Nodes.Where(n => n.Kind == SnowNodeKind.Hydrant).OrderBy(n => n.At.X).ToList();
+            Click(hydrants[2].At.X / 1000f + 1, hydrants[2].At.Y / 1000f - 4);
+            int across = Net.Guns.Single().AimCentideg;
+            // One Ctrl+wheel notch up: 15° anticlockwise seen from above, as a building turns (BP-03).
+            var turn = At(hydrants[3].At.X / 1000f + 1, hydrants[3].At.Y / 1000f - 4);
+            turn.TurnNotches = 1;
+            _host.Tick(turn);
+            Assert.That(tool.TurnCentideg, Is.EqualTo(36_000 - PlaceBuildingTool.NotchCentideg));
+            Click(hydrants[3].At.X / 1000f + 1, hydrants[3].At.Y / 1000f - 4);
+            var second = Net.Guns.Single(g => g.Hydrant == hydrants[3].Id);
+            Assert.That(second.AimCentideg, Is.EqualTo((across - PlaceBuildingTool.NotchCentideg + 36_000) % 36_000), "the same side, turned 15°");
+            // Fill turns every gun it adds the same way.
+            tool.Choose(GunModel.Stick20, 1);
+            Assert.That(tool.TurnCentideg, Is.EqualTo(36_000 - PlaceBuildingTool.NotchCentideg), "the turn holds while the tool is armed");
         }
 
         [Test]

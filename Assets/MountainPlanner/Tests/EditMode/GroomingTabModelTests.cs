@@ -186,6 +186,11 @@ namespace MountainPlanner.Tests
             m = GroomingTabModel.Build(v, 6, Trails(), RowOfK, new GroomCrews(GroomCrews.Auto, 2, 1), new HashSet<string>(), false, 18 * 3600);
             Assert.That(m.DayColumn, Is.True);
             Assert.That((m.CrewsPinned, m.CrewsLine), Is.EqualTo((true, "Crews: set by you")));
+
+            // GO-03 v3 (owner 2026-12-02, finding F5): a closed trail is the day shift's work, so the column shows for it.
+            var closed = Night();
+            closed.AnyClosed = true;
+            Assert.That(Build(closed).DayColumn, Is.True);
         }
 
         [Test]

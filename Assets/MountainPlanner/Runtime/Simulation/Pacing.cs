@@ -14,7 +14,7 @@ namespace MountainPlanner.Simulation
     public sealed class Pacing
     {
         /// <summary>The table's layout version: a new or renamed entry bumps it.</summary>
-        public const int Version = 18;   // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
+        public const int Version = 19;   // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
                                         // 4: task 4.13's confidence speed (GU-10 v2)
                                         // 5: task 4.05's weather (WX-17 v2, WX-28 v2, WX-29, WX-34 v2, WX-35, WX-36 v2, WX-39)
                                         // 6: task 4.05 PR B2's weather over the map (WX-35, WX-39) and PR C's forecast (WX-05 v3, WX-41)
@@ -29,6 +29,7 @@ namespace MountainPlanner.Simulation
                                         // 17: task 4.08's machine made snow (SN-13 v2, QualityBase's eleventh) and the groomed finish (SN-14 v4, GroomsToMachine); provisional after 4.29 PR A's 16 (0.0 2026-11-23)
                                         // 15: task 4.25 PR B's transit and report at opening (GO-15, GO-16 v2, GroomTransitKmh, GroomPassMm, GroomWinchSharePermille, SkipLandsBeforeOpenMinutes 0, GO-03 v2's equal shifts with GroomSwingEndHour retired; cleared by 0.0 2026-11-21)
                                         // 16: task 4.29's trail grass and mowing (SN-35, SN-36, SN-37; CoverNaturalMm became CoverNaturalBaseMm + GrassCoverMm)
+                                        // 19: task 4.16's guns making snow (SG-03 v2 GunWindLimitMph, SG-05 v2 GunSnowDensityKg; 0.0 2026-12-01; SN-23 v5 a push's GroomReachMm 60960 and GroomBlend 1000; commit 3's SM-02 v4 AutoStartUnderTenthsF, WetBulbJitterTenthsF, TargetSharePermille, TargetRestartPermille)
                                         // 18: task 4.08 B2a's moguls (SN-17 v4: by the pitch along the trail, the snow's hardness and finish, filled by new snow's depth; MogulGrade, MogulSoftPermille and MogulHardPermille retired) and SN-14 v4's IcePasses (0.0 2026-11-26)
 
         public static Pacing Default => _default ??= new Pacing(null);
@@ -357,6 +358,15 @@ namespace MountainPlanner.Simulation
         public readonly int SolveLatencyTicks, MaxResolves;
         /// <summary>HY-07: the pipe's pressure class (psi): a warning above 80 %, the pumps throttle above it.</summary>
         public readonly int PipeClass;
+        /// <summary>SG-05 v2 (task 4.16): a gun's new snow's density, kg/m³; SG-03 v2: above this wind (mph) a gun's snow
+        /// blows off the trail and it stops.</summary>
+        public readonly int GunSnowDensityKg, GunWindLimitMph;
+        /// <summary>SM-02 v4 (task 4.16 commit 3): an Auto gun starts this far under its model's start wet bulb (tenths of
+        /// a °F) and runs until it is above its start; each hydrant's wet bulb is read ± a keyed jitter up to this (tenths).</summary>
+        public readonly int AutoStartUnderTenthsF, WetBulbJitterTenthsF;
+        /// <summary>SM-02 v4: a trail's target is met when this share (‰) of its painted cells hold the target depth; its guns
+        /// start again once the share falls under the restart share (‰).</summary>
+        public readonly int TargetSharePermille, TargetRestartPermille;
         // ---- Trail snow (task 4.07 B1 part 2a: SN-03 v3, SN-14 v3, SN-17, SN-23 v3, SN-24 v3, SN-30 v2) ----
 
         /// <summary>SN-03 v3: the most fine cells a resort's trails get; the fine size steps 1, 2, 4 m to fit.</summary>
@@ -386,7 +396,9 @@ namespace MountainPlanner.Simulation
         /// <summary>SN-23 v3: a pass evens depth within this reach along the centreline (mm), by this share (‰), and packs toward
         /// this density (kg/m³) by this share of the gap (‰); not where the snow is under this depth or a strip narrower than
         /// this (mm: the groomer would tear it to mud, owner 2026-11-18), nor over this depth; this many groomings in a row
-        /// harden it. (4.07's nightly hour went with task 4.25: the shifts say when.)</summary>
+        /// harden it. (4.07's nightly hour went with task 4.25: the shifts say when.) SN-23 v5 (task 4.16, owner 2026-12-01: "a
+        /// grooming push should smooth the snow out to an even thickness"): the reach and blend are a push's (200 ft, all the
+        /// way), and a push works snow of any depth and spreads onto thin and bare cells; the floor and limit are a till's.</summary>
         public readonly int GroomReachMm, GroomBlend, GroomedDensity, GroomPack, GroomMinDepthMm, GroomMinWidthMm, GroomMaxDepthMm,
                             GroomsToHard;
         /// <summary>SN-14 v4 (task 4.08): from this grooming in a row the snow is machine groomed (before it, packed powder).</summary>
@@ -706,6 +718,12 @@ namespace MountainPlanner.Simulation
             SolveLatencyTicks = Int(map, nameof(SolveLatencyTicks), 0, 100);
             MaxResolves = Int(map, nameof(MaxResolves), 0, 100);
             PipeClass = Int(map, nameof(PipeClass), 100, 5000);
+            GunSnowDensityKg = Int(map, nameof(GunSnowDensityKg), 100, 917);
+            GunWindLimitMph = Int(map, nameof(GunWindLimitMph), 1, 200);
+            AutoStartUnderTenthsF = Int(map, nameof(AutoStartUnderTenthsF), 0, 100);
+            WetBulbJitterTenthsF = Int(map, nameof(WetBulbJitterTenthsF), 0, 50);
+            TargetSharePermille = Int(map, nameof(TargetSharePermille), 1, 1000);
+            TargetRestartPermille = Int(map, nameof(TargetRestartPermille), 0, 1000);
             FineCellCap = Int(map, nameof(FineCellCap), 1, 50_000_000);
             PackedMeltFloor = Int(map, nameof(PackedMeltFloor), 0, 1000);
             WearPerPassUm = Int(map, nameof(WearPerPassUm), 0, 10_000);
@@ -1055,6 +1073,12 @@ namespace MountainPlanner.Simulation
             E(nameof(SolveLatencyTicks), "5"),
             E(nameof(MaxResolves), "10"),
             E(nameof(PipeClass), "1000"),
+            E(nameof(GunSnowDensityKg), "400"),
+            E(nameof(GunWindLimitMph), "25"),
+            E(nameof(AutoStartUnderTenthsF), "10"),
+            E(nameof(WetBulbJitterTenthsF), "5"),
+            E(nameof(TargetSharePermille), "750"),
+            E(nameof(TargetRestartPermille), "650"),
             E(nameof(FineCellCap), "2000000"),
             E(nameof(PackedMeltFloor), "750"),
             E(nameof(WearPerPassUm), "5"),
@@ -1082,8 +1106,8 @@ namespace MountainPlanner.Simulation
             E(nameof(HardPasses), "800"),
             E(nameof(CrustPasses), "200"),
             E(nameof(IcePasses), "800"),
-            E(nameof(GroomReachMm), "15240"),
-            E(nameof(GroomBlend), "700"),
+            E(nameof(GroomReachMm), "60960"),
+            E(nameof(GroomBlend), "1000"),
             E(nameof(GroomedDensity), "400"),
             E(nameof(GroomPack), "600"),
             E(nameof(GroomMinDepthMm), "305"),

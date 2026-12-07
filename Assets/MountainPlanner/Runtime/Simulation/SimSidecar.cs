@@ -54,10 +54,16 @@ namespace MountainPlanner.Simulation
     /// share packs the network nodes from and to, each +1), a trail's share done is negative when its groomer started at
     /// the foot, and a row may be NoRoute. A v13 sidecar reads as before (no drives, every share from the head).
     /// v16 (task 4.08) keeps v15's bytes and widens what they hold: a snow cell's type may be 11, machine made (SN-13 v2).
+    /// v17 (task 4.16) appends the gun block: the gun count, per gun its id, snow landed this season and tonight (mL), water
+    /// drawn (thousandths of a gallon), water waiting to land (mL), its fraction of a mL (×10⁹) and hours run; the waiting
+    /// water's wind (mph, centidegrees to), whether any waits, the season it counts, and the guns' ledger (six i64, mL).
     /// </summary>
     public static class SimSidecar
     {
-        public const int Version = 16;
+        public const int Version = 17;
+        /// <summary>The first version with the gun block (task 4.16, SG-05 v2: each gun's snow, water and hours, the water
+        /// waiting to land, the guns' ledger; cleared by 0.0 2026-12-01).</summary>
+        public const int GunsVersion = 17;
         /// <summary>The first version whose snow may hold machine made (SnowType.MM, task 4.08; provisional after 4.29 PR A's 15,
         /// 0.0 2026-11-23). The bytes are laid out as v15's.</summary>
         public const int MachineMadeVersion = 16;

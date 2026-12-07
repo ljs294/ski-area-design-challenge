@@ -48,8 +48,11 @@ namespace MountainPlanner.Domain.Snowmaking
         ShortOfPressure,
         /// <summary>Dropped for air (HY-09 18).</summary>
         ShortOfAir,
-        /// <summary>No water reaches it (no hydrant, no route, a closed valve, its sources at their floors).</summary>
+        /// <summary>No water reaches it (no hydrant, no route, a closed valve).</summary>
         NoWater,
+        /// <summary>Task 4.16 round 2: every source its line draws on is at its floor (a pond's minimum pool, a lake's
+        /// drawdown limit), so its intakes are shut; it runs again when one refills.</summary>
+        SourceLow,
     }
 
     public enum PumpState : byte { Off, Boosting, PowerLimited, Throttled, NoForwardFlow }
@@ -128,6 +131,7 @@ namespace MountainPlanner.Domain.Snowmaking
 
             // The water: heads at each source's surface; intakes on sources at their floor shut, outlets into full ponds shut.
             var wetComponent = new bool[g.ComponentHasWater.Length];
+            var lowComponent = new bool[g.ComponentHasWater.Length];
             var noted = new HashSet<ulong>();
             for (int k = 0; k < g.LinkCount; k++)
             {
@@ -140,6 +144,7 @@ namespace MountainPlanner.Domain.Snowmaking
                 bool shut = kind == HLinkKind.Intake ? !lv.Supplying : lv.Full;
                 s.ForceShut(k, shut);
                 if (kind == HLinkKind.Intake && !shut) wetComponent[g.Component[water]] = true;
+                if (kind == HLinkKind.Intake && shut && src != 0) lowComponent[g.Component[water]] = true;
                 if (kind == HLinkKind.Intake && shut && src != 0 && noted.Add(src))
                     Diagnostics.Add(lv.IsLake
                         ? new SnowDiagnostic(17, g.LinkDesign[k], "The lake is at its drawdown limit: its intake is shut.")
@@ -154,19 +159,19 @@ namespace MountainPlanner.Domain.Snowmaking
                 GunPsi[i] = double.NaN;
                 GunStages[i] = default;
                 if (!a.Wanted) { GunStates[i] = GunState.Idle; continue; }
-                var stage = GunCatalog.StageAt(a.WetBulbTenthsF);
+                var spec = GunCatalog.Spec(g.Guns[i].Model);
+                var stage = spec.StepAt(a.WetBulbTenthsF);
                 bool warm = stage.IsNone;
                 if (warm && !a.Forced) { GunStates[i] = GunState.TooWarm; continue; }
-                GunStages[i] = warm ? GunCatalog.Forced : stage;
+                GunStages[i] = warm ? spec.Forced : stage;
                 int node = g.GunNode[i];
                 if (node < 0 || blockedGun.Contains(g.Guns[i].Id) || !wetComponent[g.Component[node]])
                 {
-                    GunStates[i] = GunState.NoWater;
+                    GunStates[i] = node >= 0 && !blockedGun.Contains(g.Guns[i].Id) && lowComponent[g.Component[node]] ? GunState.SourceLow : GunState.NoWater;
                     continue;
                 }
                 GunStates[i] = warm ? GunState.RunningWarm : GunState.Running;
                 _active[i] = true;
-                if (warm) Diagnostics.Add(new SnowDiagnostic(20, g.Guns[i].Id, "Forced on while too warm: it draws water and makes no snow."));
             }
 
             // SG-06: each component's compressors feed its guns; over the supply, guns drop in SG-07's order.
@@ -209,7 +214,7 @@ namespace MountainPlanner.Domain.Snowmaking
                 {
                     // Out of re-solves: any gun still short shuts off without another solve (HY-08).
                     for (int i = 0; i < g.Guns.Length; i++)
-                        if (_active[i] && s.GradePsi(g.GunNode[i]) < GunCatalog.MinPsi - 1e-6) { _active[i] = false; GunStates[i] = GunState.ShortOfPressure; }
+                        if (_active[i] && s.GradePsi(g.GunNode[i]) < MinPsiOf(i) - 1e-6) { _active[i] = false; GunStates[i] = GunState.ShortOfPressure; }
                     break;
                 }
                 // HY-07: a pump that pushes its network over the pipe class throttles to it.
@@ -220,7 +225,7 @@ namespace MountainPlanner.Domain.Snowmaking
                     if (!_active[i]) continue;
                     double psi = s.GradePsi(g.GunNode[i]);
                     GunPsi[i] = psi;
-                    if (psi < GunCatalog.MinPsi - 1e-6) _short.Add(i);
+                    if (psi < MinPsiOf(i) - 1e-6) _short.Add(i);
                 }
                 if (_short.Count == 0) break;
                 // SG-07: shed the short guns in order, half of them a round (all of them on the last), then solve again.
@@ -286,7 +291,11 @@ namespace MountainPlanner.Domain.Snowmaking
             {
                 if (g.GunNode[i] >= 0) GunPsi[i] = s.GradePsi(g.GunNode[i]);
                 if (GunStates[i] == GunState.ShortOfPressure)
-                    Diagnostics.Add(new SnowDiagnostic(12, g.Guns[i].Id, $"Short of pressure: needs {GunCatalog.MinPsi} psi, has {Math.Max(0, GunPsi[i]):0}."));
+                    Diagnostics.Add(new SnowDiagnostic(12, g.Guns[i].Id, $"Short of pressure: needs {MinPsiOf(i)} psi, has {Math.Max(0, GunPsi[i]):0}."));
+                // Task 4.16 (owner's first test, 2026-12-01): one reason a gun: "too warm" only for a forced gun still running
+                // after the air and the pressure (a gun short of either is listed for that alone).
+                else if (GunStates[i] == GunState.RunningWarm)
+                    Diagnostics.Add(new SnowDiagnostic(20, g.Guns[i].Id, "Forced on while too warm: it draws water and makes no snow."));
             }
             for (int k = 0; k < g.LinkCount; k++)
             {
@@ -324,6 +333,9 @@ namespace MountainPlanner.Domain.Snowmaking
                 }
             }
         }
+
+        /// <summary>SG-02 v2: gun <paramref name="i"/>'s least pressure, by its model.</summary>
+        public int MinPsiOf(int i) => GunCatalog.Spec(Graph.Guns[i].Model).MinPsi;
 
         public double VelocityFt(int link) => HydraulicGraph.VelocityFtS(Solver.Q[link], Graph.DiameterIn[link]);
     }

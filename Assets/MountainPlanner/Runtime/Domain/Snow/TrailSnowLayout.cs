@@ -139,10 +139,11 @@ namespace MountainPlanner.Domain.Snow
         /// <summary>
         /// Lays the fine field over <paramref name="trails"/> on the 8 m grid (<paramref name="gridWidth"/> ×
         /// <paramref name="gridHeight"/> cells from the south-west corner at the origin, design mm). The fine size is
-        /// the finest of 1, 2 and 4 m whose cells fit <paramref name="fineCellCap"/>.
+        /// the finest of 1, 2 and 4 m whose cells fit <paramref name="fineCellCap"/>. <paramref name="extraCells"/> (task 4.16,
+        /// the guns' aprons): more 8 m cells to split, owned by no trail; none gives the same layout byte for byte.
         /// </summary>
         public static TrailSnowLayout Build(int gridWidth, int gridHeight, long originXMm, long originYMm,
-            IReadOnlyList<TrailSnowInput> trails, int fineCellCap, ulong networkHash = 0)
+            IReadOnlyList<TrailSnowInput> trails, int fineCellCap, ulong networkHash = 0, IReadOnlyList<int> extraCells = null)
         {
             if (gridWidth <= 0 || gridHeight <= 0) throw new ArgumentException("An empty grid.");
             int n = trails?.Count ?? 0;
@@ -183,6 +184,15 @@ namespace MountainPlanner.Domain.Snow
             pairs.Sort();
             var blocks = new List<int>();
             foreach (long p in pairs) { int c = (int)(p >> 16); if (blocks.Count == 0 || blocks[blocks.Count - 1] != c) blocks.Add(c); }
+            if (extraCells != null && extraCells.Count > 0)
+            {
+                // Task 4.16: the aprons join the trails' cells, sorted, each once (a cell with no trail gets no owner below).
+                foreach (int c in extraCells) if (c >= 0 && c < gridWidth * gridHeight) blocks.Add(c);
+                blocks.Sort();
+                int m = 0;
+                for (int k = 0; k < blocks.Count; k++) if (m == 0 || blocks[m - 1] != blocks[k]) blocks[m++] = blocks[k];
+                blocks.RemoveRange(m, blocks.Count - m);
+            }
             L.BlockCell = blocks.ToArray();
 
             // 2. One fine size for the whole resort.

@@ -46,9 +46,9 @@ namespace MountainPlanner.Tests.Snowmaking
             var s = Run(n, Cold, out bool ok);
             Assert.That(ok, Is.True);
             Assert.That(s.GunStates, Is.All.EqualTo(GunState.Running));
-            Assert.That(s.DemandGpm, Is.EqualTo(20 * 48));
-            Assert.That(s.GunPsi.Min(), Is.GreaterThan(GunCatalog.MinPsi));
-            Assert.That(s.AirDrawn[0], Is.EqualTo(20 * 16));
+            Assert.That(s.DemandGpm, Is.EqualTo(20 * 58), "step 5 of the 20 ft stick's six at 10 °F");
+            Assert.That(s.GunPsi.Min(), Is.GreaterThan(GunCatalog.Spec(GunModel.Stick20).MinPsi));
+            Assert.That(s.AirDrawn[0], Is.EqualTo(20 * 8), "8 cfm at every step");
         }
 
         /// <summary>
@@ -66,7 +66,7 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(shed, Is.GreaterThan(0));
             Assert.That(s.Resolves, Is.LessThanOrEqualTo(SnowSolve.DefaultMaxResolves));
             for (int i = 0; i < s.GunStates.Length; i++)
-                if (s.GunStates[i] == GunState.Running) Assert.That(s.GunPsi[i], Is.GreaterThanOrEqualTo(GunCatalog.MinPsi - 1e-6));
+                if (s.GunStates[i] == GunState.Running) Assert.That(s.GunPsi[i], Is.GreaterThanOrEqualTo(GunCatalog.Spec(GunModel.Stick20).MinPsi - 1e-6));
             // The guns shed are the far ones: every running gun is nearer the house than every shed one.
             var g = s.Graph;
             double nearestShed = Enumerable.Range(0, g.Guns.Length).Where(i => s.GunStates[i] == GunState.ShortOfPressure).Min(i => g.FromWaterFt[g.GunNode[i]]);
@@ -75,16 +75,16 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(Has(s, 12), Is.True);
         }
 
-        /// <summary>SG-06 v2: a 500 cfm compressor runs eight guns at 56 cfm (stage 2); the rest drop for air (HY-09 18).</summary>
+        /// <summary>SG-06 v2: a 100 cfm compressor runs twelve guns at 8 cfm (SG-01 v2); the rest drop for air (HY-09 18).</summary>
         [Test]
         public void AirLimitsTheGuns()
         {
-            var (n, _, _, _) = Line(20, cfm: 500);
+            var (n, _, _, _) = Line(20, cfm: 100);
             var s = Run(n, Mild, out bool ok);
             Assert.That(ok, Is.True);
-            Assert.That(s.GunStates.Count(x => x == GunState.Running), Is.EqualTo(8));
-            Assert.That(s.GunStates.Count(x => x == GunState.ShortOfAir), Is.EqualTo(12));
-            Assert.That(s.AirDrawn[0], Is.EqualTo(8 * 56));
+            Assert.That(s.GunStates.Count(x => x == GunState.Running), Is.EqualTo(12));
+            Assert.That(s.GunStates.Count(x => x == GunState.ShortOfAir), Is.EqualTo(8));
+            Assert.That(s.AirDrawn[0], Is.EqualTo(12 * 8));
             Assert.That(Has(s, 18), Is.True);
         }
 
@@ -273,7 +273,7 @@ namespace MountainPlanner.Tests.Snowmaking
             n.Floors[Pond] = true;
             var s = Run(n, Cold, out _);
             Assert.That(Has(s, 16), Is.True);
-            Assert.That(s.GunStates, Is.All.EqualTo(GunState.NoWater));
+            Assert.That(s.GunStates, Is.All.EqualTo(GunState.SourceLow), "task 4.16: a dry source is its own reason, not a closed valve");
         }
 
         [Test]
@@ -288,10 +288,11 @@ namespace MountainPlanner.Tests.Snowmaking
             var s = new SnowSolve(g);
             s.Run(SnowNet.Asks(g, Cold), src => new SourceLevel(0, false, false, true));
             Assert.That(s.Diagnostics.Any(d => d.Code == 17), Is.True);
+            Assert.That(s.GunStates, Is.All.EqualTo(GunState.SourceLow));
         }
 
         [Test]
-        public void D18_ShortOfAir() => Assert.That(Has(Run(Line(20, cfm: 500).n, Mild, out _), 18), Is.True);
+        public void D18_ShortOfAir() => Assert.That(Has(Run(Line(20, cfm: 100).n, Mild, out _), 18), Is.True);
 
         [Test]
         public void D19_ValveIsolates()
@@ -311,7 +312,7 @@ namespace MountainPlanner.Tests.Snowmaking
             var s = Run(n, Warm, out _);
             Assert.That(Has(s, 20), Is.True);
             Assert.That(s.GunStates, Is.All.EqualTo(GunState.RunningWarm));
-            Assert.That(s.DemandGpm, Is.EqualTo(2 * 18));
+            Assert.That(s.DemandGpm, Is.EqualTo(2 * 12), "the 20 ft stick's first step");
         }
 
         /// <summary>SG-01: Auto guns above 28 °F wet bulb take nothing (only forced ones run warm).</summary>
@@ -327,6 +328,57 @@ namespace MountainPlanner.Tests.Snowmaking
             s.Run(asks, n.Level);
             Assert.That(s.GunStates, Is.All.EqualTo(GunState.TooWarm));
             Assert.That(s.DemandGpm, Is.Zero);
+        }
+
+        /// <summary>
+        /// Finding F7 (owner 2026-12-02: "Making a branch snowmaking water line is impossible"): a branch joins another
+        /// line's junction or hydrant, and lines compile in ID order (a keyed hash), so the branch comes before its host
+        /// about half the time. The compile used to throw then; a tap's node is now made by whichever line needs it first.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ABranchCompilesWhicheverLineComesFirst(bool branchesFirst)
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            SnowId early1 = n.Id(), early2 = n.Id();   // IDs below every later one
+            var house = n.House(0, 0, Pond, PumpSpec.House);
+            var end = n.Node(SnowNodeKind.Junction, 600, 0);
+            var host = n.Pipe(house, end, 8);
+            var tee = n.Tap(SnowNodeKind.Junction, host, 200, 0);
+            var hydrant = n.Tap(SnowNodeKind.Hydrant, host, 400, 0);
+            var a = n.Node(SnowNodeKind.Hydrant, 200, 300);
+            var b = n.Node(SnowNodeKind.Hydrant, 400, 300);
+            // One branch leaves the mid-line junction; the other ends on the hydrant.
+            n.Pipes.Add(new SnowPipe(branchesFirst ? early1 : n.Id(), "", 6, new List<PointMm> { tee.At, a.At }, tee.Id, a.Id));
+            n.Pipes.Add(new SnowPipe(branchesFirst ? early2 : n.Id(), "", 6, new List<PointMm> { b.At, hydrant.At }, b.Id, hydrant.Id));
+            n.Gun(a); n.Gun(b); n.Gun(hydrant);
+            Assert.That(n.Network().Pipes[0].Id == host.Id, Is.EqualTo(!branchesFirst), "the order under test");
+            var s = Run(n, Cold, out bool ok);
+            Assert.That(ok, Is.True);
+            Assert.That(Has(s, 23) || Has(s, 4), Is.False, "no line left unjoined, no gun without a route");
+            Assert.That(s.GunStates, Is.All.EqualTo(GunState.Running), "water reaches both branches' guns");
+        }
+
+        /// <summary>The same network gives the same pressures whichever way its IDs sort (F7).</summary>
+        [Test]
+        public void ABranchSolvesTheSameInEitherOrder()
+        {
+            double[] Psi(bool first)
+            {
+                var n = new SnowNet().Water(Pond, 0);
+                SnowId early = n.Id();
+                var house = n.House(0, 0, Pond, PumpSpec.House);
+                var end = n.Node(SnowNodeKind.Junction, 600, 0);
+                var host = n.Pipe(house, end, 8);
+                var tee = n.Tap(SnowNodeKind.Junction, host, 200, 0);
+                var a = n.Node(SnowNodeKind.Hydrant, 200, 300);
+                n.Pipes.Add(new SnowPipe(first ? early : n.Id(), "", 6, new List<PointMm> { tee.At, a.At }, tee.Id, a.Id));
+                n.Gun(a);
+                var s = Run(n, Cold, out bool ok);
+                Assert.That(ok, Is.True);
+                return s.GunPsi.Select(p => Math.Round(p, 3)).ToArray();
+            }
+            Assert.That(Psi(true), Is.EqualTo(Psi(false)));
         }
 
         sealed class NoGround : IGroundHeights

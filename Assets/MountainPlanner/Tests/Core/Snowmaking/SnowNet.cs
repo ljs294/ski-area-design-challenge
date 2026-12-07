@@ -65,17 +65,25 @@ namespace MountainPlanner.Tests.Snowmaking
             return n;
         }
 
-        public SnowGun Gun(SnowNode hydrant, GunOverride over = GunOverride.On)
+        public SnowGun Gun(SnowNode hydrant, GunOverride over = GunOverride.On, GunModel model = GunModel.Stick20, int aimCentideg = 0)
         {
-            var g = new SnowGun(Id(), GunModel.Stick20, hydrant.At, hydrant.Id, 0, over);
+            var g = new SnowGun(Id(), model, hydrant.At, hydrant.Id, aimCentideg, over);
             Guns.Add(g);
             return g;
         }
 
         public SnowNetwork Network() => SnowNetwork.From(Nodes, Pipes, Houses, Guns);
 
-        public HydraulicGraph Compile(int buryMm = 0) =>
-            HydraulicGraph.Compile(Network(), new Ground(GroundFt), buryMm, 25_000, s => LevelsMm.TryGetValue(s, out int mm) ? mm : (int?)null);
+        public HydraulicGraph Compile(int buryMm = 0, ISourceShores shores = null) =>
+            HydraulicGraph.Compile(Network(), new Ground(GroundFt), buryMm, 25_000, s => LevelsMm.TryGetValue(s, out int mm) ? mm : (int?)null, shores);
+
+        /// <summary>Task 4.16 HY-11: a pipe whose far end feeds the house's inlet.</summary>
+        public SnowPipe PipeIntoInlet(SnowNode a, SnowNode house, int diameterIn)
+        {
+            var p = Pipe(a, house, diameterIn).WithSides(PipeSide.Discharge, PipeSide.Inlet);
+            Pipes[Pipes.Count - 1] = p;
+            return p;
+        }
 
         public SourceLevel Level(ulong s) => LevelsMm.TryGetValue(s, out int mm)
             ? new SourceLevel(mm, !Floors.ContainsKey(s), false, false)

@@ -83,7 +83,10 @@ namespace MountainPlanner.Domain.Snowmaking
             return -1;
         }
 
-        /// <summary>The worst running-gun margin over <see cref="GunCatalog.MinPsi"/> (negative: some gun is short), or NaN.</summary>
+        /// <summary>A gun's least pressure, by its model (SG-02 v2).</summary>
+        public int MinPsiOf(int gun) => GunCatalog.Spec(Graph.Guns[gun].Model).MinPsi;
+
+        /// <summary>The worst running-gun margin over its model's least pressure (negative: some gun is short), or NaN.</summary>
         public float WorstMarginPsi
         {
             get
@@ -92,7 +95,7 @@ namespace MountainPlanner.Domain.Snowmaking
                 for (int i = 0; i < GunPsi.Length; i++)
                 {
                     if (GunStates[i] != GunState.Running && GunStates[i] != GunState.RunningWarm && GunStates[i] != GunState.ShortOfPressure) continue;
-                    float m = GunPsi[i] - GunCatalog.MinPsi;
+                    float m = GunPsi[i] - MinPsiOf(i);
                     if (float.IsNaN(worst) || m < worst) worst = m;
                 }
                 return worst;

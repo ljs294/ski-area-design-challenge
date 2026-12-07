@@ -58,6 +58,7 @@ namespace MountainPlanner.Domain.Design
                 w.U8((byte)line.Switch);         // shape 16 (SN-20 v4)
                 WriteGrooming(w, line.Grooming); // shape 17 (SN-22 v4)
                 w.U8((byte)line.Mowing);         // shape 18 (SN-37)
+                WriteSnowmaking(w, line.Snowmaking); // shape 20 (SM-02 v4)
             }
             w.I32(doc.Cuts.Count);    // shape 7 (NT45): the points cut on runs
             foreach (var c in doc.Cuts)
@@ -141,7 +142,7 @@ namespace MountainPlanner.Domain.Design
                 }
                 var posted = ReadPosted(r);
                 var sw = ReadSwitch(r);
-                lines[i] = new TrailLine(id, name, spans, posted, sw, ReadGrooming(r), ReadMowing(r));
+                lines[i] = new TrailLine(id, name, spans, posted, sw, ReadGrooming(r), ReadMowing(r), ReadSnowmaking(r));
             }
             var cuts = new TrailCut[r.Count(1 << 20)];
             for (int i = 0; i < cuts.Length; i++) cuts[i] = new TrailCut(new TrailId(r.U64()), r.Point());
@@ -277,6 +278,7 @@ namespace MountainPlanner.Domain.Design
             w.U8((byte)t.Switch);         // shape 16 (SN-20 v4)
             WriteGrooming(w, t.Grooming); // shape 17 (SN-22 v4)
             w.U8((byte)t.Mowing);         // shape 18 (SN-37)
+            WriteSnowmaking(w, t.Snowmaking); // shape 20 (SM-02 v4)
         }
 
         // TD-07: 0 not posted, else the band + 1.
@@ -303,6 +305,17 @@ namespace MountainPlanner.Domain.Design
             var m = (TrailMowing)r.U8();
             if (DesignRules.MowingProblem(m) != null) throw new FormatException("A trail's mowing isn't one this build knows.");
             return m;
+        }
+
+        // Shape 20 (SM-02 v4): a trail's snowmaking: Make (0 off, 1 on), priority 1-5, target inches.
+        static void WriteSnowmaking(Writer w, TrailSnowmaking s) { w.U8(s.Make ? (byte)1 : (byte)0); w.U8(s.Priority); w.U8(s.TargetIn); }
+
+        static TrailSnowmaking ReadSnowmaking(Reader r)
+        {
+            byte make = r.U8();
+            var s = new TrailSnowmaking(make == 1, r.U8(), r.U8());
+            if (make > 1 || DesignRules.SnowmakingProblem(s) != null) throw new FormatException("A trail's snowmaking isn't one this build knows.");
+            return s;
         }
 
         // Shape 17 (SN-22 v4): a trail's grooming setting, then its priority.
@@ -388,7 +401,7 @@ namespace MountainPlanner.Domain.Design
             }
             var posted = ReadPosted(r);
             var tsw = ReadSwitch(r);
-            return new Trail(id, name, stage, settings, TrailShape.FromRings(rings), head, tail, posted, tsw, ReadGrooming(r), ReadMowing(r));
+            return new Trail(id, name, stage, settings, TrailShape.FromRings(rings), head, tail, posted, tsw, ReadGrooming(r), ReadMowing(r), ReadSnowmaking(r));
         }
 
         static void WriteLift(Writer w, Lift l)

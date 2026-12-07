@@ -51,13 +51,13 @@ namespace MountainPlanner.Persistence.Saves
     /// <code>
     /// { "Version": 18, "Name", "Autosave", "SavedUtc", "GameVersion", "PackageId", "HeightsSha256",
     ///   "Design": { "Shape": 19, "Seed", "NextOrdinal",
-    ///               "Trails": [ { "Id", "Name", "Stage", "Grading", "Kind", "Clearing", "Head", "Tail", "Posted", "Switch", "Groom", "GroomPriority", "Mowing", "Outline": [ [...] ] } ],
+    ///               "Trails": [ { "Id", "Name", "Stage", "Grading", "Kind", "Clearing", "Head", "Tail", "Posted", "Switch", "Groom", "GroomPriority", "Mowing", "MakeSnow", "SnowPriority", "SnowTargetIn", "Outline": [ [...] ] } ],
     ///               "Lifts": [ { ..., "Towers": [ { "Id", "AlongMm", "HeightMm", "Kind" } ],
     ///                            "Levels": { "BottomMm", "TopMm" } or null, "Drive", "Schedule", "Hours": {...} or null, "Plate" } ],
     ///               "Strokes": [ { "Id", "Kind", "RadiusMm", "FalloffPermille", "StepMm", "StrengthPermille", "TargetMm",
     ///                              "StartMm", "StartAt", "TargetAt", "LimitMm", "ClearMm", "Dabs": [...] } ],
     ///               "Areas": [ { "Id", "Name", "Ends": [ { "Lift", "End" } ] } ],
-    ///               "TrailLines": [ { "Id", "Name", "Posted", "Switch", "Groom", "GroomPriority", "Mowing", "Spans": [ { "Piece", "From": {...}, "To": {...}, "FromMm", "ToMm" } ] } ],
+    ///               "TrailLines": [ { "Id", "Name", "Posted", "Switch", "Groom", "GroomPriority", "Mowing", "MakeSnow", "SnowPriority", "SnowTargetIn", "Spans": [ { "Piece", "From": {...}, "To": {...}, "FromMm", "ToMm" } ] } ],
     ///               "Cuts": [ { "Piece", "At" } ],
     ///               "Hours": { "OpenSecond", "LastChairSecond", "StopSecond" },
     ///               "Ponds", "Dams", "Lakes", "Streams" (v14), "Snowmaking" (v15),
@@ -157,6 +157,7 @@ namespace MountainPlanner.Persistence.Saves
                 w.WritePropertyName("Switch"); w.WriteValue(Words.Switch(line.Switch));   // v16 (SN-20 v4)
                 WriteGrooming(w, line.Grooming);                                          // v17 (SN-22 v4)
                 w.WritePropertyName("Mowing"); w.WriteValue(Words.Mowing(line.Mowing));   // v18 (SN-37)
+                WriteSnowmaking(w, line.Snowmaking);                                      // v20 (SM-02 v4)
                 w.WritePropertyName("Spans");
                 w.WriteStartArray();
                 foreach (var sp in line.Spans)
@@ -234,6 +235,24 @@ namespace MountainPlanner.Persistence.Saves
         }
 
         static TrailGrooming ReadGrooming(JObject o) => new TrailGrooming(Words.Groom(Str(o, "Groom")), Words.Priority(Str(o, "GroomPriority")));
+
+        // v20 (SM-02 v4): a trail's "MakeSnow" (on / off), "SnowPriority" (1-5) and "SnowTargetIn" (inches).
+        static void WriteSnowmaking(JsonWriter w, TrailSnowmaking s)
+        {
+            w.WritePropertyName("MakeSnow"); w.WriteValue(s.Make ? "on" : "off");
+            w.WritePropertyName("SnowPriority"); w.WriteValue((int)s.Priority);
+            w.WritePropertyName("SnowTargetIn"); w.WriteValue((int)s.TargetIn);
+        }
+
+        static TrailSnowmaking ReadSnowmaking(JObject o)
+        {
+            string make = Str(o, "MakeSnow");
+            if (make != "on" && make != "off") throw new FormatException($"A trail's MakeSnow is \"{make}\", not on or off.");
+            int p = Int(o, "SnowPriority"), t = Int(o, "SnowTargetIn");
+            var s = new TrailSnowmaking(make == "on", (byte)Math.Clamp(p, 0, 255), (byte)Math.Clamp(t, 0, 255));
+            if (p != s.Priority || t != s.TargetIn || DesignRules.SnowmakingProblem(s) != null) throw new FormatException("A trail's snowmaking isn't one this build knows.");
+            return s;
+        }
 
         // v17 (GO-01, GO-05): the groomers in number order and the crew pins (-1 Autopilot).
         static void WriteFleet(JsonWriter w, GroomFleet f)
@@ -479,6 +498,7 @@ namespace MountainPlanner.Persistence.Saves
             w.WritePropertyName("Switch"); w.WriteValue(Words.Switch(t.Switch));   // v16 (SN-20 v4)
             WriteGrooming(w, t.Grooming);                                          // v17 (SN-22 v4)
             w.WritePropertyName("Mowing"); w.WriteValue(Words.Mowing(t.Mowing));   // v18 (SN-37)
+            WriteSnowmaking(w, t.Snowmaking);                                      // v20 (SM-02 v4)
             // v8 (sections finding 7): the clearing's rings, each [x0, y0, dx1, dy1, …] on one line, deltas from the point before.
             w.WritePropertyName("Outline");
             w.WriteStartArray();
@@ -705,7 +725,7 @@ namespace MountainPlanner.Persistence.Saves
                     var so = AsObj(s);
                     spans.Add(new Span(new TrailId(HexValue(Str(so, "Piece"))), ReadAnchor(Obj(so, "From")), ReadAnchor(Obj(so, "To")), Int(so, "FromMm"), Int(so, "ToMm")));
                 }
-                lines.Add(new TrailLine(new TrailLineId(HexValue(Str(lo, "Id"))), Str(lo, "Name"), spans, Posted(lo), Words.Switch(Str(lo, "Switch")), ReadGrooming(lo), Words.Mowing(Str(lo, "Mowing"))));
+                lines.Add(new TrailLine(new TrailLineId(HexValue(Str(lo, "Id"))), Str(lo, "Name"), spans, Posted(lo), Words.Switch(Str(lo, "Switch")), ReadGrooming(lo), Words.Mowing(Str(lo, "Mowing")), ReadSnowmaking(lo)));
             }
             var cuts = new List<TrailCut>();
             foreach (var c in Arr(d, "Cuts")) { var co = AsObj(c); cuts.Add(new TrailCut(new TrailId(HexValue(Str(co, "Piece"))), Point(co, "At"))); }
@@ -764,7 +784,7 @@ namespace MountainPlanner.Persistence.Saves
             }
             var settings = new TrailSettings(Words.Grading(Str(t, "Grading")), Words.Kind(Str(t, "Kind")), Words.Clearing(Str(t, "Clearing")));
             return new Trail(new TrailId(HexValue(Str(t, "Id"))), Str(t, "Name"), Words.Stage(Str(t, "Stage")), settings, TrailShape.FromRings(rings),
-                OptPoint(t, "Head"), OptPoint(t, "Tail"), Posted(t), Words.Switch(Str(t, "Switch")), ReadGrooming(t), Words.Mowing(Str(t, "Mowing")));
+                OptPoint(t, "Head"), OptPoint(t, "Tail"), Posted(t), Words.Switch(Str(t, "Switch")), ReadGrooming(t), Words.Mowing(Str(t, "Mowing")), ReadSnowmaking(t));
         }
 
         /// <summary>A v7 trail's "Parts" (strokes and cuts), read once by the v7 → v8 step.</summary>

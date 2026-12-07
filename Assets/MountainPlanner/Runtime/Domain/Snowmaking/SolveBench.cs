@@ -13,6 +13,8 @@ namespace MountainPlanner.Domain.Snowmaking
     /// </summary>
     public static class SolveBench
     {
+        /// <summary>Each of the bench's four houses (task 4.16 HY-11: inside the floor cap).</summary>
+        public const int BenchHp = 4_000, BenchCfm = 3_000;
         public const int Columns = 11, Rows = 10, Guns = 500, WetBulbTenthsF = 100;
         public const double SpacingFt = 1000, RiseFtPerRow = 100;
         /// <summary>BG-03: a cold solve, re-solves included, within this (ms).</summary>
@@ -79,9 +81,10 @@ namespace MountainPlanner.Domain.Snowmaking
             {
                 b.LevelsMm[pond] = 0;
                 var at = Ft(c * SpacingFt, -200);
-                var h = new PumpHouse(Id(), "House", at, 0, SnowRules.HouseLengthMm, SnowRules.HouseWidthMm, pond, SnowRules.DefaultCompressorCfm, HouseFoundation.Slab);
+                // Task 4.16 HY-11: within the house's floor (40 × 4,000 + 13 × 3,000 = 199,000 of 200,000 hundredths of a sq ft).
+                var h = new PumpHouse(Id(), "House", at, 0, SnowRules.HouseLengthMm, SnowRules.HouseWidthMm, pond, BenchCfm, HouseFoundation.Slab);
                 houses.Add(h);
-                var n = new SnowNode(Id(), SnowNodeKind.House, at, houses.Count, pond, new PumpSpec(SnowRules.MaxHp, 850, 600, true), house: h.Id);
+                var n = new SnowNode(Id(), SnowNodeKind.House, at, houses.Count, pond, new PumpSpec(BenchHp, 850, 600, true), house: h.Id);
                 nodes.Add(n);
                 Pipe(n, grid[c, 0], 20);
                 pond++;

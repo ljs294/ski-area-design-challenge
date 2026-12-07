@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Domain.Snowmaking;
+using MountainPlanner.Simulation;
 
 namespace MountainPlanner.UI.Tools
 {
@@ -35,7 +36,9 @@ namespace MountainPlanner.UI.Tools
         /// a water line the click landed (its route's chainage), for the "Here" rows; <paramref name="sourceName"/> names a
         /// source by its id.
         /// </summary>
-        public static WaterCardModel? For(SnowNetwork net, SnowSolution sol, SnowId id, double atMm, Func<ulong, string> sourceName, bool pending)
+        public static WaterCardModel? For(SnowNetwork net, SnowSolution sol, SnowId id, double atMm, Func<ulong, string> sourceName, bool pending,
+                                          SimGunFigures figures = null, Func<ulong, string> trailName = null, SimGunTrails trails = null,
+                                          Func<ulong, bool?> trailMake = null)
         {
             if (net == null) return null;
             // The solve must be of this network: one of another (an edit on its way) shows no figures.
@@ -45,7 +48,7 @@ namespace MountainPlanner.UI.Tools
             var acts = new List<(string, string, bool)>();
             string hint = pending ? "Updating: these figures are the last answer." : null;
             if (net.FindPipe(id) is SnowPipe pipe) return Pipe(net, sol, pipe, atMm, key, rows, acts, hint);
-            if (net.FindGun(id) is SnowGun gun) return Gun(net, sol, gun, key, rows, acts, hint);
+            if (net.FindGun(id) is SnowGun gun) return Gun(net, sol, gun, key, rows, acts, hint, figures, trailName, trails, trailMake);
             if (net.FindHouse(id) is PumpHouse house) return House(net, sol, house, key, rows, acts, hint, sourceName);
             if (net.FindNode(id) is SnowNode node)
             {
@@ -137,6 +140,15 @@ namespace MountainPlanner.UI.Tools
             if (i > 0) acts.Add(("downsize", $"Down to {SnowRules.Diameters[i - 1]} in", false));
             acts.Add(("valvefrom", p.FromClosed ? "Open start valve" : "Close start valve", p.FromClosed));
             acts.Add(("valveto", p.ToClosed ? "Open end valve" : "Close end valve", p.ToClosed));
+            // HY-11: an end at a pump house joins its inlet or its discharge; the card swaps it.
+            foreach (var (end, side, act) in new[] { (p.From, p.FromSide, "sidefrom"), (p.To, p.ToSide, "sideto") })
+            {
+                var n = net.FindNode(end);
+                if (n == null || n.Kind != SnowNodeKind.House) continue;
+                string house = net.FindHouse(n.House)?.Name ?? "Pump house";
+                rows.Add((house, side == PipeSide.Inlet ? "into its inlet (it pumps this water)" : "from its discharge"));
+                acts.Add((act, side == PipeSide.Inlet ? "Join its discharge" : "Feed its inlet", false));
+            }
             return new WaterCardModel
             {
                 Key = key, Kind = "Water line", Name = SnowSnap.Name(p), Renamable = true, Rows = rows.ToArray(), Actions = acts.ToArray(),
@@ -154,7 +166,8 @@ namespace MountainPlanner.UI.Tools
 
         // ---------------- a gun ----------------
 
-        static WaterCardModel Gun(SnowNetwork net, SnowSolution sol, SnowGun gun, string key, List<(string, string)> rows, List<(string, string, bool)> acts, string hint)
+        static WaterCardModel Gun(SnowNetwork net, SnowSolution sol, SnowGun gun, string key, List<(string, string)> rows, List<(string, string, bool)> acts, string hint,
+                                  SimGunFigures figures, Func<ulong, string> trailName, SimGunTrails trails, Func<ulong, bool?> trailMake)
         {
             var spec = GunCatalog.Spec(gun.Model);
             var hydrant = gun.Hydrant.IsNone ? null : net.FindNode(gun.Hydrant);
@@ -162,42 +175,80 @@ namespace MountainPlanner.UI.Tools
             var state = gi >= 0 ? sol.GunStates[gi] : GunState.Idle;
             float psi = gi >= 0 ? sol.GunPsi[gi] : float.NaN;
             int stage = gi >= 0 ? sol.GunStage[gi] : 0;
-            rows.Add(("Mode", gun.Override == GunOverride.On ? "On" : gun.Override == GunOverride.Off ? "Off" : "Auto · waits for the schedule"));
-            rows.Add(("Now", sol == null ? "solving…" : hydrant == null ? "not on a hydrant" : Now(state, gun.Override)));
+            // Commit 3 (SM-01 v2, SM-02 v5): the trail it belongs to (the worker's map as of its last solve, else the hour's
+            // figures), whether it was set by hand against its trail's switch and, on Auto, why it waits.
+            int fi = figures?.IndexOf(gun.Id.Value) ?? -1;
+            bool mapped = trails != null ? Array.BinarySearch(trails.GunIds, gun.Id.Value) >= 0 : fi >= 0;
+            ulong trail = trails != null ? trails.TrailOf(gun.Id.Value) : fi >= 0 ? figures.Trail[fi] : 0;
+            string trailText = trail != 0 ? trailName?.Invoke(trail) ?? "its trail" : null;
+            rows.Add(("Mode", gun.Override == GunOverride.On ? "On" : gun.Override == GunOverride.Off ? "Off"
+                              : trailText != null ? $"Auto · by the weather, until {trailText}'s target" : mapped ? "Auto · by the weather (on no trail, no target)" : "Auto"));
+            if (mapped) rows.Add(("Trail", trailText ?? "none: its snow lands on no trail"));
+            if (trail != 0 && trailMake?.Invoke(trail) is bool make && gun.Override != (make ? GunOverride.Auto : GunOverride.Off))
+                rows.Add(("Set by hand", make ? $"{trailText} is making snow" : $"{trailText} has Make snow off"));
+            string now = sol == null ? "solving…" : hydrant == null ? "not on a hydrant" : Now(state, gun.Override);
+            // An Auto gun's reason comes from the worker's hour (the figures), so it shows while the screen's solve is pending
+            // (a paused clock) too.
+            if (hydrant != null && gun.Override == GunOverride.Auto && (sol == null || state == GunState.Idle) && fi >= 0)
+                now = AutoNow(spec, (SimWorld.AutoWhy)figures.AutoWhy[fi], trailText) ?? now;
+            rows.Add(("Now", now));
             if (stage > 0)
             {
-                var st = GunCatalog.Stages[stage - 1];
+                var st = spec.Steps[Math.Min(stage, spec.StepCount) - 1];
                 bool runs = state == GunState.Running || state == GunState.RunningWarm;
-                rows.Add((runs ? "Stage" : "Would run at", $"stage {stage} of 5 · {st.Conditions} · {st.WaterGpm} gpm · {st.AirCfm} cfm"));
+                rows.Add((runs ? "Step" : "Would run at", $"{spec.StepText(stage)} · {st.Conditions} · {st.WaterGpm} gpm" + (spec.HillAir ? $" · {st.AirCfm} cfm" : "")));
             }
             if (hydrant != null)
             {
                 double hose = Math.Sqrt(gun.At.DistanceSquared(hydrant.At)) / 1000.0;
                 rows.Add(("Hydrant", $"{SnowSnap.Label(net, hydrant)} · {ToolFormat.Length(hose)} hose"));
             }
-            if (!float.IsNaN(psi)) rows.Add(("Pressure", $"{SnowSnap.Psi(psi)} · needs {SnowSnap.Psi(GunCatalog.MinPsi)}"));
-            rows.Add(("Model", $"{spec.Name} · throws {spec.ThrowFt} ft"));
+            if (!float.IsNaN(psi)) rows.Add(("Pressure", $"{SnowSnap.Psi(psi)} · needs {SnowSnap.Psi(spec.MinPsi)}"));
+            rows.Add(("Model", ModelLine(spec)));
+            GunFigureRows(spec, figures, gun.Id.Value, rows);
             string advice = null;
             if (state == GunState.ShortOfPressure && hydrant != null && !float.IsNaN(psi))
             {
                 var line = net.FindPipe(hydrant.Host);
                 int i = line != null ? Array.IndexOf(SnowRules.Diameters, line.DiameterIn) : -1;
                 bool canUp = i >= 0 && i + 1 < SnowRules.Diameters.Length;
-                advice = $"Needs {GunCatalog.MinPsi} psi, has {Math.Max(0, Math.Round(psi)):0}: "
+                advice = $"Needs {spec.MinPsi} psi, has {Math.Max(0, Math.Round(psi)):0}: "
                          + (canUp ? $"upsize {SnowSnap.Name(line)} to {SnowRules.Diameters[i + 1]} in, or add an inline pump below it." : "add an inline pump below it.");
                 if (canUp) acts.Add(("gunupsize", $"Upsize {SnowSnap.Name(line)}", false));
             }
             else if (state == GunState.ShortOfAir) advice = "Its pump house's compressor is full: add air on the pump house's card, or turn other guns off.";
             else if (state == GunState.NoWater) advice = "No water reaches its hydrant: check for a closed valve, a pump facing the wrong way, or a missing pump house.";
-            else if (state == GunState.RunningWarm) advice = "It's forced on above 28°F wet bulb: it draws water and makes no snow.";
+            else if (state == GunState.SourceLow) advice = "Its water source is at its floor (a pond's minimum pool, a lake's drawdown limit), so the intake is shut. "
+                                                         + "It starts again as the source refills; a bigger pond or a second source keeps more guns running.";
+            else if (state == GunState.RunningWarm) advice = $"It's forced on above {spec.StartTenthsF / 10.0:0.#}°F wet bulb: it draws water and makes no snow.";
             acts.Insert(0, ("auto", "Auto", gun.Override == GunOverride.Auto));
             acts.Insert(1, ("on", "On", gun.Override == GunOverride.On));
             acts.Insert(2, ("off", "Off", gun.Override == GunOverride.Off));
+            // Task 4.16 commit 3 (owner 2026-12-06): the gun's type symbol in its status light (the map pin's ring colour).
+            var status = Presentation.Snowmaking.GunStatus.Of(gun.Override, hydrant != null, fi >= 0 && figures.SnowNowFt3[fi] > 0, state);
             return new WaterCardModel
             {
                 Key = key, Kind = "Snow gun", Name = "Gun" + (hydrant != null ? " at " + SnowSnap.Label(net, hydrant) : ""), Renamable = false,
                 Rows = rows.ToArray(), Actions = acts.ToArray(), Hint = Join(advice, hint),
+                Icon = GunIcon(gun.Model), IconColour = Presentation.Snowmaking.SnowGunIconsView.ColourOf(status.Light),
             };
+        }
+
+        /// <summary>The HUD symbol for a gun model (task 4.16 commit 3): stick, ground gun, or the fan gun on its carriage or
+        /// its tower (the same profiles as the map's pins, owner 2026-12-06).</summary>
+        public static string GunIcon(GunModel m) => m == GunModel.Ground ? "s-gun-ground"
+            : m == GunModel.SuperLynx ? "s-gun-fan" : m == GunModel.SuperLynxTower ? "s-gun-fan-tower" : "s-gun-stick";
+
+        /// <summary>Why an Auto gun waits (SM-02 v5), or null.</summary>
+        static string AutoNow(GunSpec spec, SimWorld.AutoWhy why, string trail)
+        {
+            switch (why)
+            {
+                case SimWorld.AutoWhy.TooWarm:
+                    return $"waiting for {(spec.StartTenthsF - Pacing.Default.AutoStartUnderTenthsF) / 10.0:0.#}°F wet bulb";
+                case SimWorld.AutoWhy.TargetMet: return $"{trail ?? "its trail"}'s target is met";
+                default: return null;
+            }
         }
 
         static string Now(GunState s, GunOverride o)
@@ -209,6 +260,7 @@ namespace MountainPlanner.UI.Tools
                 case GunState.ShortOfPressure: return "short of pressure";
                 case GunState.ShortOfAir: return "short of air";
                 case GunState.NoWater: return "no water reaches its hydrant";
+                case GunState.SourceLow: return "its source is at its floor";
                 case GunState.TooWarm: return "too warm to start";
                 default: return o == GunOverride.Off ? "off" : "waiting";
             }
@@ -291,9 +343,20 @@ namespace MountainPlanner.UI.Tools
                 int c = g.Component[g.B[k]];
                 if (c >= 0 && c < sol.AirDrawn.Length) rows.Add(("Air", $"{sol.AirDrawn[c]:N0} of {h.CompressorCfm:N0} cfm"));
             }
-            if (k < 0 || sol == null) rows.Add(("Air", $"{h.CompressorCfm:N0} cfm"));
+            if (k < 0 || sol == null) rows.Add(("Air", h.CompressorCfm == 0 ? "pump only" : $"{h.CompressorCfm:N0} cfm"));
+            // HY-11: its water is its source in reach, a pipe at its inlet, both, or neither.
             string src = h.Source != 0 ? sourceName?.Invoke(h.Source) : null;
-            rows.Add(("Source", string.IsNullOrEmpty(src) ? "none" : src));
+            var feeds = new List<string>();
+            if (node != null)
+                foreach (var p in net.PipesAt(node.Id)) if (p.SideAt(node.Id) == PipeSide.Inlet) feeds.Add(SnowSnap.Name(p));
+            bool far = false;
+            if (sol != null && node != null) foreach (var d in sol.Graph.Diagnostics) far |= d.Code == 21 && d.On == node.Id;
+            string water = !string.IsNullOrEmpty(src) && !far ? src : null;
+            if (far) water = (src ?? "Its source") + " · too far (over 300 ft)";
+            if (feeds.Count > 0) water = (water != null && !far ? water + " · and " : "") + "Fed by pipe from " + string.Join(", ", feeds);
+            rows.Add(("Source", water ?? "No water"));
+            long used = SnowRules.FloorUsed(spec.Hp, h.CompressorCfm);
+            rows.Add(("Floor", $"{used / 100:N0} of {SnowRules.FloorHundredths / 100:N0} sq ft"));
             // SI-10: what it draws from its source, and how much of that fills a pond through an outlet.
             double fill = 0, into = 0;
             var intoFrom = new List<string>();
@@ -337,6 +400,27 @@ namespace MountainPlanner.UI.Tools
 
         // ---------------- a hydrant, junction, intake or outlet ----------------
 
+        /// <summary>
+        /// Task 4.16: the gun's live figures from the worker's last face hour (SG-05 v2): its snow per game hour now, tonight's
+        /// and the season's snow, the water it drew and its hours; nothing before its network has run an hour.
+        /// </summary>
+        static void GunFigureRows(GunSpec spec, SimGunFigures f, ulong id, List<(string, string)> rows)
+        {
+            int i = f?.IndexOf(id) ?? -1;
+            if (i < 0) return;
+            if (f.Why[i] == (byte)SimWorld.GunWhy.Wind) rows.Add(("Snow now", $"stopped: wind over the limit ({f.WindMph} mph)"));
+            else if (f.Why[i] == (byte)SimWorld.GunWhy.NoSource) rows.Add(("Snow now", "none: its source gave no water"));
+            else if (f.SnowNowFt3[i] > 0) rows.Add(("Snow now", $"{f.SnowNowFt3[i]:#,0} ft³ a game hour · {f.GpmNow[i]} gpm"));
+            rows.Add(("Tonight", $"{Ft3(f.TonightFt3[i])} of snow since noon"));
+            rows.Add(("Season", $"{Ft3(f.SeasonFt3[i])} of snow · {f.SeasonGallons[i]:#,0} gal · {f.RunHours[i]:#,0} h run"));
+        }
+
+        static string Ft3(float ft3) => ft3 >= 43_560f ? $"{ft3 / 43_560f:0.00} acre-ft" : $"{ft3:#,0} ft³";
+
+        /// <summary>SG-03 v2: a model's throw, its steps' water range and what it starts at.</summary>
+        public static string ModelLine(GunSpec spec) =>
+            $"{spec.Name} · throws {spec.ThrowFt} ft · {spec.StepCount} steps, {spec.Steps[0].WaterGpm}–{spec.Top.WaterGpm} gpm · starts at {spec.StartTenthsF / 10.0:0.#}°F";
+
         static WaterCardModel Node(SnowNetwork net, SnowSolution sol, SnowNode n, string key, List<(string, string)> rows, List<(string, string, bool)> acts, string hint, Func<ulong, string> sourceName)
         {
             var g = sol?.Graph;
@@ -344,7 +428,7 @@ namespace MountainPlanner.UI.Tools
             var line = n.IsTap ? net.FindPipe(n.Host) : net.PipesAt(n.Id) is var at && at.Count > 0 ? at[0] : null;
             if (line != null) rows.Add(("Line", SnowSnap.Name(line)));
             if (sol == null) rows.Add(("Pressure", "solving…"));
-            else if (i >= 0 && sol.Known[i]) rows.Add(("Pressure", SnowSnap.Psi(sol.GradePsi[i]) + (n.Kind == SnowNodeKind.Hydrant && sol.GradePsi[i] < GunCatalog.MinPsi ? " · under a gun's 200" : "")));
+            else if (i >= 0 && sol.Known[i]) rows.Add(("Pressure", SnowSnap.Psi(sol.GradePsi[i]) + (n.Kind == SnowNodeKind.Hydrant && sol.GradePsi[i] < GunCatalog.LeastMinPsi ? $" · under a gun's {GunCatalog.LeastMinPsi}" : "")));
             else rows.Add(("Pressure", "no water reaches it"));
             if (i >= 0) rows.Add(("Elevation", ToolFormat.Elevation(g.GradeFt[i] * 0.3048)));
             string kind = "Junction";
@@ -392,6 +476,8 @@ namespace MountainPlanner.UI.Tools
             return g.Kind[node] == HNodeKind.HighPoint ? "high point" : "the line";
         }
 
+        static PipeSide Flip(PipeSide s) => s == PipeSide.Inlet ? PipeSide.Discharge : PipeSide.Inlet;
+
         static string Join(string a, string b) => string.IsNullOrEmpty(a) ? b : string.IsNullOrEmpty(b) ? a : a + " " + b;
 
         // ---------------- the buttons ----------------
@@ -409,6 +495,12 @@ namespace MountainPlanner.UI.Tools
                     case "upsize" when i >= 0 && i + 1 < SnowRules.Diameters.Length:
                         done = $"{SnowSnap.Name(p)} upsized to {SnowRules.Diameters[i + 1]} in";
                         return new EditSnowPipe(revision, p.Id, p.Name, SnowRules.Diameters[i + 1], p.FromClosed, p.ToClosed);
+                    case "sidefrom":
+                        done = $"{SnowSnap.Name(p)}: start end swapped";
+                        return new EditSnowPipe(revision, p.Id, p.Name, p.DiameterIn, p.FromClosed, p.ToClosed, Flip(p.FromSide), p.ToSide);
+                    case "sideto":
+                        done = $"{SnowSnap.Name(p)}: far end swapped";
+                        return new EditSnowPipe(revision, p.Id, p.Name, p.DiameterIn, p.FromClosed, p.ToClosed, p.FromSide, Flip(p.ToSide));
                     case "downsize" when i > 0:
                         done = $"{SnowSnap.Name(p)} down to {SnowRules.Diameters[i - 1]} in";
                         return new EditSnowPipe(revision, p.Id, p.Name, SnowRules.Diameters[i - 1], p.FromClosed, p.ToClosed);
@@ -443,8 +535,8 @@ namespace MountainPlanner.UI.Tools
                 case "setdown": return new EditSnowPump(revision, node.Id, new PumpSpec(s.Hp, s.EfficiencyPermille, Math.Max(25, s.BoostPsi - 25), s.On), node.Forward);
                 case "boostup":
                 case "setup": return new EditSnowPump(revision, node.Id, new PumpSpec(s.Hp, s.EfficiencyPermille, s.BoostPsi + 25, s.On), node.Forward);
-                case "airdown" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, Math.Max(500, house.CompressorCfm - 500));
-                case "airup" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, house.CompressorCfm + 500);
+                case "airdown" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, Math.Max(SnowRules.MinCompressorCfm, house.CompressorCfm - 500));
+                case "airup" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, Math.Min(SnowRules.MaxCfmFor(s.Hp), house.CompressorCfm + 500));
             }
             return null;
         }

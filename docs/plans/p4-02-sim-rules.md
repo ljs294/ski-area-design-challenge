@@ -643,6 +643,13 @@ density, so water and snow balance (SI-10).
 - **SN-19 v1 (retired (task 4.07 PR B1, owner 2026-11-17)), footprints on cells.** SN-03 v3 gives every fine cell to one trail, so no area
   shares are kept. The old text: each trail's area share per 8 m cell is precomputed from its 250 mm mask when
   built (and per segment, NW-08); coverage, quality and wear use these shares.
+- **SN-20 v5, a line one groomer pass wide opens a trail (task 4.16 round 3, owner 2026-12-02, finding F4: "Auto
+  opening should not require perfect wall to wall coverage").** v3's labels, with one more way to be **Covered**: no
+  walk, and the skiable line at least one groomer pass wide (`GroomPassMm`, 18 ft, or the trail's own widest unbroken
+  stretch at a row where it is narrower) at every row it crosses. 90 % of the trail's cells covered still counts, as
+  before. A line narrower than a pass with under 90 % cover is Marginal. Auto (v4) is unchanged: it opens at Covered
+  and keeps a Marginal trail as it was. The card's Cover figure stays the share of cells. A 30 m run with a 7 m line
+  (23 % cover) is Covered; with a 4 m line it is Marginal (`TR03`). No new Pacing row.
 - **SN-20 v4, the Open / Closed / Auto switch, and the board saved (task 4.07 B1 part 2c; owner 2026-11-19).** v3's
   readiness is unchanged; v4 replaces its "who opens it" and saves the board.
   - **The switch:** every trail and every shaped line has one, *Auto*, *Open* or *Closed* (default Auto; every older
@@ -764,6 +771,47 @@ density, so water and snow balance (SI-10).
   trails:** a light groom skips a Bare trail; a heavy push may work one, because pushing whales is how a gunned trail
   first gets a skiable line (2b brings readiness; until then no trail counts as Bare). Fine-cell flag bit 5 is
   reserved for SN-27 v2's green push.
+- **SN-23 v5, a push leaves an even thickness (task 4.16 round 2, owner 2026-12-01: "A grooming push should smooth the
+  snow out to an even thickness, it currently does minor smoothing").** As v4 for a till. A **push** works every cell
+  in its band: any depth (the 10 ft limit is a till's) and the thin and bare ones too (the 12 in floor is a till's), so
+  a whale's snow spreads onto the snow beside it; its reach is `GroomReachMm = 200 ft` (60,960 mm) along the trail and
+  its blend `GroomBlend = 100 %`, so every cell takes the mean of the trail's full width within 100 ft each way. The
+  snow a push brings into a cell comes at the groomed density. A 15 ft whale 40 ft long across a 2 ft run falls to
+  4.2 ft, the snow beside it rises from 2 to 4.2 ft, and each station is one depth across (`TS31`).
+- **SN-23 v6, a push lays the snow at the groomer's floor, a ribbon first (task 4.16 round 3, owner 2026-12-02,
+  finding F6: "A push should flatten snow across a trail as wide as possible down to a minimum viable depth for snow
+  grooming. It is ok if a push takes many many hours ... If pushing only gets a single groomer pass at an acceptable
+  depth, then so be it.").** A till is v4's. A **push** has two parts.
+  - **Laying (`PushRun`).** The *floor* is the groomer's 12 in (`GroomMinDepthMm`) or the trail's cover need (SN-20,
+    up to 15 in on an ungraded, grassy run), whichever is deeper; the *push depth* is a tenth over it
+    (`SimWorld.PushDepthPermille = 1100`), so the first thaw doesn't put laid snow under the floor. Every cell gives
+    what it holds over the push depth (at its own density, or the groomed density if it is lighter). So does the snow
+    in fine cells no trail owns within one groomer pass of the trail's edge (a gun's snow that landed just past the
+    paint). Every cell under the floor is filled to the push depth at the groomed density. First each row's
+    **ribbon**, its centre-most cells spanning one groomer pass (SN-20 v5's width), outward along the trail from the
+    row with the most to give; then the rest of each row, centre-out, outward from that row again. A receiving row
+    takes from the nearest rows that have snow to give (the lower row first on a tie). Cells it doesn't reach are
+    untouched, and every µm of water stays.
+  - **Evening.** What each slice of work has left after the laying lowers the piles where they stand: the snow
+    more than `WhaleRiseMm` over the trail's mean depth is evened as v5 did (the full width, 100 ft each way, only the
+    snow at or over the floor, so the ribbon isn't smeared back under it), a stretch at a time centred on the
+    tallest pile's nearer edge (a pile is worked down from its edges, where there is lower snow to push it onto),
+    and part way when the slice's work is short of the stretch's. So every hour of a push shows on the snow. (At
+    first the evening came only when the whole push was finished, and a push longer than a night never was: three
+    nights of "Push" left the piles standing in the review pictures of 2026-12-03.) When the push is finished the
+    whole trail gets one last pass. A cell a push works again within 16 h is the same night's grooming (SN-14's
+    count is one a night, not one an hour), and a push's slices add up to its pieces exactly, so it finishes.
+    A 22.6 h push with one groomer: 17,300 m³ of pile, 6,700 m³ after the first night, none after the second (`GP02`).
+  - **Work and hours.** The work is the snow moved × (100 ft + its haul) ÷ 100 ft, in yd³ at the groomed density: a
+    groomer's `GroomPushYd3` an hour holds for a 100 ft push, and a longer haul takes in proportion. The plan reads
+    it from the snow with the same routine that does the work (nothing moved), so the hours shown are the hours
+    worked. A push has no 24-hour cap (the plan counts up to 500 h); each slice of work lays the nearest part, the
+    next shift reads the snow again and carries on, and a push begun stays on the list until it is finished
+    (`GroomOrder.PushOn`, the worker's own; a trail's order byte, so no format changes). The row, the trail card
+    and the plan line say "Push · about 31 h · 3 nights" and "23 h of pushing carries on"; a push still going isn't
+    listed as work that "won't" be done.
+  - A whale 30 m long and 4 m deep on a bare 30 m run 760 m long: Bare becomes Covered at 53 % cover, a 6 m ribbon
+    260 m up the run and the full width by the pile, 22,800 yd³·haul, about 23 groomer hours (`TP01`–`TP04`, `GP01`).
 - **SN-30 v2, a packed base lasts (task 4.07 PR B1, owner 2026-11-17), Q2).** As v1, but `Pacing.PackedMeltFactor` applies only to
   **packed fine cells**: ones groomed or skied since their last powder reset. Naturally settled snow, dense or not,
   melts as A1 calibrated it, so the mountain's snow away from the trails doesn't move.
@@ -847,6 +895,29 @@ density, so water and snow balance (SI-10).
   flag bit 5): they set up as **HP** rather than MG, and their quality is multiplied by `Pacing.GreenPushQuality`
   until the next grooming clears the flag. The player may schedule a push for a later night to let a whale dry longer
   (GO rules, 4.25).
+- **SN-27 v3, whales slump (task 4.16 round 2, owner 2026-12-01: the piles stood as 26 ft blocks with cliff sides).**
+  As v2, but nothing is thrown away at the cap. After each hour's gun snow lands, machine made snow slides from a cell
+  to a lower neighbour while the step between them is steeper than **35°** (`SimWorld.ReposeRisePermille = 700`, a rise
+  of 0.7 cell per cell), or while it stands over `WhaleMax` (the top flattens onto any lower side). Half the excess
+  moves a step; a work queue (first in, first out, from the cells the hour's snow landed on) looks again at every cell
+  that gave or took until each side stands. Integers only and in a fixed order (SI-06); every µm of water stays in its
+  field (fine snow within the fine squares, 8 m snow within the 8 m cells), so SM-06 balances with nothing spilled but
+  dustings under a µm. A night of short-throw guns builds a mound with a flat top at the cap and 35° sides.
+- **SN-27 v4, a pile slumps whatever its snow has become, and past its fine squares (task 4.16 round 3, owner
+  2026-12-02, finding F8: whales "really tall for no reason").** As v3, but (1) any snow slumps, not only cells still
+  typed machine made (a thaw passes the 8 m cell's type to a whale's fine cells, which then stood for good); (2) a
+  cell that gives snow has its neighbours looked at again as well as the receiver (it now stands lower, so a higher
+  neighbour's side onto it may be too steep); (3) at the edge of the fine squares the neighbour is the 8 m cell
+  beyond, half of both cells away (a step of 0.7 × (8 + fine) ÷ 2 m), and the pile spills onto it in whole 8 m µm, so
+  a pile that fills its apron spreads instead of rising past the cap behind a wall. Every mL still stays (SM-06).
+  (4) After the groomers (finding F1: "snow piles from snowmaking gets lumps around them"): a till works only snow 1 to
+  10 ft deep, so it cut a pile's skirt night after night and left the core standing as a cliff (measured: 0.7 m steps
+  as made, 1.2 m after one night, 2.6 m after two). Each hour, wherever a cell of a trail groomed that hour stands
+  steeper than repose over a neighbour, the slump runs from it, so the pile settles onto the groomed snow (0.7 m
+  after every night, test `F1_APileOnAGroomedRunKeepsNoCliff`).
+  Beside it, SN-03's settling: a fine cell settles by its 8 m cell's density ratio only while that cell has a density.
+  The hour an 8 m cell melted out its density of 0 was taken as a ratio of 0, which left every unpacked fine cell
+  still holding water at 1/64 kg/m³: a mm of water stood 64 m deep, drawn as a spire.
 
 ### 4.1 GO · Grooming operations (task 4.25 PR A, owner rounds 1–6, 2026-11-19…20)
 
@@ -869,6 +940,18 @@ density, so water and snow balance (SI-10).
   starts at the lift stop and the night ends at the opening (`GroomSweepMinutes = 0`, `GroomNightEndsBeforeOpenMinutes
   = 0`); the two split the time between in half, so at the default hours each is 8 h: *swing* 4:30 PM–12:30 AM, *night*
   12:30 AM–8:30 AM. Other resort hours keep the shifts equal. `GroomSwingEndHour` is retired.
+- **GO-03 v3, the day shift works closed trails (task 4.16 round 3, owner 2026-12-02, finding F5: "groomers should
+  be permitted a day time shift on closed trails. They should be able to drive to a trail during the day as well.").**
+  The day shift runs from `GroomDayStartHour` or the end of the night before, whichever is later, to `GroomDayEndHour`
+  or the swing's start, whichever is sooner: 8:30 AM to 4 PM at the default hours. (It was planned at 8 AM while the
+  night still ran to 8:30, so it was skipped every day.) It works **closed trails only**, and all their work: their
+  grooming, pushes, orders and what the night left; a trail the night finished isn't tilled again. A piece of day
+  work on a trail that has opened is left where it is (Auto opens a run once its ribbon is down); the night finishes
+  it. An order given while the day shift is out is planned at once. Drives were never limited by the hour or by open
+  trails, and still aren't. Auto crews the day just enough for its work; the Equipment tab's Day column always shows,
+  so a day crew can be pinned at any time; while the day shift is out with work the tab shows today's plan.
+  The groomers' routes are remade when the board learns which network trail each run is (they were cached from before
+  it knew, on the first morning, with every head and foot unknown).
 - **GO-04, slopes.** Full speed to `GroomFullSpeedGrade = 40 %`, half speed to `GroomWinchGrade = 70 %`; past it only a
   W works, at half speed, to `GroomWinchMaxGrade = 100 %`. A pitch no groomer can work is left as it is: the trail is
   groomed around it (*Pitch skipped*), and with no W in the fleet Autopilot warns (GO-10).
@@ -1536,16 +1619,39 @@ these beyond its height and reach limits):
   applies late. Guns that can't get 200 psi are **shut off in order** (SG-07) and the network re-solved inside that
   one job, at most `Pacing.MaxResolves = 10` times; a failed job leaves the last good solution and raises an alert. (Every gun changes stage at the same face hour, so without this the hour roll would
   put ten solves in one tick.)
-- **HY-09, diagnostics (numbered; every one has a test).** 1 no source selected; 2 gun not on a hydrant; 3 hydrant on
+- **HY-09, diagnostics (numbered; every one has a test).** 1 a pump house has no water (no source in reach and no
+  inlet pipe; HY-11); 2 gun not on a hydrant; 3 hydrant on
   no pipe; 4 no route from a source to this gun; 5 pump has an end with no direction; 6 pump needs an inlet and an
   outlet; 7 an operating pump faces away from the source; 8 unresolved elevation; 9 pump needs positive horsepower and
   an efficiency in (0, 1]; 10 the equations did not converge; 11 pump has no forward flow (reverse / below rated);
   12 gun short of pressure (shut off); 13 pipe over its pressure class; 14 velocity high; 15 air lock at a high point;
   16 source at minimum pool; 17 lake at its drawdown limit; 18 gun short of air (SG-06); 19 valve closed isolates
-  these guns; 20 gun forced on while too warm (water drawn, no snow; SM-02). (1–11 are MapLibre's list, kept and
-  renumbered; 12–20 are new.)
+  these guns; 20 gun forced on while too warm (water drawn, no snow; SM-02); 21 a pump house too far from its water
+  (HY-11); 22 a line carrying hydrants joins a pump house's inlet (no pump pressure reaches its guns; HY-11); 23 a
+  line ends on something that isn't in the network (remove it and lay it again). (1–11 are MapLibre's list, kept and
+  renumbered; 12–23 are new.)
+  **Branches (task 4.16 round 3, owner 2026-12-02, finding F7).** A line may start or end on another line's
+  junction or hydrant. Lines compile in ID order and IDs are keyed hashes, so a branch comes before its host about
+  half the time: a junction's or hydrant's hydraulic node is made by whichever line needs it first (the compile
+  used to throw, the tool showed a stale "can't" and the game kept solving the network as it was before). A
+  network that compiled before keeps its node order and its results.
 - **HY-10, the pressure overlay.** Pressure at every node and high point, coloured over the pipe, range at least
   10 psi (kept), as an info layer.
+- **HY-11, a pump house's water (task 4.16, owner 2026-11-23).**
+  - **Reach.** A house drawing from a pond, lake or stream stands within 300 ft (`SnowRules.HouseReachMm`) of its
+    water, measured from the house's centre to the nearest shore. Placing it there takes that source; placing it
+    farther away makes a pipe-fed house. A house that is later out of reach (its pond redrawn) is not refused: it draws
+    nothing and raises diagnostic 21, "Too far from its water: 340 ft, reach is 300 ft."
+  - **Inlet or discharge.** Every pipe end at a house joins either its **inlet** (the water side, its suction) or its
+    **discharge** (the far gable, after the pumps). A pipe snapped to a house takes the nearer socket; the pipe card
+    switches an end. Only a pump house has an inlet. Houses therefore run in series: a house at a far lake pumps a
+    transfer main into a booster house's inlet, and the booster lifts it to its own setpoint. A house with neither a
+    source in reach nor an inlet pipe has no water (diagnostic 1).
+  - **Pump only.** A house's compressor runs from 0 cfm ("Pump only": no air for the guns) to the floor's limit.
+  - **The floor.** Pumps and compressors share one 2,000 sq ft floor: 0.40 sq ft per hp plus 0.13 per cfm, so at most
+    15,000 cfm with no pumps, and 12,000 cfm beside the default 1,000 hp.
+  - **Saves.** Save v20 (shape 20) stores each pipe end's side; an older save's ends at a house are all discharge, and an
+    older compressor over the floor is trimmed to what the floor holds, its pumps kept.
 
 ### 8.4 SG · Guns
 
@@ -1588,6 +1694,59 @@ re-specified for them; its real maker name does not appear here or in code (A2).
   the player plans around, not a second network to draw.
 - **SG-07 v1, drop-out order** when water, pressure or air runs short: by the trail's **priority** (a number the player
   sets per trail; SM-02), then lowest hydrant pressure first, then furthest from the source.
+- **SG-07 v2 (task 4.16 commit 3).** Each gun asks at the priority of the trail it belongs to (SM-01 v2); a gun on no
+  trail asks at 3. The order is unchanged: priority 5 drops first, then lowest pressure, then furthest from water.
+
+**Task 4.16 (owner 2026-12-01: every gun its own throw, output and snow made, from its real equivalent).** These
+replace SG-01 v1, SG-03 v1 and SG-05 v1; SG-02 becomes the model's own minimum; the code is `GunCatalog` (one row a
+model, any number of steps) and `GunYield`.
+
+- **SG-01 v2, each model's own steps by wet bulb.** A model has its own steps (wet bulb at or below, water, hill air),
+  its own start (the warmest step) and its own loss. The SLE sticks are six-step low-air tower guns: steps at
+  28 / 25 / 22 / 18 / 14 / 9 °F, **8 cfm at every step**; water 10–45 gpm (10 ft), 12–70 (20 ft), 14–85 (30 ft). The
+  ground gun has four steps (28 / 24 / 18 / 12 °F, 10–40 gpm, 8 cfm). The CSE fan gun, on its wheeled carriage or its
+  platform tower (two models, the same gun; placeable since 4.33's models merged, owner 2026-12-02), has five
+  (30 / 26 / 21 / 15 / 9 °F, 22–142 gpm), needs no hill air (its own compressor; 26 kW shown, not charged) and starts
+  warmer, at **30 °F**. Too warm for its model (above its start), a gun on Auto takes nothing;
+  forced On it draws step 1 and makes no snow (diagnostic 20). The card reads "step n of N" for the gun's own N.
+- **SG-02 v2, pressure.** Each model's minimum: **200 psi** for the SLE guns, **100 psi** for the fan gun.
+- **SG-03 v2, footprint.** As v1, with each model's width divisor: throw ÷ 3 for the sticks and the fan gun, ÷ 5 for
+  the ground gun (narrow). Throw 30 / 80 / 125 ft (sticks), 60 ft (ground), 150 ft (fan)
+  (owner 2026-12-06, commit 3: the ground gun was 30 ft, its plume too close to it; the fan gun 225 ft, too far). Above
+  `Pacing.GunWindLimitMph = 25` a gun draws nothing that hour and its card says why. *(Its shape: see v3.)*
+- **SG-03 v3, a fixed landing patch (task 4.16 round 2, owner 2026-12-01: "assume they are fixed in their positions";
+  no wind effect; "the gun should have the centre of its whale further away").** A gun's snow lands in one patch that
+  depends only on its model and its aim (set when it is placed, across its water line, on the side clicked; there is no
+  aim step). Along the aim, for a throw T: nothing within **0.25 T**, the most at **0.7 T**, nothing past **1.15 T**
+  (raised cosines up and down). Across it a teardrop: the model's full width (T ÷ its divisor) at the far end, half of it
+  nearest the gun. A tenth of the water falls as a dusting skirt half as wide again and 0.1 T longer each way, so the
+  edge fades. The wind moves none of it; it only stops the gun (above). Integer weights summing to 65,536 on 1 m cells
+  (`GunStencil`); the tools draw its outline. A 20 ft stick drops nothing within 20 ft, most at 56 ft, none past 92 ft.
+- **Gun aprons (task 4.16 round 2).** Every gun's patch, and 2 squares (16 m) round it, is split into fine snow
+  squares in the trail layout (owner −1: no trail's), so a whale is drawn and slumps at 1 to 4 m on a trail or off one;
+  grooming and skier wear skip them. A gun placed, moved or removed rebuilds the layout; with no guns it is the same
+  bytes as before.
+- **SG-05 v2, the yield rule.** Worked the same way by the worker, the tools and the report, integers only:
+  1. the step from the gun's wet bulb (above);
+  2. **drawn** in a face hour = the step's gpm × the face hour's water seconds ÷ 60, where a face hour is 121 ÷ 42 ≈
+     2.88 real hours of water (WX-22, as the storms and the sources have it): 10,371 s;
+  3. **landed** = drawn × (1 − the model's loss): 25 % (10 ft, ground), 20 % (20 ft), 15 % (30 ft), 10 % (fan); the
+     lost share is ledgered as drift and evaporation;
+  4. **where**: the stencil (SG-03 v3) on 1 m cells; the fine squares (a trail's or a gun's apron) take it as fine snow,
+     any other as its 8 m cell;
+  5. **depth**: the cell's water becomes machine made snow (MM) at `Pacing.GunSnowDensityKg = 400`: 1 mL on 1 m² is
+     1 µm of water, 2.5 µm of snow; then the pile slumps (SN-27 v3).
+  Worked: a 20 ft stick at step 4 (18 °F, 46 gpm) draws 7,951 gal in a face hour, lands 6,360, makes **2,126 ft³** of
+  snow. Gallons for an acre-foot of snow: 174k (10 ft, ground), 163k (20 ft), 153k (30 ft), 145k (fan), against the
+  industry's 160–180k. `GunSnowTests.YieldReport` prints every model's every step (demo 138).
+- **SG-06 v2, air.** Only guns that need hill air draw it; at 8 cfm a 5,000 cfm compressor carries about 600 SLE
+  sticks, so water and pressure decide.
+- **SM-03 v2, the deposit (task 4.16).** The worker solves the hour cold (HourStepSnowmaking), draws each gun's water
+  from its feeding sources by share (WS-05; short, each gun its share) and holds the landed water until the hour's
+  snow lands (the same tick, so the snow job stays one job); then each stencil adds its water to its cells. Every mL is
+  in one ledger term (**SM-06**: drawn = lost + landed + spilled + off the map + waiting), each gun keeps its
+  remainder, and the field's resort term holds what landed. Per gun the worker keeps the step, gpm, run hours, snow
+  tonight (since noon) and this season, and the season's gallons: the card's figures (sidecar v17).
 
 ### 8.5 SM · Making snow
 
@@ -1614,6 +1773,43 @@ re-specified for them; its real maker name does not appear here or in code (A2).
   of the design shape (§12, 4.15); it survives save and load; the day report (TM-15) counts gun-hours forced on
   separately from automatic ones. Timed schedules and a per-trail "run now" stay **Later**; task 4.16 fleshes out
   the automatic rules. Guns on an open trail by day throw snow onto skiers: allowed, a vibe, no penalty in Phase 4.
+- **SM-01 v2 (task 4.16 commit 3, owner 2026-12-04).** A gun belongs to the built run its fixed landing patch
+  (SG-03 v3) lands on most: the stencil's weight summed per owning run over the fine cells, ties to the lower run;
+  a patch on no run's cells belongs to none. Worked out on the worker whenever the guns or the trail layout change;
+  not saved and, for now, not changeable by the player (owner: automatic only; a manual choice Later). The gun card
+  names the trail.
+- **SM-02 v4 (task 4.16 commit 3, owner 2026-12-04).** Each trail and shaped trail holds **Make snow** (on / off;
+  a new trail and an older save's trails are **on**, since a trail without guns does nothing), a **priority** 1–5
+  (default 3) and a **target** of 12 / 18 / 24 / 36 / 48 in (default 24), on the trail card under More details
+  (save v20, shape 20; a shaped trail's wins over its runs'). An **Auto** gun on a trail with Make snow on **starts**
+  once its hydrant's wet bulb, read ± a keyed jitter of up to `Pacing.WetBulbJitterTenthsF` = 0.5 °F per hydrant, is
+  `Pacing.AutoStartUnderTenthsF` = 1 °F under its model's start (sticks and the ground gun 27 °F, the fan gun 29 °F)
+  and the trail's target isn't met; it then **runs until** the wet bulb is above its start (28 / 30 °F) or the target
+  is met. **Met:** `Pacing.TargetSharePermille` = 75 % of the run's painted fine cells hold the target depth, read each
+  face hour; its guns start again under `Pacing.TargetRestartPermille` = 65 %. One latch byte a gun (idle, running,
+  met) in sidecar v17's gun block. Dropped from v3: the 0–300 tick start delay and the 30 min minimum run (the solve
+  is hourly, so every start already runs a whole hour). **New guns default to Auto** (the Snow gun tool's New guns);
+  On and Off override as in v3, and the source's minimum pool still stops every gun.
+- **SM-02 v5 (task 4.16 commit 3, owner 2026-12-06).** A trail's **Make snow** is no longer a standing gate on the
+  worker; it is a switch over the trail's guns. **Changing it sets every gun on that trail in the same undo step: on →
+  Auto, off → Off**, hand settings included. A gun can be **changed by hand** afterwards (Auto / On / Off) and keeps
+  that until the switch changes again. Changing the priority or target resets nothing. The trail card warns first:
+  "Changing Make snow resets all 13 guns · 3 were set by hand" (set by hand: not Auto on an on trail, not Off on an off
+  trail); the gun card names its trail and says "Set by hand" when it differs. **Auto** means: on a trail, by the wet
+  bulb (as v4) until that trail's target is met, at its priority; **on no trail, by the wet bulb alone** (no target,
+  priority 3), so v4's "on no trail: set it On to run" goes. A gun placed where its patch lands on a trail with Make
+  snow off starts Off. The gun → trail map (SM-01 v2) is published with every solve (`SimGunTrails`), not only on the
+  hour, so the card counts a gun placed a moment ago. Nothing new is saved.
+- **SM-02 v6 (task 4.16 commit 4, owner 2026-12-06: "an option for no target snow depth, just make snow").** The
+  target menu gains **No target · keep making snow** after 48 in (saved as target 0 in the same field: no new save
+  or sidecar version). A trail with no target is never "at target": its share stays 0, so its Auto guns run by the
+  wet bulb alone, as a gun on no trail does, and the worker never reports its target met. The default stays 24 in.
+  The trail card's live line reads "no target: they keep making snow"; the dashboard shows "None" and a dash.
+- **Gun status (task 4.16 commit 3, owner 2026-12-06).** Each gun shows a map icon of its type (stick, ground gun, fan
+  gun barrel; no background) in a light: **green** making snow; **yellow** set to run but not making snow (waiting on
+  the weather or its trail's target, or forced On while too warm), with a small **"!"** when it is wanted but short of
+  pressure, air or water (power when the game has it); **red** Off, with "!" when no hydrant is in reach. A plume only
+  on a gun making snow, and the thin mist only on a gun forced On while too warm.
 - **SM-03, the deposit each tick.** Each running gun writes its hour's output × (tick ÷ hour) of SWE into its footprint
   (SG-03) in the 1 m fine tiles, snow type LG (SN-26); the same tick debits its source (WS-05) and the water
   ledger. Overlapping footprints add. The touched tiles are staged per SI-17's backlog, not every tick (500 guns
@@ -1625,12 +1821,32 @@ re-specified for them; its real maker name does not appear here or in code (A2).
   pushed green snow (SN-27 v2). Until pushed, the whale stands and skiers route round it (its cells count as closed for
   GU-07 when deeper than `WhaleRiseMm = 3 ft` above the trail's mean). A Never or When-ordered trail's whales that keep it
   closed are Autopilot's first warning (GO-10). Replaces v1's "grooming spreads it".
+  Task 4.16 round 3 (finding F6): "when it would open a closed trail" is read off the push itself: its laying would
+  put down a new ribbon the whole length (SN-23 v6, SN-20 v5). The code asked for a cured pile in that case too, so
+  a whale under running guns (its snow never older than an hour) was never pushed; it now goes at once. A gun's
+  snow just past the painted edge counts in the trail's pile.
 - **SM-06, the balance.** Water drawn × (1 − loss) = SWE deposited, every tick, to the quantum (SI-10): a test.
 - **SM-07, opening earlier.** A night of guns at stage 3 on a 100 ft × 2,000 ft trail with 20 guns at 100 ft spacing
   puts about 2 ft of snow on it: that trail opens (SN-20) the next morning where the ungunned twin does not: the
   acceptance test of task 16.
 - **SM-08, the dashboard.** Per source: level, draw, hours to minimum pool; per trail: guns running, stage, depth vs
   target; per pump: flow, head, status; the diagnostics list (HY-09). ≤4 Hz (TM-13).
+- **SM-08 v2 (task 4.16 commit 4, owner 2026-12-06, mockup round 3).** Analysis › Snowmaking. A summary: "N of M
+  guns making snow", the **wet bulb at the base / the summit**, **Water flow** (the water the guns draw now),
+  **Pumping** (pump power in use of the power installed) and **Compressors** (hill air made of what they can make).
+  Three pages. **Trails** (those with guns, by priority; All / Making snow / Waiting / Off): the Make snow tick, the
+  priority and the target set from the row as on the trail card (one undo step each); guns running of all, or why
+  none run; the trail's **average depth now**; the share at target (a dash with no target); the **gpm and cfm its
+  guns draw now**; the guns on no trail last. **Water and pumps**: per source its **usable water** (held − minimum
+  pool, of capacity − minimum pool: the game never draws below the minimum, so the total volume would mislead), the
+  gallons left, flow in and out, and **Runtime left** (usable ÷ (out − in), amber under 48 h, a dash when not
+  falling); a lake reads "x in below full"; per pump its flow, the head it adds, its **load** (flow × added psi ÷
+  1,714 ÷ efficiency, of its hp; 100 % when power limited), its house's air and its status. **Problems**: HY-09's
+  list grouped as Check network groups it, plus a pump at its power limit and a source under 48 h, each with Show me.
+  A row under the pointer lights its trail, water or pump on the map; a click opens its card. Twice a second, rebuilt
+  only when a shown figure moves. For it the worker publishes, each face hour and for every trail with a gun, the
+  **mean depth over the trail's painted fine cells** and the share at target (before: only trails with an Auto
+  gun; the latch still reads only those). Neither is saved or hashed.
 
 ## 9. BG · Budgets (SR10, taken as recommended)
 

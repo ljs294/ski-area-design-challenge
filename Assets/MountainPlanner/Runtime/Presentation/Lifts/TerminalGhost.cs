@@ -189,6 +189,9 @@ namespace MountainPlanner.Presentation.Lifts
             if (prefab == null) return;
             x.Go = Object.Instantiate(prefab, _parent);
             x.Go.name = name + prefab.name;
+            // Task 4.16: a fan gun's mount carries its head (the snow gun tool's ghost); its renderers join the mount's LODs.
+            string fanHead = FanGun.HeadFor(prefab.name);
+            if (fanHead != null && _models != null) FanGun.Assemble(x.Go, _models.Find(fanHead));
             var group = x.Go.GetComponent<LODGroup>();
             var keep = new HashSet<Renderer>();
             if (group != null)

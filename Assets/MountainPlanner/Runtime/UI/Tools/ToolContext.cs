@@ -51,6 +51,9 @@ namespace MountainPlanner.UI.Tools
         public Presentation.Lifts.TerminalGhost TopGhost { get; set; }
         /// <summary>Task 4.32 (BP-03): the building in hand as its own model, from the building models; null without them.</summary>
         public Presentation.Lifts.TerminalGhost BuildingGhost { get; set; }
+        /// <summary>Task 4.16 round 2: the <c>i</c>th snow gun in hand as its own model (a pool: Fill hydrants shows several);
+        /// null without the lift models.</summary>
+        public Func<int, Presentation.Lifts.TerminalGhost> GunGhost { get; set; }
 
         /// <summary>What the terminal in hand would join (NW-14, NT16: a shared base or a transfer, and the trails it
         /// gathers), set by the game's catchment preview while a lift tool is armed; null when there's nothing to say.</summary>
@@ -129,6 +132,12 @@ namespace MountainPlanner.UI.Tools
         /// <summary>Task 4.15 (WS-05, WS-11): the snowmaking source whose water is nearest a point within a reach (mm), or null;
         /// null in tests without a map.</summary>
         public Func<PointMm, int, SourceNear?> SourceNear { get; set; }
+
+        /// <summary>
+        /// Task 4.16 commit 3 (SM-02 v5): the name of the built trail with Make snow off that a gun placed at a point and aim
+        /// would make snow on (its landing patch's peak), or null (on, no trail, or tests without a map). New guns there start Off.
+        /// </summary>
+        public Func<PointMm, int, Domain.Design.GunModel, string> OffTrailUnderGun { get; set; }
 
         /// <summary>Task 4.15: the game's last solve of the built network (the guns as set), or null.</summary>
         public Func<Domain.Snowmaking.SnowSolution> LiveSnow { get; set; }

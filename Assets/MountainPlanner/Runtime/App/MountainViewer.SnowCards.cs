@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Domain.Snowmaking;
+using MountainPlanner.Presentation.Design;
+using MountainPlanner.Simulation;
 using MountainPlanner.UI;
 using MountainPlanner.UI.Tools;
 using UnityEngine;
@@ -21,6 +23,7 @@ namespace MountainPlanner.App
         bool _snowPressed;
         double _snowCardAtMm;
         SnowSolution _snowCardSol;
+        SimGunFigures _snowCardFigures;
         bool _snowCardPending;
         long _snowCardRevision = -1;
         readonly List<SnowId> _snowHoverLit = new List<SnowId>(2);
@@ -34,8 +37,8 @@ namespace MountainPlanner.App
             var mouse = UnityEngine.InputSystem.Mouse.current;
             var net = Design?.Document?.Snow;
             bool armed = _tools != null && _tools.Armed;
-            bool picking = cam != null && mouse != null && !_scriptedRun && net != null && !net.IsEmpty && _snowView != null && _snowView.Visible
-                           && !_networkOn && !PhotoOpen && !armed && _hoveredId == 0 && _hoveredTrailRow == 0;
+            bool picking = cam != null && mouse != null && !_scriptedRun && net != null && !net.IsEmpty
+                           && ((_snowView != null && _snowView.Visible) || net.Guns.Count > 0) && !_networkOn && !PhotoOpen && !armed && _hoveredId == 0 && _hoveredTrailRow == 0;
             Vector2 pos = mouse != null ? mouse.position.ReadValue() : default;
             var hit = SnowId.None;
             double atMm = 0;
@@ -50,23 +53,25 @@ namespace MountainPlanner.App
                 var s = _simNow;
                 var sol = s?.SnowCheck ?? s?.Snowmaking;
                 bool pending = _snowCompile != null || !_simSnowNetSent || (s?.SnowSolvePending ?? false);
-                if (!ReferenceEquals(sol, _snowCardSol) || pending != _snowCardPending || (Design?.Revision ?? -1) != _snowCardRevision) ShowWaterCardFor(card);
+                if (!ReferenceEquals(sol, _snowCardSol) || !ReferenceEquals(s?.GunFigures, _snowCardFigures) || pending != _snowCardPending || (Design?.Revision ?? -1) != _snowCardRevision) ShowWaterCardFor(card);
             }
             // The light: the hovered part and the open card's, only while no tool owns it (Check's Show me does).
             if (!armed)
             {
                 var c = snowCard ? cardId : SnowId.None;
-                if (hit != _snowLitHover || c != _snowLitCard)
+                var lit = hit.IsNone ? _snowTabPart : hit;   // task 4.16 commit 4: a pump's row under the pointer in Analysis › Snowmaking
+                if (lit != _snowLitHover || c != _snowLitCard)
                 {
-                    _snowLitHover = hit;
+                    _snowLitHover = lit;
                     _snowLitCard = c;
                     _snowHoverLit.Clear();
-                    if (!hit.IsNone) _snowHoverLit.Add(hit);
-                    if (!c.IsNone && c != hit) _snowHoverLit.Add(c);
+                    if (!lit.IsNone) _snowHoverLit.Add(lit);
+                    if (!c.IsNone && c != lit) _snowHoverLit.Add(c);
                     _snowView?.Light(_snowHoverLit);
                 }
             }
             else { _snowLitHover = SnowId.None; _snowLitCard = SnowId.None; }
+            ShowCardGunPatch(snowCard && !armed ? cardId : SnowId.None);
 
             if (!picking) { _snowPressed = false; return; }
             if (mouse.leftButton.wasPressedThisFrame && !PointerOverUi(pos) && !SkierTookPress)
@@ -84,11 +89,38 @@ namespace MountainPlanner.App
             }
         }
 
+        // Task 4.16 round 2: an open gun card outlines where its snow lands, in a preview slot past every tool's.
+        const int CardPatchSlot = 2047;
+        readonly Vector2[] _cardPatch = new Vector2[24];
+        SnowId _cardPatchGun;
+        DesignDocument _cardPatchDoc;
+
+        void ShowCardGunPatch(SnowId id)
+        {
+            if (_preview == null) return;
+            var doc = Design?.Document;
+            if (id == _cardPatchGun && ReferenceEquals(doc, _cardPatchDoc)) return;
+            _cardPatchGun = id;
+            _cardPatchDoc = doc;
+            var gun = !id.IsNone ? doc?.Snow.FindGun(id) : null;
+            if (gun == null) { _preview.Hide(CardPatchSlot); return; }
+            int n = SnowGunTool.OutlineXz(gun.Model, gun.At, gun.AimCentideg, _cardPatch);
+            _preview.Line(CardPatchSlot, _cardPatch, n, PreviewInk.Snap, closed: true);
+        }
+
         /// <summary>The snowmaking part under a screen point: a gun or a node first, then a water line (and how far along it).</summary>
         SnowId SnowUnder(UnityEngine.Camera cam, Vector2 screen, SnowNetwork net, out double atMm)
         {
             atMm = 0;
+            ulong icon = _snowIcons?.IconAt(cam, screen, 4) ?? 0;   // task 4.16 commit 3: a gun's status pin picks first
+            if (icon != 0) return new SnowId(icon);
+            if (_snowView == null || !_snowView.Visible)   // task 4.16 round 2: the lines hidden, the guns' models still pick
+            {
+                ulong gun = SnowGunUnder(cam, screen);
+                return gun != 0 ? new SnowId(gun) : SnowId.None;
+            }
             ulong mark = _snowView.MarkAt(cam, screen, SnowPickPx, out _);
+            if (mark == 0) mark = SnowGunUnder(cam, screen);
             if (mark != 0) return new SnowId(mark);
             ulong pipe = _snowView.PipeAt(cam, screen, SnowPickPx, out _);
             if (pipe == 0) return SnowId.None;
@@ -111,11 +143,12 @@ namespace MountainPlanner.App
             var sol = s?.SnowCheck ?? s?.Snowmaking;
             bool pending = _snowCompile != null || !_simSnowNetSent || (s?.SnowSolvePending ?? false);
             _snowCardSol = sol;
+            _snowCardFigures = s?.GunFigures;
             _snowCardPending = pending;
             _snowCardRevision = Design?.Revision ?? -1;
             // A solve of another network (an edit on its way) shows no figures until the new one lands.
             if (sol != null && (_snowNetBuilt == null || !ReferenceEquals(sol.Graph, _snowNetBuilt.Graph))) { sol = null; pending = true; }
-            return SnowCards.For(doc.Snow, sol, new SnowId(id), _snowCardAtMm, SnowSourceName, pending);
+            return SnowCards.For(doc.Snow, sol, new SnowId(id), _snowCardAtMm, SnowSourceName, pending, s?.GunFigures, SnowTrailName, s?.GunTrails, TrailMakeOfRun);
         }
 
         string SnowSourceName(ulong source)

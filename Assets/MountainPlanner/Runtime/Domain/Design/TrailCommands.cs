@@ -260,6 +260,90 @@ namespace MountainPlanner.Domain.Design
         }
     }
 
+    /// <summary>
+    /// SM-02 v4 (task 4.16): a trail's snowmaking schedule on runs' own trails and shaped trails, many in one undo step.
+    /// Each part left null keeps what each trail has (as <see cref="SetTrailGrooming"/>). A shaped trail's wins over its runs'.
+    /// </summary>
+    public sealed class SetTrailSnowmaking : DesignCommand
+    {
+        public IReadOnlyList<TrailId> Runs { get; }
+        public IReadOnlyList<TrailLineId> Lines { get; }
+        public bool? Make { get; }
+        public byte? Priority { get; }
+        public byte? TargetIn { get; }
+        /// <summary>
+        /// SM-02 v5 (owner 2026-12-06): the trails' snow guns. When <see cref="Make"/> changes a trail's switch, every one of
+        /// them is set to match in the same step (on: Auto, off: Off); a gun changed by hand afterwards keeps its setting
+        /// until the switch changes again. The screen lists them (the worker's gun → trail map).
+        /// </summary>
+        public IReadOnlyList<SnowId> Guns { get; }
+
+        public SetTrailSnowmaking(long baseRevision, IReadOnlyList<TrailId> runs, IReadOnlyList<TrailLineId> lines,
+                                  bool? make = null, byte? priority = null, byte? targetIn = null, IReadOnlyList<SnowId> guns = null) : base(baseRevision)
+        {
+            Runs = runs ?? Array.Empty<TrailId>();
+            Lines = lines ?? Array.Empty<TrailLineId>();
+            Make = make;
+            Priority = priority;
+            TargetIn = targetIn;
+            Guns = guns ?? Array.Empty<SnowId>();
+        }
+
+        /// <summary>The schedule for one trail as the player sees it: its shaped trail's, else its run's own.</summary>
+        public static SetTrailSnowmaking For(long baseRevision, ResolvedTrail trail, bool? make = null, byte? priority = null, byte? targetIn = null,
+                                             IReadOnlyList<SnowId> guns = null) =>
+            trail.Line != null
+                ? new SetTrailSnowmaking(baseRevision, null, new[] { trail.Line.Id }, make, priority, targetIn, guns)
+                : new SetTrailSnowmaking(baseRevision, new[] { trail.Segments[0].Piece }, null, make, priority, targetIn, guns);
+
+        public override string Label =>
+            Make.HasValue && !Priority.HasValue && !TargetIn.HasValue ? (Make.Value ? "Make snow" : "Stop making snow")
+            : Priority.HasValue && !Make.HasValue && !TargetIn.HasValue ? $"Snowmaking priority {Priority.Value}"
+            : TargetIn.HasValue && !Make.HasValue && !Priority.HasValue ? (TargetIn.Value == TrailSnowmaking.NoTarget ? "No snowmaking target" : $"Snowmaking target {TargetIn.Value} in")
+            : "Change snowmaking";
+
+        TrailSnowmaking Apply(TrailSnowmaking s) => new TrailSnowmaking(Make ?? s.Make, Priority ?? s.Priority, TargetIn ?? s.TargetIn);
+
+        protected override CommandResult Run(DesignDocument doc)
+        {
+            if (!Make.HasValue && !Priority.HasValue && !TargetIn.HasValue) return Invalid(doc, "Nothing changes.");
+            if (Priority.HasValue && !TrailSnowmaking.ValidPriority(Priority.Value)) return Invalid(doc, "A trail's snowmaking priority is 1 to 5.");
+            if (TargetIn.HasValue && !TrailSnowmaking.ValidTarget(TargetIn.Value)) return Invalid(doc, "A trail's snowmaking target is 12, 18, 24, 36 or 48 in, or none.");
+            var next = doc;
+            bool switched = false;
+            foreach (var id in Runs)
+            {
+                var t = next.FindTrail(id);
+                if (t == null) return Missing(doc, "That trail");
+                var s = Apply(t.Snowmaking);
+                switched |= s.Make != t.Snowmaking.Make;
+                if (!s.Equals(t.Snowmaking)) next = next.PutTrail(t.WithSnowmaking(s));
+            }
+            foreach (var id in Lines)
+            {
+                var l = next.FindLine(id);
+                if (l == null) return Missing(doc, "That trail");
+                var s = Apply(l.Snowmaking);
+                switched |= s.Make != l.Snowmaking.Make;
+                if (!s.Equals(l.Snowmaking)) next = next.PutLine(l.WithSnowmaking(s));
+            }
+            if (switched && Guns.Count > 0)
+            {
+                // SM-02 v5: the switch resets the trail's guns, hand settings included.
+                var want = Make.Value ? GunOverride.Auto : GunOverride.Off;
+                var net = next.Snow;
+                foreach (var id in Guns)
+                {
+                    var g = net.FindGun(id);
+                    if (g == null) return Missing(doc, "That gun");
+                    if (g.Override != want) net = net.Put(g.WithOverride(want));
+                }
+                if (!ReferenceEquals(net, next.Snow)) next = next.WithSnow(net);
+            }
+            return CommandResult.Accept(next);
+        }
+    }
+
     public sealed class DeleteTrail : DesignCommand
     {
         public TrailId Trail { get; }
@@ -330,7 +414,7 @@ namespace MountainPlanner.Domain.Design
             var mint = new IdMint(doc);
             var lowerId = mint.Trail();
             var upper = t.WithShape(upperShape).WithEnds(t.Head, At);
-            var lower = new Trail(lowerId, lowerName, t.Stage, t.Settings, lowerShape, At, t.Tail, null, t.Switch, t.Grooming, t.Mowing);   // SN-20 v4, SN-22 v4, SN-37: the switch, grooming and mowing come along
+            var lower = new Trail(lowerId, lowerName, t.Stage, t.Settings, lowerShape, At, t.Tail, null, t.Switch, t.Grooming, t.Mowing, t.Snowmaking);   // SN-20 v4, SN-22 v4, SN-37, SM-02 v4: the switch, grooming, mowing and snowmaking come along
             return CommandResult.Accept(doc.WithOrdinal(mint.NextOrdinal).PutTrail(upper).PutTrail(lower), lowerId.Value);
         }
     }

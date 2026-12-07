@@ -743,6 +743,24 @@ namespace MountainPlanner.Tests
             Assert.That(_host.Armed, Is.True, "and leaves the tool alone");
         }
 
+        /// <summary>
+        /// Finding F2 (owner 2026-12-02: "grooming menus for selecting options open off screen"): a menu opens under its
+        /// button, above it when it would pass the status bar or the screen's bottom, and stays inside the screen's sides.
+        /// One control: the Grooming rows, the trail card and the lift tools all place their menus here.
+        /// </summary>
+        [Test]
+        public void ToolDropdown_OpensUpwardWhenThereIsNoRoomBelow()
+        {
+            var screen = new UnityEngine.Rect(0, 0, 1920, 1080);
+            var button = new UnityEngine.Rect(260, 470, 160, 26);
+            Assert.That(ToolDropdown.TopLeft(button, screen, 1020, 160, 114), Is.EqualTo(new UnityEngine.Vector2(260, 499)), "room below: under the button");
+            // The owner's picture: Run 1's row sits just above the status bar (its top at 520).
+            Assert.That(ToolDropdown.TopLeft(button, screen, 520, 160, 114), Is.EqualTo(new UnityEngine.Vector2(260, 470 - 3 - 114)), "no room below: above it");
+            Assert.That(ToolDropdown.TopLeft(new UnityEngine.Rect(260, 60, 160, 26), screen, 300, 160, 280).y, Is.EqualTo(16f), "no room either way: as low as it fits");
+            Assert.That(ToolDropdown.TopLeft(new UnityEngine.Rect(1850, 470, 60, 26), screen, 1020, 140, 114).x, Is.EqualTo(1776f), "kept inside the right edge");
+            Assert.That(ToolDropdown.TopLeft(button, default, float.NaN, 160, 114), Is.EqualTo(new UnityEngine.Vector2(260, 499)), "no layout yet: under the button");
+        }
+
         // ---------- Towers by hand (task 09, LF-04) ----------
 
         /// <summary>The slope as the edited ground: design points map to (x, z) metres, height 2000 + 0.15 z.</summary>

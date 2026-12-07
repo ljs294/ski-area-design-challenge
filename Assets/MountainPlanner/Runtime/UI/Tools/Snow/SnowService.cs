@@ -47,12 +47,15 @@ namespace MountainPlanner.UI.Tools
         readonly int _zrefFeet;
         readonly WeatherTerrain _terrain;
         readonly Pacing _pacing;
+        /// <summary>Task 4.16 HY-11: the shores, so a house out of reach of its water draws none (null: no check).</summary>
+        public readonly ISourceShores Shores;
 
         /// <param name="levelMm">A source's full pool (mm above the datum), or null for one the area doesn't have.</param>
         /// <param name="hour">This face hour's weather, or null before the first (guns then run warm).</param>
         public SnowService(IGroundHeights ground, Func<ulong, int?> levelMm, WeatherHour? hour = null, int zrefFeet = 0,
-                           WeatherTerrain terrain = null, Pacing pacing = null)
+                           WeatherTerrain terrain = null, Pacing pacing = null, ISourceShores shores = null)
         {
+            Shores = shores;
             Ground = ground ?? throw new ArgumentNullException(nameof(ground));
             _levelMm = levelMm ?? (_ => null);
             _hour = hour;
@@ -63,13 +66,13 @@ namespace MountainPlanner.UI.Tools
 
         /// <summary>The same ground and water at a new face hour's weather.</summary>
         public SnowService WithWeather(WeatherHour? hour, int zrefFeet, WeatherTerrain terrain) =>
-            new SnowService(Ground, _levelMm, hour, zrefFeet, terrain, _pacing);
+            new SnowService(Ground, _levelMm, hour, zrefFeet, terrain, _pacing, Shores);
 
         public bool HasWeather => _hour.HasValue;
 
         /// <summary>Compiles a network on this ground (any thread).</summary>
         public HydraulicGraph Compile(SnowNetwork net) =>
-            HydraulicGraph.Compile(net, Ground, SnowRules.BuryMm, SnowRules.SampleMm, _levelMm);
+            HydraulicGraph.Compile(net, Ground, SnowRules.BuryMm, SnowRules.SampleMm, _levelMm, Shores);
 
         /// <summary>Solves a network: the guns as set, or every gun (Check network). Any thread; tick −1 marks a preview.</summary>
         public SnowSolution Solve(SnowNetwork net, bool everyGun) => Solve(Compile(net), everyGun);
