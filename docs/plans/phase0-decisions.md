@@ -818,3 +818,15 @@ by user, but the pads and such can be tweaked", then L1 of three options. Detail
 | AS11 | **Players choose building colours** (later, the Unity carry-over): a colour section in the building card, A as the default; the roof is livery 1 and the walls livery 2, as the lifts' livery |
 | AS12 | **Lifts keep their colours (L1):** the fixed colours stay; T3 comes from edges, snow caps and the grade. The livery stays the player's; player-set tower colours are a later feature. Extra LOD0 triangles are allowed where real edges make a model look nicer |
 | AS13 | **Chairs: one rounded black pad** across the seat and one across a thicker, 110 mm taller back, on a steel pan; frame tubes 1.25×, rounder tubes up close; the seat line unchanged. Both chair designs, with their doubles, triples and the D4's. Chair budget LOD0 1,600 → 2,200 and LOD1 250 → 350, measured in the carry-over. The owner: "Rounder chunkier cushions please. Also permission to increase tris count…", then "make it one single pad for the entire chair", "I want black. Also may need to beef up the back rest a bit" |
+
+## Phase 4 task 10, style tile: a winter week: decided 2026-12-01
+
+The owner approved plan v2 (after two adversarial reviews) and took every recommendation ("All your guesses").
+
+| # | Decision |
+|---|---|
+| WW1 | **Re-pin the benchmark on today's main**, with the owner's OK at the measure step, and hold the week to the new pins. The 2026-11-17 pins predate the snow edges, moguls and tree wells. **Done 2026-12-06** (owner: "pin your benchmarks for now"): six release baselines re-pinned from the 2026-12-04 runs; the garbage check still fails (WF11) |
+| WW2 | **Crowd:** 3,000 skiers held on the hill by day (real lift lines), a few hundred at night and in the storm |
+| WW3 | **The lake from its own days:** the valley lake freezes on its November face days, before the week; its pictures are labelled with their dates |
+| WW4 | **T3 touches after the first look:** the week is shown as the game draws it; the owner then picks touches from a named list in the findings round |
+| WW5 | **Real seeded weather, one run per pass** (plan): face days 33–41 of the test mountain's own season (the eve, a big storm, a powder day, bluebird, a storm, a cold snap, clear and cold, a thaw with rain and a refreeze), found by `-weekscan`; no forcing command, no format change, no save and reopen between (BB29) |

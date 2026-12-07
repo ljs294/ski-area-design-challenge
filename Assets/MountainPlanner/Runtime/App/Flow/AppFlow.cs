@@ -41,6 +41,7 @@ namespace MountainPlanner.App.Flow
             "-snowshots",    // task 4.15
             "-snowlapse",   // task 4.07 PR A2
             "-simto",   // task 4.07 PR A3
+            "-weekscan",   // task 4.10
             "-crowdshot",   // task 4.24: on the title background no simulation runs, so its stills had nobody in them
         };
 

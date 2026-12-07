@@ -525,6 +525,12 @@ echo   4.31 trail snow on reopen (BB29, BB37; rebuilds the game; close the edito
 echo     177 The reopen tests (Unity's EditMode), then the February 15 benchmark save reopened with no window as
 echo        a capture opens it (all its trail squares come back), then in the game: look at the groomed runs,
 echo        save, close, and the save opens again with the same corduroy and moguls.
+echo   4.10 style tile: a winter week on the test mountain (builds the game if there is none)
+echo     178 Hands-on: the drawn resort on the eve of the week (January 4, 4 pm), mountain open, six groomers,
+echo        a whale painted on a run. Press play and speed up: the big storm, the powder morning, bluebird, a
+echo        cold snap, then the thaw and refreeze (face days 34 to 41). Takes about 8 minutes before it opens.
+echo     179 The review set: the season scan, the week's pictures, the lake freezing, the movie (over an hour,
+echo        no input needed), into test-results\p4-10.
 echo   4.26 bug bash PR E: trail hover and a groomer's path (builds the game if there is none)
 echo     145 The hover and map tests, then the drawn resort on January 15 with two groomers: hover trails, then
 echo        Analysis, Grooming, Equipment and a groomer's card (only its path lit).
@@ -757,6 +763,8 @@ if /i "%CHOICE%"=="164" goto moguls408
 if /i "%CHOICE%"=="173" goto edges408
 if /i "%CHOICE%"=="176" goto wells408
 if /i "%CHOICE%"=="177" goto reopen431
+if /i "%CHOICE%"=="178" goto week410
+if /i "%CHOICE%"=="179" goto weekset410
 if /i "%CHOICE%"=="155" goto grass429
 if /i "%CHOICE%"=="156" goto grassb429
 if /i "%CHOICE%"=="157" goto cardb429
@@ -1789,6 +1797,52 @@ start "" /wait "%GAME%" -data "%R431%" -notitle -offline -opensave "%SSAVE%" -sn
 findstr /c:"trail snow came back" /c:"doesn't seed it" "%R431%\open2.log"
 pause
 goto menu
+
+:week410
+rem 4.10: the style tile's winter week, hands-on: the eve, then the owner plays the week at a fast clock.
+chcp 65001 >nul
+if not exist "%GAME%" call :buildplayer
+if not exist "%GAME%" goto done
+set "WW410=%LOCALAPPDATA%\SkiAreaDesignChallenge-week410demo"
+echo.
+echo   The drawn resort from a new game to January 4 at 4 pm, the eve of the winter week, in a scratch folder (your
+echo   saves aren't touched). It runs the season first, about 8 minutes, then opens paused. Six groomers work the
+echo   runs; Easy Street and Hidden Bowl are never groomed (moguls); a 26 ft whale is painted on a run.
+echo   Press play, then the fastest speed. Face days ahead: 34 big storm, 35 powder day, 36 bluebird, 37 storm,
+echo   38 cold snap, 39 clear and cold, 40 thaw with rain then a refreeze, 41 the refrozen morning.
+echo   Try Shift+0 (Snow conditions) each morning, the trail list's ratings, a night's grooming, the lift lines.
+pause
+if exist "%WW410%" rmdir /s /q "%WW410%"
+start "" /wait "%GAME%" -data "%WW410%" -notitle -offline -drawnresort -groomers 6 -groomnever "Easy Street,Hidden Bowl" -simopen -paintwhale 26 -simhour 16 -simto 01-04 -view -500,-500,3400,320,32
+pause
+goto menu
+
+:weekset410
+rem 4.10: the review set. Each pass is one run (no save and reopen between: BB29), the week's own weather.
+chcp 65001 >nul
+if not exist "%GAME%" call :buildplayer
+if not exist "%GAME%" goto done
+set "WWR=%~dp0test-results\p4-10"
+set "WWD=%LOCALAPPDATA%\SkiAreaDesignChallenge-week410"
+set "WWFLAGS=-notitle -offline -nohud -quality high %SCREEN% -drawnresort -groomers 6 -groomnever "Easy Street,Hidden Bowl" -simopen -viewearth"
+if not exist "%WWR%" mkdir "%WWR%"
+echo.
+echo   1/4 The season scan (no window, seconds): %WWR%\scan\days.csv
+if exist "%WWD%" rmdir /s /q "%WWD%"
+"%GAME%" -batchmode -nographics -data "%WWD%" -notitle -offline -drawnresort -weekscan "%WWR%\scan" -logFile "%WWR%\scan.log" <nul
+echo   2/4 The week's pictures (about 45 minutes): %WWR%\shots
+if exist "%WWD%" rmdir /s /q "%WWD%"
+%RENDER% "%GAME%" -data "%WWD%" %WWFLAGS% -paintwhale 26 -simto 01-04 -winterweek "%~dp0tools\style-tile\winter-week.txt" "%WWR%\shots" -logFile "%WWR%\shots.log" <nul
+echo   3/4 The lake freezing (about 15 minutes): %WWR%\lake
+if exist "%WWD%" rmdir /s /q "%WWD%"
+%RENDER% "%GAME%" -data "%WWD%" %WWFLAGS% -simto 11-28 -winterweek "%~dp0tools\style-tile\winter-week-lake.txt" "%WWR%\lake" -logFile "%WWR%\lake.log" <nul
+echo   4/4 The movie (about 45 minutes, then encoded): %WWR%\movie\week.mp4
+if exist "%WWD%" rmdir /s /q "%WWD%"
+%MEASURE% "%GAME%" -data "%WWD%" %WWFLAGS% -paintwhale 26 -simto 01-04 -winterweek "%~dp0tools\style-tile\winter-week.txt" "%WWR%\movie" -weekmovie -logFile "%WWR%\movie.log" <nul
+"%UNITY%" -batchmode -nographics -projectPath "%~dp0." -executeMethod MountainPlanner.Editor.PickerLabSetup.EncodeMovies -movies "%WWR%\movie" -quit -logFile "%WWR%\movie\encode.log" <nul
+if exist "%WWD%" rmdir /s /q "%WWD%"
+start "" "%WWR%"
+goto done
 
 :wells408
 rem 4.08 C-b: tree wells (TW), on and off (-treewells off, a dev switch).
