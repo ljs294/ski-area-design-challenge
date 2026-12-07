@@ -774,6 +774,7 @@ namespace MountainPlanner.App
             SetHudClock();
             UpdateLiftLive();
             UpdateGroomingTab();   // task 4.25 PR B
+            UpdateSnowTab();       // task 4.16 commit 4
             UpdateWaterLive();
             var cam = Camera.GetComponent<UnityEngine.Camera>();
             var mouse = Mouse.current;

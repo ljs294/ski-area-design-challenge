@@ -266,7 +266,7 @@ namespace MountainPlanner.Domain.Design
         public static string MowingProblem(TrailMowing m) => m <= TrailMowing.EveryAutumn ? null : "A trail's mowing is Off or Every autumn.";
         public static string SnowmakingProblem(TrailSnowmaking s) =>
             !TrailSnowmaking.ValidPriority(s.Priority) ? "A trail's snowmaking priority is 1 to 5."
-            : !TrailSnowmaking.ValidTarget(s.TargetIn) ? "A trail's snowmaking target is 12, 18, 24, 36 or 48 in." : null;
+            : !TrailSnowmaking.ValidTarget(s.TargetIn) ? "A trail's snowmaking target is 12, 18, 24, 36 or 48 in, or none." : null;
 
         internal static string TrailProblem(Trail t, bool settingsMustBeAvailable)
         {

@@ -61,7 +61,7 @@ namespace MountainPlanner.UI
             "No trails yet: build a lift, then paint a trail down from its top with New trail.",
             "No lifts or trails yet: build a lift, then a trail down from its top. The network joins them where they meet.",
             "Guest numbers come in a later update; the guests already ski the mountain.",
-            "Snowmaking totals come in a later update; build pump houses, water lines and snow guns from the Toolbox.",
+            "No snowmaking yet: build a pump house, water lines and snow guns from the Toolbox.",   // the tab's own page says more (task 4.16 commit 4)
             "Grooming comes with the simulation: buy a groomer, and the night's work shows here.",
             "Weather charts come in a later update; today's weather and the forecast are on the date in the top bar.",
             "Lodges and parking come in a later update.",
@@ -220,6 +220,7 @@ namespace MountainPlanner.UI
             _when.EnableInClassList("stat--on", open && _analysisTab == "weather");
             ShowNetworkTab();   // task P3-10: the Network view follows Analysis › Network
             ShowGroomingTab();  // task 4.25 PR B: the map's grooming colours follow Analysis › Grooming
+            ShowSnowmakingTab();   // task 4.16 commit 4
             RetintSoon();
         }
 
@@ -234,6 +235,7 @@ namespace MountainPlanner.UI
             ShowLiftsTab();    // task 09
             ShowNetworkTab();  // task P3-10
             ShowGroomingTab(); // task 4.25 PR B
+            ShowSnowmakingTab();   // task 4.16 commit 4
         }
 
         public string AnalysisTab => _analysisTab;

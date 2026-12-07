@@ -174,6 +174,7 @@ namespace MountainPlanner.App
             string head = guns == 1 ? "1 gun" : $"{guns} guns";
             if (measured == 0) return $"{head} · none on Auto";
             int pct = (shareSum / measured + 5) / 10;
+            if (target == TrailSnowmaking.NoTarget) return $"{head} · {running} running · no target: they keep making snow";   // SM-02 v6
             return $"{head} · {running} running · {pct} % at {target} in, target {(Pacing.Default.TargetSharePermille + 5) / 10} %";
         }
 

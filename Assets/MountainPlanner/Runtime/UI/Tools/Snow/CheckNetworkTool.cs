@@ -173,7 +173,7 @@ namespace MountainPlanner.UI.Tools
         }
 
         /// <summary>What a group of problems is about, for its title: "guns", "pipes", "pumps" or "places".</summary>
-        static string Kinds(SnowNetwork net, List<SnowDiagnostic> list, int from, int to)
+        internal static string Kinds(SnowNetwork net, List<SnowDiagnostic> list, int from, int to)
         {
             int guns = 0, pipes = 0, pumps = 0;
             for (int k = from; k < to; k++)
@@ -194,7 +194,7 @@ namespace MountainPlanner.UI.Tools
             return l;
         }
 
-        static string Title(int code)
+        internal static string Title(int code)
         {
             switch (code)
             {
@@ -222,7 +222,7 @@ namespace MountainPlanner.UI.Tools
             }
         }
 
-        static string Where(SnowNetwork net, SnowDiagnostic d)
+        internal static string Where(SnowNetwork net, SnowDiagnostic d)
         {
             if (d.On.IsNone) return "";
             var g = net.FindGun(d.On);

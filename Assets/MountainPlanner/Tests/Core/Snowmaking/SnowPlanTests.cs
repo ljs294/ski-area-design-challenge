@@ -68,7 +68,10 @@ namespace MountainPlanner.Tests.Snowmaking
         /// The small mountain at a January midnight on bare ground: two groomed runs 30 m wide (West at x −150 m, East at
         /// +150 m, 2,500 ft long), the reservoir as the source, two dev groomers.
         /// </summary>
-        static SimWorld Bare(out TrailSnowLayout layout)
+        static SimWorld Bare(out TrailSnowLayout layout) => Bare(out layout, 0);
+
+        /// <summary>The same mountain under <paramref name="mm"/> of snow everywhere (0: bare).</summary>
+        static SimWorld Bare(out TrailSnowLayout layout, ushort mm)
         {
             var w = TrailSnowWorldTests.World(0, null);
             var t = WaterSourceTests.Table();
@@ -76,7 +79,9 @@ namespace MountainPlanner.Tests.Snowmaking
             w.ApplyNow(SimCommand.Of(SimCommandKind.SetWaterSources, 0, WaterSourceTests.Sources(t)));
             SnowFieldTests.RunTo(w, 1, 15, P.IdleTickFactor);
             const int W = TrailSnowWorldTests.W, D = TrailSnowWorldTests.D;
-            w.ApplyNow(SimCommand.Of(SimCommandKind.SetSnowpack, 0, new SimSnowpack(W, D, 0, 0, W, D, new ushort[W * D])));
+            var pack = new ushort[W * D];
+            if (mm > 0) for (int i = 0; i < pack.Length; i++) pack[i] = mm;
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetSnowpack, 0, new SimSnowpack(W, D, 0, 0, W, D, pack)));
             layout = TrailSnowWorldTests.Layout(TrailSnowWorldTests.Run(West, -150_000, neverGroom: false),
                                                 TrailSnowWorldTests.Run(East, 150_000, neverGroom: false));
             w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0, layout));
@@ -187,6 +192,48 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(i, Is.GreaterThanOrEqualTo(0));
             Assert.That(live.Guns[i], Is.EqualTo(3));
             Assert.That(live.AutoRunning[i], Is.EqualTo(1));
+        }
+
+        /// <summary>
+        /// SM-02 v6 (owner 2026-12-06): a trail with no target is never "at target", so its Auto guns run by the weather
+        /// alone however deep its snow; its twin under the same 5 ft of snow with a 12 in target stops at once. The
+        /// dashboard's figures (SM-08 v2): each trail's mean depth, and the share at target of every trail with guns.
+        /// </summary>
+        [Test]
+        public void SM02v6_ATrailWithNoTargetNeverStopsForDepth()
+        {
+            var w = Bare(out _, 1524);   // 60 in everywhere
+            var net = Net(out var ids, (EastGunFt, 0, 9_000, GunOverride.Auto), (WestGunFt, 0, 9_000, GunOverride.Auto));
+            GunSnowTests.Send(w, net);
+            Plan(w, Run(West, TrailSnowmaking.Default.WithTarget(12)), Run(East, TrailSnowmaking.Default.WithTarget(TrailSnowmaking.NoTarget)));
+            Hours(w, 4);
+            var live = w.TrailSnowmaking;
+            int east = live.IndexOf(East), west = live.IndexOf(West);
+            Assert.That(east, Is.GreaterThanOrEqualTo(0));
+            Assert.That(west, Is.GreaterThanOrEqualTo(0));
+            Say($"east (no target): {live.AutoRunning[east]} running, {live.AtTargetPermille[east] / 10} % at target, mean {live.MeanDepthTenthsIn[east] / 10.0:0.0} in; " +
+                $"west (12 in): {live.AutoRunning[west]} running, {live.AtTargetPermille[west] / 10} % at target, mean {live.MeanDepthTenthsIn[west] / 10.0:0.0} in");
+            Assert.That(live.TargetIn[east], Is.EqualTo(TrailSnowmaking.NoTarget));
+            Assert.That(live.AtTargetPermille[east], Is.Zero, "no target: never at it");
+            Assert.That(live.AutoRunning[east], Is.EqualTo(1), "it keeps making snow");
+            Assert.That(live.AtTargetPermille[west], Is.GreaterThanOrEqualTo(Pacing.Default.TargetSharePermille), "5 ft is well over 12 in");
+            Assert.That(live.AutoRunning[west], Is.Zero, "its target is met");
+            var f = w.GunFigures;
+            Assert.That(f.RunHours[f.IndexOf(ids[0])], Is.GreaterThan(0), "the east gun ran");
+            Assert.That(f.RunHours[f.IndexOf(ids[1])], Is.Zero, "the west gun never started");
+            Assert.That(f.AutoWhy[f.IndexOf(ids[1])], Is.EqualTo((byte)SimWorld.AutoWhy.TargetMet));
+            Assert.That(f.AutoWhy[f.IndexOf(ids[0])], Is.EqualTo((byte)SimWorld.AutoWhy.None));
+            Assert.That(live.MeanDepthTenthsIn[east], Is.GreaterThan(480), "the mean depth over its painted cells, 0.1 in");
+            Assert.That(live.MeanDepthTenthsIn[west], Is.InRange(480, 620));
+            // A trail whose only gun is Off is still measured for the dashboard (Measured stays the latch's: an Auto gun).
+            var w2 = Bare(out _, 1524);
+            GunSnowTests.Send(w2, Net(out _, (EastGunFt, 0, 9_000, GunOverride.Off)));
+            Hours(w2, 1);
+            var off = w2.TrailSnowmaking;
+            int e2 = off.IndexOf(East);
+            Assert.That(off.Measured[e2], Is.False);
+            Assert.That(off.AtTargetPermille[e2], Is.GreaterThanOrEqualTo(Pacing.Default.TargetSharePermille), "60 in against the default 24");
+            Assert.That(off.MeanDepthTenthsIn[e2], Is.GreaterThan(480));
         }
 
         [Test]

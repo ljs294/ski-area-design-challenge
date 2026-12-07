@@ -98,6 +98,10 @@ namespace MountainPlanner.Simulation
         ulong _gunTrailKey;
         // Per layout trail: its schedule (from the plan), cells and cells at target this hour (pooled).
         int[] _spCells = Array.Empty<int>(), _spAtTarget = Array.Empty<int>(), _spGuns = Array.Empty<int>(), _spRunning = Array.Empty<int>();
+        /// <summary>Commit 4 (SM-08 v2), for the dashboard only (never saved, never hashed): each trail with guns, its painted
+        /// cells and their depths' sum (µm).</summary>
+        int[] _spAllCells = Array.Empty<int>();
+        long[] _spDepthUm = Array.Empty<long>();
         long[] _spWeight = Array.Empty<long>();
         TrailSnowmaking[] _spPlan = Array.Empty<TrailSnowmaking>();
         bool[] _spNeed = Array.Empty<bool>();
@@ -138,6 +142,7 @@ namespace MountainPlanner.Simulation
             {
                 _spPlan = new TrailSnowmaking[trails];
                 _spCells = new int[trails]; _spAtTarget = new int[trails]; _spGuns = new int[trails]; _spRunning = new int[trails];
+                _spAllCells = new int[trails]; _spDepthUm = new long[trails];
                 _spWeight = new long[trails]; _spNeed = new bool[trails];
             }
             for (int t = 0; t < trails; t++) _spPlan[t] = _snowPlan.For(L.TrailId[t]);
@@ -235,26 +240,34 @@ namespace MountainPlanner.Simulation
         {
             int n = g.Guns.Length;
             int trails = _spPlan.Length;
-            // The trails' shares at target, read only for trails with an Auto gun.
+            // The trails' shares at target and mean depths, read for every trail with a gun (the latch reads only those of
+            // trails with an Auto gun, as before; the others are for the dashboard, SM-08 v2).
             Array.Clear(_spNeed, 0, trails); Array.Clear(_spCells, 0, trails); Array.Clear(_spAtTarget, 0, trails);
             Array.Clear(_spGuns, 0, trails); Array.Clear(_spRunning, 0, trails);
-            bool any = false;
+            Array.Clear(_spAllCells, 0, trails); Array.Clear(_spDepthUm, 0, trails);
+            bool anyGun = false;
             for (int i = 0; i < n; i++)
             {
                 int t = _gunTrail[i];
                 if (t < 0) continue;
                 _spGuns[t]++;
-                if (g.Guns[i].Override == GunOverride.Auto) { _spNeed[t] = true; any = true; }
+                anyGun = true;
+                if (g.Guns[i].Override == GunOverride.Auto) _spNeed[t] = true;
             }
             var L = _trailLayout;
-            if (any && L != null && _fine != null && _fine.Cells == L.FineCells)
+            if (anyGun && L != null && _fine != null && _fine.Cells == L.FineCells)
             {
                 for (int f = 0; f < L.FineCells; f++)
                 {
                     int o = L.Owner[f];
-                    if (o < 0 || !_spNeed[o]) continue;
+                    if (o < 0 || _spGuns[o] == 0) continue;
+                    long depth = _fine.DepthUm(f);
+                    _spAllCells[o]++;
+                    _spDepthUm[o] += depth;
                     _spCells[o]++;
-                    if (_fine.DepthUm(f) >= (long)_spPlan[o].TargetIn * 25_400) _spAtTarget[o]++;
+                    // SM-02 v6: a trail with no target is never at it, so its guns never stop for depth.
+                    int target = _spPlan[o].TargetIn;
+                    if (target != Domain.Design.TrailSnowmaking.NoTarget && depth >= (long)target * 25_400) _spAtTarget[o]++;
                 }
             }
             for (int i = 0; i < n; i++)
@@ -311,6 +324,7 @@ namespace MountainPlanner.Simulation
                 s.Measured[k] = _spNeed[t];
                 s.AtTargetPermille[k] = _spCells[t] > 0 ? (int)((long)_spAtTarget[t] * 1000 / _spCells[t]) : 0;
                 s.TargetIn[k] = _spPlan[t].TargetIn;
+                s.MeanDepthTenthsIn[k] = _spAllCells[t] > 0 ? (int)(_spDepthUm[t] / _spAllCells[t] / 2_540) : -1;
                 k++;
             }
             _trailSnowmaking = s.Sorted();   // filled in layout order
@@ -364,6 +378,8 @@ namespace MountainPlanner.Simulation
         public readonly long FaceHour;
         public readonly ulong[] TrailIds;
         public readonly int[] Guns, AutoRunning, AtTargetPermille;
+        /// <summary>Commit 4 (SM-08 v2): the mean snow depth over the trail's painted cells, 0.1 in; −1 when not read.</summary>
+        public readonly int[] MeanDepthTenthsIn;
         public readonly byte[] TargetIn;
         public readonly bool[] Measured;
 
@@ -371,6 +387,7 @@ namespace MountainPlanner.Simulation
         {
             FaceHour = faceHour;
             TrailIds = new ulong[n]; Guns = new int[n]; AutoRunning = new int[n]; AtTargetPermille = new int[n];
+            MeanDepthTenthsIn = new int[n];
             TargetIn = new byte[n]; Measured = new bool[n];
         }
 
@@ -388,6 +405,7 @@ namespace MountainPlanner.Simulation
                 int o = order[i];
                 s.TrailIds[i] = TrailIds[o]; s.Guns[i] = Guns[o]; s.AutoRunning[i] = AutoRunning[o];
                 s.AtTargetPermille[i] = AtTargetPermille[o]; s.TargetIn[i] = TargetIn[o]; s.Measured[i] = Measured[o];
+                s.MeanDepthTenthsIn[i] = MeanDepthTenthsIn[o];
             }
             return s;
         }

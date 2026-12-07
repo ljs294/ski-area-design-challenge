@@ -597,6 +597,10 @@ echo   4.16 making snow, commits 2 and 3: guns making snow, and trails making th
 echo    138 The yield report and the gun tests (.NET and editor), then the game: guns on the map, plumes while they
 echo        run, each gun's live figures on its card, the whales in the Snow depth layer, each trail's Make snow,
 echo        priority and target running its Auto guns, and the guns' status pins (a scratch copy).
+echo   4.16 making snow, commit 4: the Snowmaking dashboard and No target (rebuilds the game)
+echo    139 The tests (.NET and editor), then the game: Analysis, Snowmaking with its Trails, Water and pumps and
+echo        Problems pages, a trail switched off from the list and undone, No target, and rows that light the
+echo        map and open cards (a scratch copy).
 echo.
 echo     Q  Quit
 echo.
@@ -799,6 +803,7 @@ if /i "%CHOICE%"=="135" goto groomtab
 if /i "%CHOICE%"=="136" goto reopenclock
 if /i "%CHOICE%"=="137" goto water416
 if /i "%CHOICE%"=="138" goto guns416
+if /i "%CHOICE%"=="139" goto snowtab416
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3394,6 +3399,61 @@ echo       On a cold night the ground gun's plume and whale land clear of it, an
 echo       across the run. Each gun's card and the Snow gun tool read the new throw.
 pause
 start "" "%GAME%" -simto 11-05 -gunline -data "%GN416%" -notitle
+goto done
+
+:snowtab416
+rem Task 4.16 commit 4 (SM-08 v2, SM-02 v6): Analysis, Snowmaking and No target. A scratch data root.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): a trail with no target never stops for depth while its twin under the same
+echo   snow with a 12 in target stops at once; No target is a choice like any depth, one undo step, kept by the
+echo   design bytes; the worker's mean depth and share at target for every trail with a gun.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~SnowPlanTests|FullyQualifiedName~TrailSnowmakingTests" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+echo   Part 1b (the editor's test runner, a few minutes; close Unity first): the tab's model from a solved network
+echo   (no network, rows and order, usable water and runtime left, No target, the pumps, the problems, the same
+echo   snapshot giving the same model) and the HUD's check that the tab fills.
+set "ST416T=%~dp0test-results\p4-16"
+if not exist "%ST416T%" mkdir "%ST416T%"
+"%UNITY%" -batchmode -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "SnowTabModelTests|HudTests|TrailCardModelTests" -testResults "%ST416T%\editmode-snowtab.xml" -logFile "%ST416T%\editmode-snowtab.log" <nul
+findstr /r /c:"testcasecount=.* result=" "%ST416T%\editmode-snowtab.xml"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "ST416=%LOCALAPPDATA%\SkiAreaDesignChallenge-snowtab416"
+if exist "%ST416%" rmdir /s /q "%ST416%"
+mkdir "%ST416%"
+echo   The game opens on the demo mountain on November 5, paused, and builds the test line by itself: a pond, a pump
+echo   house, a water line with 12 guns On, a run under them (Gun Run), a quad, two groomers and two branch lines
+echo   with guns on Auto. A scratch copy: your saves stay untouched. Then try:
+echo   1. Before anything runs: Analysis (Tab), Snowmaking. The summary reads the guns making snow of all, the wet
+echo      bulb at the base and the summit, Water flow, Pumping and Compressors.
+echo   2. Play into the night (under 28 F wet bulb). Trails: each trail with guns has its Make snow tick, Prio, Target,
+echo      the guns running of all (or why none run: Too warm, Target met, Too windy, No snowmaking), its average
+echo      depth now, the share at its target, and the gpm and cfm its guns draw now. Not on a trail is the last row.
+echo      The filters: All, Making snow, Waiting, Off.
+echo   3. Untick Gun Run's Make snow: every gun on it goes Off (red pins) and the row reads No snowmaking. Ctrl+Z
+echo      puts them all back in one step. Hover the tick first: it says how many guns were set by hand.
+echo   4. Gun Run's Target menu: pick No target, keep making snow. The button reads None, At target shows a dash,
+echo      and its Auto guns never stop for depth. Its card (More details, Snow guns) offers the same choice and its
+echo      live line says so. Pick 12 in: once three quarters of the run hold it the row reads Target met.
+echo   5. Prio: pick 1 or 5; the list sorts by priority. Each choice is one Ctrl+Z. A menu left open holds the list
+echo      still until it closes.
+echo   6. Hover a trail's row: the trail lights on the map. Click the row (not a button): its card opens.
+echo   7. Water and pumps. Water sources: the pond's Usable water bar and Left count only the water above its
+echo      minimum pool; In and Out are the flow now; Runtime left is how long that lasts (amber under 48 h, a dash
+echo      when it is not falling). Pumps: the pump house's gpm, the head it adds (hover for psi), its Pump load, its
+echo      Air and its Status. Hover the pond's row: its shore lights. Click it: its card. Hover and click the pump
+echo      house's row the same way (turn Layers, Snow pipes on to see its light).
+echo   8. Problems: close a valve on the water line's card, or let the pond run down. The Problems tab gets a dot
+echo      (red when a problem stops guns), the line on the right counts them, and each has Show me, which lights
+echo      the parts and flies there. It is Check network's list (K), with a pump at its power limit and a source
+echo      under 48 h added.
+echo   9. A new resort with no snowmaking (Esc, Exit to title, any map): the tab says how to begin.
+pause
+start "" "%GAME%" -simto 11-05 -gunline -data "%ST416%" -notitle
 goto done
 
 :reopenclock

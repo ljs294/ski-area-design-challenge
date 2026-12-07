@@ -299,7 +299,7 @@ namespace MountainPlanner.Domain.Design
         public override string Label =>
             Make.HasValue && !Priority.HasValue && !TargetIn.HasValue ? (Make.Value ? "Make snow" : "Stop making snow")
             : Priority.HasValue && !Make.HasValue && !TargetIn.HasValue ? $"Snowmaking priority {Priority.Value}"
-            : TargetIn.HasValue && !Make.HasValue && !Priority.HasValue ? $"Snowmaking target {TargetIn.Value} in"
+            : TargetIn.HasValue && !Make.HasValue && !Priority.HasValue ? (TargetIn.Value == TrailSnowmaking.NoTarget ? "No snowmaking target" : $"Snowmaking target {TargetIn.Value} in")
             : "Change snowmaking";
 
         TrailSnowmaking Apply(TrailSnowmaking s) => new TrailSnowmaking(Make ?? s.Make, Priority ?? s.Priority, TargetIn ?? s.TargetIn);
@@ -308,7 +308,7 @@ namespace MountainPlanner.Domain.Design
         {
             if (!Make.HasValue && !Priority.HasValue && !TargetIn.HasValue) return Invalid(doc, "Nothing changes.");
             if (Priority.HasValue && !TrailSnowmaking.ValidPriority(Priority.Value)) return Invalid(doc, "A trail's snowmaking priority is 1 to 5.");
-            if (TargetIn.HasValue && !TrailSnowmaking.ValidTarget(TargetIn.Value)) return Invalid(doc, "A trail's snowmaking target is 12, 18, 24, 36 or 48 in.");
+            if (TargetIn.HasValue && !TrailSnowmaking.ValidTarget(TargetIn.Value)) return Invalid(doc, "A trail's snowmaking target is 12, 18, 24, 36 or 48 in, or none.");
             var next = doc;
             bool switched = false;
             foreach (var id in Runs)

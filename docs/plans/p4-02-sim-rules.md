@@ -1800,6 +1800,11 @@ model, any number of steps) and `GunYield`.
   priority 3), so v4's "on no trail: set it On to run" goes. A gun placed where its patch lands on a trail with Make
   snow off starts Off. The gun → trail map (SM-01 v2) is published with every solve (`SimGunTrails`), not only on the
   hour, so the card counts a gun placed a moment ago. Nothing new is saved.
+- **SM-02 v6 (task 4.16 commit 4, owner 2026-12-06: "an option for no target snow depth, just make snow").** The
+  target menu gains **No target · keep making snow** after 48 in (saved as target 0 in the same field: no new save
+  or sidecar version). A trail with no target is never "at target": its share stays 0, so its Auto guns run by the
+  wet bulb alone, as a gun on no trail does, and the worker never reports its target met. The default stays 24 in.
+  The trail card's live line reads "no target: they keep making snow"; the dashboard shows "None" and a dash.
 - **Gun status (task 4.16 commit 3, owner 2026-12-06).** Each gun shows a map icon of its type (stick, ground gun, fan
   gun barrel; no background) in a light: **green** making snow; **yellow** set to run but not making snow (waiting on
   the weather or its trail's target, or forced On while too warm), with a small **"!"** when it is wanted but short of
@@ -1826,6 +1831,22 @@ model, any number of steps) and `GunYield`.
   acceptance test of task 16.
 - **SM-08, the dashboard.** Per source: level, draw, hours to minimum pool; per trail: guns running, stage, depth vs
   target; per pump: flow, head, status; the diagnostics list (HY-09). ≤4 Hz (TM-13).
+- **SM-08 v2 (task 4.16 commit 4, owner 2026-12-06, mockup round 3).** Analysis › Snowmaking. A summary: "N of M
+  guns making snow", the **wet bulb at the base / the summit**, **Water flow** (the water the guns draw now),
+  **Pumping** (pump power in use of the power installed) and **Compressors** (hill air made of what they can make).
+  Three pages. **Trails** (those with guns, by priority; All / Making snow / Waiting / Off): the Make snow tick, the
+  priority and the target set from the row as on the trail card (one undo step each); guns running of all, or why
+  none run; the trail's **average depth now**; the share at target (a dash with no target); the **gpm and cfm its
+  guns draw now**; the guns on no trail last. **Water and pumps**: per source its **usable water** (held − minimum
+  pool, of capacity − minimum pool: the game never draws below the minimum, so the total volume would mislead), the
+  gallons left, flow in and out, and **Runtime left** (usable ÷ (out − in), amber under 48 h, a dash when not
+  falling); a lake reads "x in below full"; per pump its flow, the head it adds, its **load** (flow × added psi ÷
+  1,714 ÷ efficiency, of its hp; 100 % when power limited), its house's air and its status. **Problems**: HY-09's
+  list grouped as Check network groups it, plus a pump at its power limit and a source under 48 h, each with Show me.
+  A row under the pointer lights its trail, water or pump on the map; a click opens its card. Twice a second, rebuilt
+  only when a shown figure moves. For it the worker publishes, each face hour and for every trail with a gun, the
+  **mean depth over the trail's painted fine cells** and the share at target (before: only trails with an Auto
+  gun; the latch still reads only those). Neither is saved or hashed.
 
 ## 9. BG · Budgets (SR10, taken as recommended)
 

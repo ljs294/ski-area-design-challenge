@@ -153,6 +153,29 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
+        public void SM02v6_NoTargetIsAChoiceLikeAnyDepth()
+        {
+            Assert.That(TrailSnowmaking.NoTarget, Is.EqualTo(0));
+            Assert.That(TrailSnowmaking.Targets, Is.EqualTo(new byte[] { 12, 18, 24, 36, 48, TrailSnowmaking.NoTarget }), "the depths, then no target");
+            Assert.That(TrailSnowmaking.Default.TargetIn, Is.EqualTo(24), "a new trail still aims for 24 in");
+            Assert.That(TrailSnowmaking.Default.HasTarget, Is.True);
+            var h = New();
+            var a = Add(h, "A");
+            var cmd = new SetTrailSnowmaking(h.Revision, new[] { a }, null, targetIn: TrailSnowmaking.NoTarget);
+            Assert.That(cmd.Label, Is.EqualTo("No snowmaking target"));
+            Assert.That(h.Submit(cmd).Accepted, Is.True);
+            var s = h.Document.FindTrail(a).Snowmaking;
+            Assert.That(s.HasTarget, Is.False);
+            Assert.That(s, Is.EqualTo(new TrailSnowmaking(true, 3, TrailSnowmaking.NoTarget)), "nothing else moved");
+            Assert.That(DesignRules.SnowmakingProblem(s), Is.Null);
+            StringAssert.Contains("no target", s.ToString());
+            var back = DesignBytes.Decode(DesignBytes.Encode(h.Document));
+            Assert.That(back.FindTrail(a).Snowmaking, Is.EqualTo(s), "the design bytes keep it (shape 20, no new shape)");
+            Assert.That(h.Undo(), Is.True);
+            Assert.That(h.Document.FindTrail(a).Snowmaking.IsDefault, Is.True, "one undo step");
+        }
+
+        [Test]
         public void SM02_UnknownTrailsAndBadValuesAreRefused()
         {
             var h = New();

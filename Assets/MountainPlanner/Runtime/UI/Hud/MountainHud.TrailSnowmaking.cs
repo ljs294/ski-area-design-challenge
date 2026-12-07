@@ -30,13 +30,8 @@ namespace MountainPlanner.UI
         VisualElement _trailCardSnowmaking;
         readonly List<ToolDropdown> _trailCardSnowMenus = new List<ToolDropdown>();
 
-        internal static string[] TargetNames()
-        {
-            var t = TrailSnowmaking.Targets;
-            var names = new string[t.Length];
-            for (int i = 0; i < t.Length; i++) names[i] = $"Target {t[i]} in";
-            return names;
-        }
+        /// <summary>The target menu's lines; the last is SM-02 v6's "No target · keep making snow".</summary>
+        internal static string[] TargetNames() => SnowTabModel.TargetNames();
 
         void FillTrailSnowmaking(TrailRow t)
         {

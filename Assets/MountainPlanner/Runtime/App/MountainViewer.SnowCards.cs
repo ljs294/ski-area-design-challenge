@@ -59,13 +59,14 @@ namespace MountainPlanner.App
             if (!armed)
             {
                 var c = snowCard ? cardId : SnowId.None;
-                if (hit != _snowLitHover || c != _snowLitCard)
+                var lit = hit.IsNone ? _snowTabPart : hit;   // task 4.16 commit 4: a pump's row under the pointer in Analysis › Snowmaking
+                if (lit != _snowLitHover || c != _snowLitCard)
                 {
-                    _snowLitHover = hit;
+                    _snowLitHover = lit;
                     _snowLitCard = c;
                     _snowHoverLit.Clear();
-                    if (!hit.IsNone) _snowHoverLit.Add(hit);
-                    if (!c.IsNone && c != hit) _snowHoverLit.Add(c);
+                    if (!lit.IsNone) _snowHoverLit.Add(lit);
+                    if (!c.IsNone && c != lit) _snowHoverLit.Add(c);
                     _snowView?.Light(_snowHoverLit);
                 }
             }

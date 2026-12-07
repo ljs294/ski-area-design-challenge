@@ -10,8 +10,11 @@ namespace MountainPlanner.Domain.Design
     /// </summary>
     public readonly struct TrailSnowmaking : IEquatable<TrailSnowmaking>
     {
-        /// <summary>The target depths the player picks from, in inches.</summary>
-        public static readonly byte[] Targets = { 12, 18, 24, 36, 48 };
+        /// <summary>The target depths the player picks from, in inches; <see cref="NoTarget"/> last (SM-02 v6).</summary>
+        public static readonly byte[] Targets = { 12, 18, 24, 36, 48, NoTarget };
+        /// <summary>SM-02 v6 (owner 2026-12-06): no target depth. The trail's guns make snow whenever they can and never
+        /// stop for depth.</summary>
+        public const byte NoTarget = 0;
         public const byte DefaultPriority = 3;
         public const byte DefaultTargetIn = 24;
 
@@ -32,7 +35,8 @@ namespace MountainPlanner.Domain.Design
         public bool Equals(TrailSnowmaking o) => Make == o.Make && Priority == o.Priority && TargetIn == o.TargetIn;
         public override bool Equals(object obj) => obj is TrailSnowmaking o && Equals(o);
         public override int GetHashCode() => (Make ? 1 : 0) * 65536 + Priority * 256 + TargetIn;
-        public override string ToString() => $"{(Make ? "make snow" : "no snowmaking")}, priority {Priority}, target {TargetIn} in";
+        public bool HasTarget => TargetIn != NoTarget;
+        public override string ToString() => $"{(Make ? "make snow" : "no snowmaking")}, priority {Priority}, {(HasTarget ? $"target {TargetIn} in" : "no target")}";
 
         public static bool ValidPriority(byte p) => p >= 1 && p <= 5;
         public static bool ValidTarget(byte inches) => Array.IndexOf(Targets, inches) >= 0;

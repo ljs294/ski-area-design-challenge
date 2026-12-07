@@ -54,6 +54,17 @@ namespace MountainPlanner.Simulation
         readonly Dictionary<long, GunStencil> _stencils = new Dictionary<long, GunStencil>();
         long[] _fineAdd = Array.Empty<long>(), _cellAdd = Array.Empty<long>();
         readonly List<int> _fineTouched = new List<int>(), _cellTouched = new List<int>();
+
+        /// <summary>
+        /// BG-04's bench only (GunBenchTests): called at the seams of the guns' hour so a test can time its parts. 10 to 13:
+        /// <see cref="MakeSnow"/> (start, before and after the draw, end); 0 to 8: <see cref="LandGunSnow"/> (start, stencils laid,
+        /// fine cells' density, fine slump, 8 m cells' density, 8 m slump, bounds, refresh, fine due). Null in the game: no
+        /// state, nothing hashed or saved.
+        /// </summary>
+        internal Action<int> GunBenchMark;
+        /// <summary>The fine and 8 m cells the last landing's stencils touched (the bench's count).</summary>
+        internal int GunLandFineCells => _fineTouched.Count;
+        internal int GunLandCells => _cellTouched.Count;
         long[] _gunWant = Array.Empty<long>();
 
         /// <summary>The guns' water ledger (SM-06; tests, the dashboard).</summary>
@@ -99,6 +110,7 @@ namespace MountainPlanner.Simulation
         {
             var g = _snowNet.Graph;
             if (g.Guns.Length == 0 && _gunIds.Length == 0) return;
+            GunBenchMark?.Invoke(10);
             AlignGuns(g);
             var sol = _snowSolve;
             var s = sol.Solver;
@@ -123,7 +135,9 @@ namespace MountainPlanner.Simulation
                 _gunStep[i] = (byte)sol.GunStages[i].Number;
                 any |= _gunWant[i] > 0;
             }
+            GunBenchMark?.Invoke(11);
             if (any) DrawForGuns(g, s);
+            GunBenchMark?.Invoke(12);
             bool pending = false;
             for (int i = 0; i < g.Guns.Length; i++)
             {
@@ -146,6 +160,7 @@ namespace MountainPlanner.Simulation
             }
             if (pending) { _gunPending = true; _gunWindMph = windMph; _gunWindTo = windTo; }
             PublishGunFigures(g, sol, seconds);
+            GunBenchMark?.Invoke(13);
         }
 
         /// <summary>
@@ -213,6 +228,7 @@ namespace MountainPlanner.Simulation
             if (!_gunPending) return;
             _gunPending = false;
             if (_snowNet == null || !Snow.Live || _wxTerrain == null || _snowNet.Graph.Guns.Length != _gunIds.Length) return;
+            GunBenchMark?.Invoke(0);
             var g = _snowNet.Graph;
             var field = Snow.Field;
             int w = Snow.Width, h = Snow.Height;
@@ -270,6 +286,7 @@ namespace MountainPlanner.Simulation
                 _gunTonightMl[k] += given;
                 if (_gunPendingMl[k] > 0) _gunPending = true;
             }
+            GunBenchMark?.Invoke(1);
             if (i1 < 0) return;
 
             int densityKg = Pacing.GunSnowDensityKg;
@@ -299,8 +316,10 @@ namespace MountainPlanner.Simulation
                     _blockTouched[f / L.BlockCells] = true;
                 }
                 // SN-27 v3: the pile slumps to its angle of repose and spreads off the cap (the water stays).
+                GunBenchMark?.Invoke(2);
                 SlumpFine(L, w, h, ref i0, ref j0, ref i1, ref j1);
                 RollUpPainted();
+                GunBenchMark?.Invoke(3);
             }
             if (_cellTouched.Count > 0)
             {
@@ -329,12 +348,17 @@ namespace MountainPlanner.Simulation
                     _trailRemovedToday += before - pk.Swe;
                     _trailRemovedTotal += before - pk.Swe;
                 }
+                GunBenchMark?.Invoke(4);
                 SlumpCells(L, w, h, ref i0, ref j0, ref i1, ref j1);
+                GunBenchMark?.Invoke(5);
             }
             i0 = Math.Max(0, i0 - 1); j0 = Math.Max(0, j0 - 1);
             i1 = Math.Min(w - 1, i1 + 1); j1 = Math.Min(h - 1, j1 + 1);
+            GunBenchMark?.Invoke(6);
             Snow.Refresh(i0, j0, i1, j1);
+            GunBenchMark?.Invoke(7);
             if (L != null) FineDue(i0, j0, i1, j1);
+            GunBenchMark?.Invoke(8);
         }
 
         // ---------------- SN-27 v3: whales slump ----------------
