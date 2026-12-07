@@ -36,7 +36,7 @@ namespace MountainPlanner.Tests
         // Shape 16 (task 4.07 B1 part 2c, SN-20 v4; save v16 cleared by the coordinator): each trail's and shaped trail's
         // switch, all Auto here; from a851fe55…, owner OK pending.
         // Shape 17 (task 4.25): each trail's grooming and the fleet; from e36f3806….
-        const string GoldenSha = "d448f30bc4e11cf936139dd4a7203490daddccf04e3afe6360ea480adcf3316d";   // shape 20 (task 4.16, HY-11): the shape number only, no pipes here; from 9236aad8…, owner OK pending. Shape 19 (task 4.32, BP-01): no placed buildings here; from c7f51f7f…, owner OK pending. Shape 18 (task 4.29, SN-37): each trail's and shaped trail's mowing, all Off here; from ba2d2fd7…, owner OK 2026-11-23
+        const string GoldenSha = "1ef4ec4406faa8d836781865f6eb6347657234c988e64ccc65d666fbcbcb2f3e";   // shape 20 (task 4.16): HY-11 the shape number, then SM-02 each trail's snowmaking (Make snow, priority, target); from d448f30b…, owner OK pending. Before HY-11: 9236aad8…. Shape 19 (task 4.32, BP-01): no placed buildings here; from c7f51f7f…, owner OK pending. Shape 18 (task 4.29, SN-37): each trail's and shaped trail's mowing, all Off here; from ba2d2fd7…, owner OK 2026-11-23
 
         [Test]
         public void SH04_SameCommandsInTheSameOrderGiveTheSameBytes()
@@ -80,13 +80,13 @@ namespace MountainPlanner.Tests
             // task 04 (bump ShapeVersion, migrate, fixture) and must never be derived data.
             AssertProperties(typeof(DesignDocument), "Seed", "NextOrdinal", "Trails", "Lifts", "Strokes", "Areas", "Lines", "Cuts", "Hours", "Ponds", "Dams", "Lakes", "Streams", "Snow", "Grooming", "Buildings");
             AssertProperties(typeof(PlacedBuilding), "Id", "Kind", "Name", "Centre", "BearingCentideg", "LevelOffsetMm", "Spec");   // BP-01 (task 4.32): Spec is the catalog's, by kind; BF2 the level
-            AssertProperties(typeof(TrailLine), "Id", "Name", "Spans", "Posted", "Switch", "Grooming", "Mowing");   // NT43: a shaped trail, spans of runs top first; TD-07 its sign; SN-20 v4 its switch; SN-22 v4 its grooming; SN-37 its mowing
+            AssertProperties(typeof(TrailLine), "Id", "Name", "Spans", "Posted", "Switch", "Grooming", "Mowing", "Snowmaking");   // NT43: a shaped trail, spans of runs top first; TD-07 its sign; SN-20 v4 its switch; SN-22 v4 its grooming; SN-37 its mowing; SM-02 its snowmaking
             AssertFields(typeof(Span), "Piece", "From", "To", "FromMm", "ToMm");
             AssertFields(typeof(Anchor), "Kind", "Other", "End", "K", "At");
             AssertFields(typeof(TrailCut), "Piece", "At");
             AssertProperties(typeof(AreaRecord), "Id", "Name", "Ends");   // NW-15 (task P3-10): the player's names, not the hubs
             AssertFields(typeof(AreaEnd), "Lift", "Bottom");
-            AssertProperties(typeof(Trail), "Id", "Name", "Stage", "Settings", "Shape", "Head", "Tail", "HasEnds", "Posted", "Switch", "Grooming", "Mowing");
+            AssertProperties(typeof(Trail), "Id", "Name", "Stage", "Settings", "Shape", "Head", "Tail", "HasEnds", "Posted", "Switch", "Grooming", "Mowing", "Snowmaking");
             AssertProperties(typeof(FootprintPart), "Strokes", "Cuts");
             AssertProperties(typeof(Stroke), "WidthMm", "Erase", "Points");
             AssertProperties(typeof(Lift), "Id", "Name", "Stage", "CatalogId", "Bottom", "Top", "TowerMode", "Stance", "Towers",
