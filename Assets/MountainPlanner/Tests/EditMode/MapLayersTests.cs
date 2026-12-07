@@ -193,7 +193,13 @@ namespace MountainPlanner.Tests
             layers.Set(MapLayers.SnowDepth, true);
             Assert.That(layers.IsOn(MapLayers.SnowConditions), Is.False, "one info layer at a time");
             Assert.That(layers.Toggle("ground"), Is.False, "retired ids do nothing");
-            Assert.That(MapLayers.MapIds, Is.EqualTo(new[] { MapLayers.Snow, MapLayers.Trees, MapLayers.Lifts, MapLayers.Trails }), "task 09 adds Lifts (LT7), task 08 Trails (TL6); 4.16 took Snowmaking out (its lines show with the Snow tab)");
+            Assert.That(MapLayers.MapIds, Is.EqualTo(new[] { MapLayers.Snow, MapLayers.Trees, MapLayers.Lifts, MapLayers.Trails, MapLayers.SnowGuns, MapLayers.SnowPipes }),
+                        "task 09 adds Lifts (LT7), task 08 Trails (TL6); 4.16 commit 3 Snow guns and Snow pipes (owner 2026-12-06)");
+            var fresh = new MapLayers();
+            Assert.That(fresh.SnowGunsOn, Is.True, "the guns' icons show by default");
+            Assert.That(fresh.SnowPipesOn, Is.False, "the buried network is hidden by default");
+            Assert.That(fresh.Set(MapLayers.SnowPipes, true) && fresh.SnowPipesOn && fresh.SnowGunsOn, Is.True, "each its own switch");
+            Assert.That(fresh.Set(MapLayers.SnowGuns, false) && !fresh.SnowGunsOn && fresh.SnowPipesOn, Is.True);
             Assert.That(MapLayers.InfoIds, Is.EqualTo(new[] { MapLayers.SlopeAngle, MapLayers.Exposure, MapLayers.SnowDepth, MapLayers.SnowConditions, MapLayers.Traffic, MapLayers.Pressure, MapLayers.Contours }), "4.15 adds Pipe pressure");
         }
 

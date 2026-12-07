@@ -1694,6 +1694,8 @@ re-specified for them; its real maker name does not appear here or in code (A2).
   the player plans around, not a second network to draw.
 - **SG-07 v1, drop-out order** when water, pressure or air runs short: by the trail's **priority** (a number the player
   sets per trail; SM-02), then lowest hydrant pressure first, then furthest from the source.
+- **SG-07 v2 (task 4.16 commit 3).** Each gun asks at the priority of the trail it belongs to (SM-01 v2); a gun on no
+  trail asks at 3. The order is unchanged: priority 5 drops first, then lowest pressure, then furthest from water.
 
 **Task 4.16 (owner 2026-12-01: every gun its own throw, output and snow made, from its real equivalent).** These
 replace SG-01 v1, SG-03 v1 and SG-05 v1; SG-02 becomes the model's own minimum; the code is `GunCatalog` (one row a
@@ -1709,7 +1711,8 @@ model, any number of steps) and `GunYield`.
   forced On it draws step 1 and makes no snow (diagnostic 20). The card reads "step n of N" for the gun's own N.
 - **SG-02 v2, pressure.** Each model's minimum: **200 psi** for the SLE guns, **100 psi** for the fan gun.
 - **SG-03 v2, footprint.** As v1, with each model's width divisor: throw ÷ 3 for the sticks and the fan gun, ÷ 5 for
-  the ground gun (narrow). Throw 30 / 80 / 125 ft (sticks), 30 ft (ground), 225 ft (fan). Above
+  the ground gun (narrow). Throw 30 / 80 / 125 ft (sticks), 60 ft (ground), 150 ft (fan)
+  (owner 2026-12-06, commit 3: the ground gun was 30 ft, its plume too close to it; the fan gun 225 ft, too far). Above
   `Pacing.GunWindLimitMph = 25` a gun draws nothing that hour and its card says why. *(Its shape: see v3.)*
 - **SG-03 v3, a fixed landing patch (task 4.16 round 2, owner 2026-12-01: "assume they are fixed in their positions";
   no wind effect; "the gun should have the centre of its whale further away").** A gun's snow lands in one patch that
@@ -1770,6 +1773,38 @@ model, any number of steps) and `GunYield`.
   of the design shape (§12, 4.15); it survives save and load; the day report (TM-15) counts gun-hours forced on
   separately from automatic ones. Timed schedules and a per-trail "run now" stay **Later**; task 4.16 fleshes out
   the automatic rules. Guns on an open trail by day throw snow onto skiers: allowed, a vibe, no penalty in Phase 4.
+- **SM-01 v2 (task 4.16 commit 3, owner 2026-12-04).** A gun belongs to the built run its fixed landing patch
+  (SG-03 v3) lands on most: the stencil's weight summed per owning run over the fine cells, ties to the lower run;
+  a patch on no run's cells belongs to none. Worked out on the worker whenever the guns or the trail layout change;
+  not saved and, for now, not changeable by the player (owner: automatic only; a manual choice Later). The gun card
+  names the trail.
+- **SM-02 v4 (task 4.16 commit 3, owner 2026-12-04).** Each trail and shaped trail holds **Make snow** (on / off;
+  a new trail and an older save's trails are **on**, since a trail without guns does nothing), a **priority** 1–5
+  (default 3) and a **target** of 12 / 18 / 24 / 36 / 48 in (default 24), on the trail card under More details
+  (save v20, shape 20; a shaped trail's wins over its runs'). An **Auto** gun on a trail with Make snow on **starts**
+  once its hydrant's wet bulb, read ± a keyed jitter of up to `Pacing.WetBulbJitterTenthsF` = 0.5 °F per hydrant, is
+  `Pacing.AutoStartUnderTenthsF` = 1 °F under its model's start (sticks and the ground gun 27 °F, the fan gun 29 °F)
+  and the trail's target isn't met; it then **runs until** the wet bulb is above its start (28 / 30 °F) or the target
+  is met. **Met:** `Pacing.TargetSharePermille` = 75 % of the run's painted fine cells hold the target depth, read each
+  face hour; its guns start again under `Pacing.TargetRestartPermille` = 65 %. One latch byte a gun (idle, running,
+  met) in sidecar v17's gun block. Dropped from v3: the 0–300 tick start delay and the 30 min minimum run (the solve
+  is hourly, so every start already runs a whole hour). **New guns default to Auto** (the Snow gun tool's New guns);
+  On and Off override as in v3, and the source's minimum pool still stops every gun.
+- **SM-02 v5 (task 4.16 commit 3, owner 2026-12-06).** A trail's **Make snow** is no longer a standing gate on the
+  worker; it is a switch over the trail's guns. **Changing it sets every gun on that trail in the same undo step: on →
+  Auto, off → Off**, hand settings included. A gun can be **changed by hand** afterwards (Auto / On / Off) and keeps
+  that until the switch changes again. Changing the priority or target resets nothing. The trail card warns first:
+  "Changing Make snow resets all 13 guns · 3 were set by hand" (set by hand: not Auto on an on trail, not Off on an off
+  trail); the gun card names its trail and says "Set by hand" when it differs. **Auto** means: on a trail, by the wet
+  bulb (as v4) until that trail's target is met, at its priority; **on no trail, by the wet bulb alone** (no target,
+  priority 3), so v4's "on no trail: set it On to run" goes. A gun placed where its patch lands on a trail with Make
+  snow off starts Off. The gun → trail map (SM-01 v2) is published with every solve (`SimGunTrails`), not only on the
+  hour, so the card counts a gun placed a moment ago. Nothing new is saved.
+- **Gun status (task 4.16 commit 3, owner 2026-12-06).** Each gun shows a map icon of its type (stick, ground gun, fan
+  gun barrel; no background) in a light: **green** making snow; **yellow** set to run but not making snow (waiting on
+  the weather or its trail's target, or forced On while too warm), with a small **"!"** when it is wanted but short of
+  pressure, air or water (power when the game has it); **red** Off, with "!" when no hydrant is in reach. A plume only
+  on a gun making snow, and the thin mist only on a gun forced On while too warm.
 - **SM-03, the deposit each tick.** Each running gun writes its hour's output × (tick ÷ hour) of SWE into its footprint
   (SG-03) in the 1 m fine tiles, snow type LG (SN-26); the same tick debits its source (WS-05) and the water
   ledger. Overlapping footprints add. The touched tiles are staged per SI-17's backlog, not every tick (500 guns

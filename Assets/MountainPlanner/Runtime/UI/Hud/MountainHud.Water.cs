@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MountainPlanner.UI.Hud;
 using UnityEngine.UIElements;
 
 namespace MountainPlanner.UI
@@ -18,6 +19,10 @@ namespace MountainPlanner.UI
         /// <summary>The card's buttons: an id given back on a click, its text, and whether it shows as on (a switch).</summary>
         public (string Id, string Label, bool On)[] Actions;
         public string Hint;
+        /// <summary>Task 4.16 commit 3: a HUD symbol before the name (a snow gun's type), or null.</summary>
+        public string Icon;
+        /// <summary>The symbol's colour (a snow gun's status light), or null for the text colour.</summary>
+        public UnityEngine.Color? IconColour;
     }
 
     /// <summary>
@@ -29,6 +34,7 @@ namespace MountainPlanner.UI
     {
         VisualElement _waterCard, _waterCardKv, _waterCardActs;
         Label _waterCardName, _waterCardKind, _waterCardHint;
+        HudIcon _waterCardIcon;
         TextField _waterCardField;
         string _waterCardKey;
         bool _waterCardRenamable;
@@ -50,6 +56,10 @@ namespace MountainPlanner.UI
             _waterCard.AddToClassList("hidden");
             var head = new VisualElement();
             head.AddToClassList("mp-head");
+            _waterCardIcon = new HudIcon { name = "water-card-icon" };
+            _waterCardIcon.AddToClassList("an-card__icon");
+            _waterCardIcon.AddToClassList("hidden");
+            head.Add(_waterCardIcon);
             _waterCardName = new Label { name = "water-card-name" };
             _waterCardName.AddToClassList("mp-title");
             _waterCardName.RegisterCallback<ClickEvent>(_ => RenameWaterCard());
@@ -96,6 +106,9 @@ namespace MountainPlanner.UI
             _waterCardName.tooltip = m.Renamable ? "Rename (F2)" : "";
             _waterCardName.EnableInClassList("tw__name--edit", m.Renamable);
             _waterCardKind.text = m.Kind ?? "";
+            _waterCardIcon.EnableInClassList("hidden", m.Icon == null);
+            if (m.Icon != null && _waterCardIcon.Icon != m.Icon) _waterCardIcon.Icon = m.Icon;
+            _waterCardIcon.style.color = m.IconColour.HasValue ? new StyleColor(m.IconColour.Value) : new StyleColor(StyleKeyword.Null);
             _waterCardKv.Clear();
             foreach (var (k, v) in m.Rows ?? Array.Empty<(string, string)>())
             {

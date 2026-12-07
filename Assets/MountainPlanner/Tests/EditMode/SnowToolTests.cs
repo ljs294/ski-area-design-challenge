@@ -92,6 +92,8 @@ namespace MountainPlanner.Tests
                     return new SourceNear(Pond, "Pond 1", new PointMm(Math.Min(p.X, PondWater.X), p.Y), d, true);
                 };
                 c.SetSnowCheck = on => _checkOn = on;
+                // SM-02 v5: a trail with Make snow off east of x = 60 m (its guns' patches land east of the gun).
+                c.OffTrailUnderGun = (p, aim, model) => _offTrailEast && p.X > 60_000 ? "Gun Run" : null;
                 return c;
             }, _ => { });
         }
@@ -246,7 +248,7 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
-        public void SG04_GunsHookToTheNearestFreeHydrantAndStartOn()
+        public void SG04_GunsHookToTheNearestFreeHydrantAndStartOnAuto()
         {
             BuildHouse();
             BuildLine();
@@ -255,7 +257,7 @@ namespace MountainPlanner.Tests
             Click(hydrant.At.X / 1000f + 1, hydrant.At.Y / 1000f - 4);
             var gun = Net.Guns.Single();
             Assert.That(gun.Hydrant, Is.EqualTo(hydrant.Id));
-            Assert.That(gun.Override, Is.EqualTo(GunOverride.On), "new guns are On until 4.16's schedules");
+            Assert.That(gun.Override, Is.EqualTo(GunOverride.Auto), "new guns run by their trail's schedule (4.16 commit 3)");
             Assert.That(gun.Model, Is.EqualTo(GunModel.Stick20));
             // Fill hydrants: a gun beside every free hydrant of the line, in one step.
             var tool = (SnowGunTool)_host.Active;
@@ -272,6 +274,31 @@ namespace MountainPlanner.Tests
             Assert.That(_design.Submit(off, null).Accepted, Is.True);
             Assert.That(Net.Guns.All(g => g.Override == GunOverride.Off), Is.True);
             Assert.That(_design.Revision, Is.EqualTo(rev + 1));
+        }
+
+        bool _offTrailEast;
+
+        [Test]
+        public void SM02_ANewGunOnATrailWithMakeSnowOffStartsOff()
+        {
+            BuildHouse();
+            BuildLine();
+            _offTrailEast = true;
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            var hydrants = Net.Nodes.Where(n => n.Kind == SnowNodeKind.Hydrant).OrderBy(n => n.At.X).ToList();
+            var west = hydrants.First(h => h.At.X < 60_000);
+            var east = hydrants.Last(h => h.At.X > 60_000);
+            Click(west.At.X / 1000f + 1, west.At.Y / 1000f - 4);
+            Click(east.At.X / 1000f + 1, east.At.Y / 1000f - 4);
+            Assert.That(Net.Guns.Single(g => g.Hydrant == west.Id).Override, Is.EqualTo(GunOverride.Auto), "on no off trail: the New guns setting");
+            Assert.That(Net.Guns.Single(g => g.Hydrant == east.Id).Override, Is.EqualTo(GunOverride.Off), "its trail has Make snow off: starts Off");
+            // Fill hydrants: each gun by its own trail, one step.
+            var tool = (SnowGunTool)_host.Active;
+            tool.Choose(GunModel.Stick20, 1);
+            Click(50, 0);
+            Assert.That(Net.Guns.Where(g => g.At.X > 60_000).All(g => g.Override == GunOverride.Off), Is.True);
+            Assert.That(Net.Guns.Where(g => g.At.X < 60_000).All(g => g.Override == GunOverride.Auto), Is.True);
+            _offTrailEast = false;
         }
 
         [Test]

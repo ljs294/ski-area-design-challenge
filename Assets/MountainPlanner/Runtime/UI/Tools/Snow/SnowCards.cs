@@ -37,7 +37,8 @@ namespace MountainPlanner.UI.Tools
         /// source by its id.
         /// </summary>
         public static WaterCardModel? For(SnowNetwork net, SnowSolution sol, SnowId id, double atMm, Func<ulong, string> sourceName, bool pending,
-                                          SimGunFigures figures = null)
+                                          SimGunFigures figures = null, Func<ulong, string> trailName = null, SimGunTrails trails = null,
+                                          Func<ulong, bool?> trailMake = null)
         {
             if (net == null) return null;
             // The solve must be of this network: one of another (an edit on its way) shows no figures.
@@ -47,7 +48,7 @@ namespace MountainPlanner.UI.Tools
             var acts = new List<(string, string, bool)>();
             string hint = pending ? "Updating: these figures are the last answer." : null;
             if (net.FindPipe(id) is SnowPipe pipe) return Pipe(net, sol, pipe, atMm, key, rows, acts, hint);
-            if (net.FindGun(id) is SnowGun gun) return Gun(net, sol, gun, key, rows, acts, hint, figures);
+            if (net.FindGun(id) is SnowGun gun) return Gun(net, sol, gun, key, rows, acts, hint, figures, trailName, trails, trailMake);
             if (net.FindHouse(id) is PumpHouse house) return House(net, sol, house, key, rows, acts, hint, sourceName);
             if (net.FindNode(id) is SnowNode node)
             {
@@ -166,7 +167,7 @@ namespace MountainPlanner.UI.Tools
         // ---------------- a gun ----------------
 
         static WaterCardModel Gun(SnowNetwork net, SnowSolution sol, SnowGun gun, string key, List<(string, string)> rows, List<(string, string, bool)> acts, string hint,
-                                  SimGunFigures figures)
+                                  SimGunFigures figures, Func<ulong, string> trailName, SimGunTrails trails, Func<ulong, bool?> trailMake)
         {
             var spec = GunCatalog.Spec(gun.Model);
             var hydrant = gun.Hydrant.IsNone ? null : net.FindNode(gun.Hydrant);
@@ -174,8 +175,23 @@ namespace MountainPlanner.UI.Tools
             var state = gi >= 0 ? sol.GunStates[gi] : GunState.Idle;
             float psi = gi >= 0 ? sol.GunPsi[gi] : float.NaN;
             int stage = gi >= 0 ? sol.GunStage[gi] : 0;
-            rows.Add(("Mode", gun.Override == GunOverride.On ? "On" : gun.Override == GunOverride.Off ? "Off" : "Auto · waits for the schedule"));
-            rows.Add(("Now", sol == null ? "solving…" : hydrant == null ? "not on a hydrant" : Now(state, gun.Override)));
+            // Commit 3 (SM-01 v2, SM-02 v5): the trail it belongs to (the worker's map as of its last solve, else the hour's
+            // figures), whether it was set by hand against its trail's switch and, on Auto, why it waits.
+            int fi = figures?.IndexOf(gun.Id.Value) ?? -1;
+            bool mapped = trails != null ? Array.BinarySearch(trails.GunIds, gun.Id.Value) >= 0 : fi >= 0;
+            ulong trail = trails != null ? trails.TrailOf(gun.Id.Value) : fi >= 0 ? figures.Trail[fi] : 0;
+            string trailText = trail != 0 ? trailName?.Invoke(trail) ?? "its trail" : null;
+            rows.Add(("Mode", gun.Override == GunOverride.On ? "On" : gun.Override == GunOverride.Off ? "Off"
+                              : trailText != null ? $"Auto · by the weather, until {trailText}'s target" : mapped ? "Auto · by the weather (on no trail, no target)" : "Auto"));
+            if (mapped) rows.Add(("Trail", trailText ?? "none: its snow lands on no trail"));
+            if (trail != 0 && trailMake?.Invoke(trail) is bool make && gun.Override != (make ? GunOverride.Auto : GunOverride.Off))
+                rows.Add(("Set by hand", make ? $"{trailText} is making snow" : $"{trailText} has Make snow off"));
+            string now = sol == null ? "solving…" : hydrant == null ? "not on a hydrant" : Now(state, gun.Override);
+            // An Auto gun's reason comes from the worker's hour (the figures), so it shows while the screen's solve is pending
+            // (a paused clock) too.
+            if (hydrant != null && gun.Override == GunOverride.Auto && (sol == null || state == GunState.Idle) && fi >= 0)
+                now = AutoNow(spec, (SimWorld.AutoWhy)figures.AutoWhy[fi], trailText) ?? now;
+            rows.Add(("Now", now));
             if (stage > 0)
             {
                 var st = spec.Steps[Math.Min(stage, spec.StepCount) - 1];
@@ -208,11 +224,31 @@ namespace MountainPlanner.UI.Tools
             acts.Insert(0, ("auto", "Auto", gun.Override == GunOverride.Auto));
             acts.Insert(1, ("on", "On", gun.Override == GunOverride.On));
             acts.Insert(2, ("off", "Off", gun.Override == GunOverride.Off));
+            // Task 4.16 commit 3 (owner 2026-12-06): the gun's type symbol in its status light (the map pin's ring colour).
+            var status = Presentation.Snowmaking.GunStatus.Of(gun.Override, hydrant != null, fi >= 0 && figures.SnowNowFt3[fi] > 0, state);
             return new WaterCardModel
             {
                 Key = key, Kind = "Snow gun", Name = "Gun" + (hydrant != null ? " at " + SnowSnap.Label(net, hydrant) : ""), Renamable = false,
                 Rows = rows.ToArray(), Actions = acts.ToArray(), Hint = Join(advice, hint),
+                Icon = GunIcon(gun.Model), IconColour = Presentation.Snowmaking.SnowGunIconsView.ColourOf(status.Light),
             };
+        }
+
+        /// <summary>The HUD symbol for a gun model (task 4.16 commit 3): stick, ground gun, or the fan gun on its carriage or
+        /// its tower (the same profiles as the map's pins, owner 2026-12-06).</summary>
+        public static string GunIcon(GunModel m) => m == GunModel.Ground ? "s-gun-ground"
+            : m == GunModel.SuperLynx ? "s-gun-fan" : m == GunModel.SuperLynxTower ? "s-gun-fan-tower" : "s-gun-stick";
+
+        /// <summary>Why an Auto gun waits (SM-02 v5), or null.</summary>
+        static string AutoNow(GunSpec spec, SimWorld.AutoWhy why, string trail)
+        {
+            switch (why)
+            {
+                case SimWorld.AutoWhy.TooWarm:
+                    return $"waiting for {(spec.StartTenthsF - Pacing.Default.AutoStartUnderTenthsF) / 10.0:0.#}°F wet bulb";
+                case SimWorld.AutoWhy.TargetMet: return $"{trail ?? "its trail"}'s target is met";
+                default: return null;
+            }
         }
 
         static string Now(GunState s, GunOverride o)

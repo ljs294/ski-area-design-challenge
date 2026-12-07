@@ -332,12 +332,23 @@ namespace MountainPlanner.Persistence.Saves
         /// v19 → v20 (task 4.16, HY-11, owner 2026-11-23): the design's shape 19 → 20, where a pipe's end at a pump house joins
         /// its inlet or its discharge; before v20 every end joined the discharge, so every end says so. The same rules cap a
         /// house's plant at 2,000 sq ft (0.40 a hp, 0.13 a cfm, at most 15,000 cfm): an older house over it keeps its pumps
-        /// and its compressor is cut, to the 500 cfm below, until it fits (plan Q6).
+        /// and its compressor is cut, to the 500 cfm below, until it fits (plan Q6). SM-02 v4 (commit 3): every trail and shaped
+        /// trail gains its snowmaking schedule, on, at priority 3, to 24 in.
         /// </summary>
         static void UpToTwenty(JObject o)
         {
             if (!(o["Design"] is JObject design)) return;
             design["Shape"] = 20;
+            // SM-02 v4: every trail and shaped trail makes snow, at priority 3, to 24 in.
+            foreach (string list in new[] { "Trails", "TrailLines" })
+                if (design[list] is JArray items)
+                    foreach (var item in items)
+                        if (item is JObject x && x["MakeSnow"] == null)
+                        {
+                            x["MakeSnow"] = "on";
+                            x["SnowPriority"] = (int)TrailSnowmaking.DefaultPriority;
+                            x["SnowTargetIn"] = (int)TrailSnowmaking.DefaultTargetIn;
+                        }
             if (!(design["Snowmaking"] is JObject snow)) return;
             if (snow["Pipes"] is JArray pipes)
                 foreach (var p in pipes)

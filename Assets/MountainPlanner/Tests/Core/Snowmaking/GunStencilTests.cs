@@ -87,9 +87,13 @@ namespace MountainPlanner.Tests.Snowmaking
         public void TheGroundGunIsNarrower()
         {
             var ground = GunCatalog.Spec(GunModel.Ground);
-            var stick = GunCatalog.Spec(GunModel.Stick10);   // the same 30 ft throw
+            var stick = GunCatalog.Spec(GunModel.Stick20);   // the nearest throw (80 ft against its 60, owner 2026-12-06)
+            Assert.That(ground.ThrowFt, Is.EqualTo(60), "owner 2026-12-06: 30 ft landed too close to it");
+            Assert.That(GunCatalog.Spec(GunModel.SuperLynx).ThrowFt, Is.EqualTo(150), "and the fan gun's 225 ft was too far");
+            Assert.That(GunCatalog.Spec(GunModel.SuperLynxTower).ThrowFt, Is.EqualTo(150));
             double Width(GunStencil s) => Enumerable.Range(0, s.Count).Max(k => Math.Abs(At(s, k, 0).across));
-            Assert.That(Width(GunStencil.Build(ground, 0)), Is.LessThan(Width(GunStencil.Build(stick, 0))));
+            // Narrower for its throw: a fifth of it, where a stick's patch is a third of its throw.
+            Assert.That(Width(GunStencil.Build(ground, 0)) / ground.ThrowFt, Is.LessThan(Width(GunStencil.Build(stick, 0)) / stick.ThrowFt));
         }
 
         [Test]

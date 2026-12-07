@@ -14,8 +14,9 @@ namespace MountainPlanner.Simulation
     /// - **The screen's solve.** A new network, a gun's override (it comes in the design) or <see cref="SimCommandKind.CheckNetwork"/>
     ///   asks for a solve that lands <see cref="Pacing.SolveLatencyTicks"/> ticks later (HY-08's fixed latency), so a
     ///   burst of edits costs one solve. The answers go out in the snapshot by reference (<see cref="SnowSolution"/>).
-    /// - **Which guns.** Until 4.16's schedules a gun runs only when set On (forced, SG-01's stage at its wet bulb, or the
-    ///   forced stage when too warm); Auto waits. "Check network" solves again as if every gun ran (plan Q4).
+    /// - **Which guns.** A gun set On runs (forced, SG-01's stage at its wet bulb, or the forced stage when too warm); an
+    ///   Auto gun runs by its trail's schedule (task 4.16 commit 3, SM-02 v4: <see cref="AutoAsks"/>), its latch moved
+    ///   only by the hour step. "Check network" solves again as if every gun ran (plan Q4).
     /// </summary>
     public sealed partial class SimWorld
     {
@@ -119,7 +120,7 @@ namespace MountainPlanner.Simulation
         {
             if (_snowNet == null) return;
             bool outlets = _snowNet.HasOutlets && _srcCount > 0;
-            FillAsks(_snowAsks, false);
+            FillAsks(_snowAsks, false, decide: true);
             bool guns = _gunIds.Length > 0;
             for (int i = 0; !guns && i < _snowNet.Graph.Guns.Length; i++) guns = _snowAsks[i].Wanted;
             if (!outlets && !guns) { RequestSnowSolve(); return; }
@@ -166,9 +167,12 @@ namespace MountainPlanner.Simulation
             g.LinkKind[link] == HLinkKind.Intake && !s.Shut[link] && s.Q[link] > 0 && g.Component[g.B[link]] == component;
 
         /// <summary>SG-01 per gun, by <see cref="SnowAsks"/> (the tools' preview reads the same rule).</summary>
-        void FillAsks(GunAsk[] asks, bool everyGun) =>
+        void FillAsks(GunAsk[] asks, bool everyGun, bool decide = false)
+        {
             SnowAsks.Fill(_snowNet.Graph, asks, everyGun, _weather != null && _wxHourSet ? _wxHour : (Domain.Weather.WeatherHour?)null,
                           _weather != null ? _weather.Rows.ZrefFeet : 0, _wxTerrain, Pacing);
+            AutoAsks(asks, decide && !everyGun);
+        }
 
         /// <summary>A source's water for the solve: its surface now, whether it can still supply and whether it's full.</summary>
         SourceLevel SnowLevel(ulong id)
@@ -188,6 +192,8 @@ namespace MountainPlanner.Simulation
             s.SnowCheck = _snowCheck ? _snowCheckSolution : null;
             s.SnowSolvePending = _snowDueTick >= 0;
             s.GunFigures = _gunFigures;
+            s.TrailSnowmaking = _trailSnowmaking;
+            s.GunTrails = _gunTrails;
         }
     }
 }

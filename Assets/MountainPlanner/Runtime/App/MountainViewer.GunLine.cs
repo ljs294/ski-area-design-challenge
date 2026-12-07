@@ -248,7 +248,7 @@ namespace MountainPlanner.App
             var points = new List<PointMm>();
             var aims = new List<int>();
             AddSnowGuns.FillPoints(Design.Document.Snow, branch.Id, 3_048, points, aims);
-            var guns = points.Count > 0 ? Design.Submit(new AddSnowGuns(Design.Revision, GunModel.Stick20, points, aims, GunOverride.On), null) : null;
+            var guns = points.Count > 0 ? Design.Submit(new AddSnowGuns(Design.Revision, GunModel.Stick20, points, aims, GunOverride.Auto), null) : null;   // commit 3: by Gun Run's schedule
             int n = 0;
             foreach (var g in Design.Document.Snow.Guns) if (before.FindGun(g.Id) == null) { _gunLineBranchGuns.Add(g.Id.Value); n++; }
             bool first = Design.Document.Snow.Pipes[0].Id == branch.Id;

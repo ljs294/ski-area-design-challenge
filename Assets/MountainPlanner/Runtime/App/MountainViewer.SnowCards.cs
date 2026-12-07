@@ -111,6 +111,8 @@ namespace MountainPlanner.App
         SnowId SnowUnder(UnityEngine.Camera cam, Vector2 screen, SnowNetwork net, out double atMm)
         {
             atMm = 0;
+            ulong icon = _snowIcons?.IconAt(cam, screen, 4) ?? 0;   // task 4.16 commit 3: a gun's status pin picks first
+            if (icon != 0) return new SnowId(icon);
             if (_snowView == null || !_snowView.Visible)   // task 4.16 round 2: the lines hidden, the guns' models still pick
             {
                 ulong gun = SnowGunUnder(cam, screen);
@@ -145,7 +147,7 @@ namespace MountainPlanner.App
             _snowCardRevision = Design?.Revision ?? -1;
             // A solve of another network (an edit on its way) shows no figures until the new one lands.
             if (sol != null && (_snowNetBuilt == null || !ReferenceEquals(sol.Graph, _snowNetBuilt.Graph))) { sol = null; pending = true; }
-            return SnowCards.For(doc.Snow, sol, new SnowId(id), _snowCardAtMm, SnowSourceName, pending, s?.GunFigures);
+            return SnowCards.For(doc.Snow, sol, new SnowId(id), _snowCardAtMm, SnowSourceName, pending, s?.GunFigures, SnowTrailName, s?.GunTrails, TrailMakeOfRun);
         }
 
         string SnowSourceName(ulong source)

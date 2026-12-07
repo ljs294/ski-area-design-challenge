@@ -30,6 +30,7 @@ namespace MountainPlanner.App
                     _snowGunPlacements.Add(new SnowGunsView.Placement
                     {
                         Key = g.Id.Value, Model = g.Model, Xz = new Vector2((float)g.At.XMetres, (float)g.At.YMetres), AimDeg = g.AimCentideg / 100f,
+                        Forced = g.Override == GunOverride.On,
                     });
                 if (_snowGunPlacements.Count > 0 && _snowGunsView == null)
                 {

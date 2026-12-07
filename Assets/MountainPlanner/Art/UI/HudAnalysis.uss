@@ -206,3 +206,10 @@
 .hud .gr-plate > .gr-buy { margin: 0; padding: 2px 10px 4px 10px; }   /* the buy form, in the catalogue's place */
 .hud .gr-plate > .gr-buy__acts { padding: 4px 10px 10px 10px; }
 .hud .gr-plate > .gr-hd2 > .mp-x { margin-left: 8px; }
+/* Task 4.16 commit 3: a snow gun card's type symbol in its status colour; the trail card's snowflake. */
+.hud .an-card__icon { width: 20px; height: 20px; margin: 0 6px 0 0; flex-shrink: 0; align-self: center; }
+.hud .snow-k { flex-direction: row; align-items: center; }
+/* 16 px: the smallest size the snowflake was approved at (symbol gate round 2, owner 2026-12-06) */
+.hud .snow-k > .hud-icon { width: 16px; height: 16px; margin-right: 4px; flex-shrink: 0; }
+/* the snowflake and "Snow guns" don't fit the grooming row's 66 px key: both snow rows' keys are wider */
+.hud .gr-card__k.snow-k { width: 86px; }

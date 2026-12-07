@@ -116,12 +116,14 @@ namespace MountainPlanner.Domain.Design
         public TrailGrooming Grooming { get; }
         /// <summary>SN-37 (task 4.29, shape 18): the shaped trail's mowing (wins over its runs').</summary>
         public TrailMowing Mowing { get; }
+        /// <summary>SM-02 v4 (task 4.16, shape 20): the shaped trail's snowmaking schedule (wins over its runs').</summary>
+        public TrailSnowmaking Snowmaking { get; }
 
         readonly Span[] _spans;
 
         public TrailLine(TrailLineId id, string name, IReadOnlyList<Span> spans, SlopeBands.Band? posted = null,
                          TrailSwitch @switch = TrailSwitch.Auto, TrailGrooming grooming = default,
-                         TrailMowing mowing = TrailMowing.Off)
+                         TrailMowing mowing = TrailMowing.Off, TrailSnowmaking? snowmaking = null)
         {
             Id = id;
             Name = name ?? "";
@@ -131,13 +133,15 @@ namespace MountainPlanner.Domain.Design
             Switch = @switch;
             Grooming = grooming;
             Mowing = mowing;
+            Snowmaking = snowmaking ?? TrailSnowmaking.Default;
         }
 
-        public TrailLine WithName(string name) => new TrailLine(Id, name, _spans, Posted, Switch, Grooming, Mowing);
-        public TrailLine WithSpans(IReadOnlyList<Span> spans) => new TrailLine(Id, Name, spans, Posted, Switch, Grooming, Mowing);
-        public TrailLine WithPosted(SlopeBands.Band? posted) => new TrailLine(Id, Name, _spans, posted, Switch, Grooming, Mowing);
-        public TrailLine WithSwitch(TrailSwitch sw) => new TrailLine(Id, Name, _spans, Posted, sw, Grooming, Mowing);
-        public TrailLine WithGrooming(TrailGrooming g) => new TrailLine(Id, Name, _spans, Posted, Switch, g, Mowing);
-        public TrailLine WithMowing(TrailMowing m) => new TrailLine(Id, Name, _spans, Posted, Switch, Grooming, m);
+        public TrailLine WithName(string name) => new TrailLine(Id, name, _spans, Posted, Switch, Grooming, Mowing, Snowmaking);
+        public TrailLine WithSpans(IReadOnlyList<Span> spans) => new TrailLine(Id, Name, spans, Posted, Switch, Grooming, Mowing, Snowmaking);
+        public TrailLine WithPosted(SlopeBands.Band? posted) => new TrailLine(Id, Name, _spans, posted, Switch, Grooming, Mowing, Snowmaking);
+        public TrailLine WithSwitch(TrailSwitch sw) => new TrailLine(Id, Name, _spans, Posted, sw, Grooming, Mowing, Snowmaking);
+        public TrailLine WithGrooming(TrailGrooming g) => new TrailLine(Id, Name, _spans, Posted, Switch, g, Mowing, Snowmaking);
+        public TrailLine WithMowing(TrailMowing m) => new TrailLine(Id, Name, _spans, Posted, Switch, Grooming, m, Snowmaking);
+        public TrailLine WithSnowmaking(TrailSnowmaking s) => new TrailLine(Id, Name, _spans, Posted, Switch, Grooming, Mowing, s);
     }
 }

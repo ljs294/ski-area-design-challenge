@@ -50,6 +50,10 @@ namespace MountainPlanner.App
             Hud.GroomerTillerChosen = (n, on) => GroomEdit(d => new FitGroomerTiller(d, n, on));
             Hud.GroomCrewsChosen = ChooseGroomCrews;
             Hud.TrailGroomingOf = TrailGroomingNow;
+            Hud.TrailSnowmakingOf = TrailSnowmakingNow;     // task 4.16 commit 3
+            Hud.TrailSnowmakingChosen = ChooseTrailSnowmaking;
+            Hud.TrailSnowmakingLine = TrailSnowmakingLiveLine;
+            Hud.TrailSnowmakingResetLine = TrailGunResetLine;   // SM-02 v5
         }
 
         string GroomEdit(Func<long, DesignCommand> make)

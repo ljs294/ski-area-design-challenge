@@ -234,7 +234,7 @@ namespace MountainPlanner.UI
         {
             if (!_groomDirty || _groom == null) return;
             foreach (var d in _groomDropdowns) if (d.Open) return;   // a menu open: after it closes
-            if (_trailCardGroomMenus.Exists(d => d.Open)) return;
+            if (_trailCardGroomMenus.Exists(d => d.Open) || _trailCardSnowMenus.Exists(d => d.Open)) return;
             _groomDirty = false;
             if (_analysisTab == "grooming") FillGrooming();
             if (_groomCardNumber != 0) FillGroomerCard();

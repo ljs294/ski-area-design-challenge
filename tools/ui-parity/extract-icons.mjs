@@ -4,6 +4,7 @@
 // The mockup draws each symbol in the text colour, with knock-outs painted in the panel colour (var(--knock)); the
 // game does the same with two kinds of layer, tinted at run time: base layers take the icon's text colour, knock
 // layers the colour behind the icon (HudIcon). Consecutive shapes of one kind share a layer, in drawing order.
+// Symbols whose id starts with m- are map marks (the snow guns' pins, gun-icons.mjs), not HUD icons: left out here.
 // Re-run after changing a symbol in the mockup: node tools/ui-parity/extract-icons.mjs
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -35,7 +36,8 @@ const white = (el) => el
   .replace(/style="stroke:var\(--knock\)"/g, 'stroke="#ffffff"')
   .replace(/currentColor/g, '#ffffff');
 
-const symbols = [...html.matchAll(/<symbol id="([^"]+)" viewBox="([^"]+)">([\s\S]*?)<\/symbol>/g)];
+const symbols = [...html.matchAll(/<symbol id="([^"]+)" viewBox="([^"]+)">([\s\S]*?)<\/symbol>/g)]
+  .filter(([, id]) => !id.startsWith('m-'));
 if (!symbols.length) throw new Error('no <symbol> found in the mockup');
 mkdirSync(outDir, { recursive: true });
 const keep = new Set();

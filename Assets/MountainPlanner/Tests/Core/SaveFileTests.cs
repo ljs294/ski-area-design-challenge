@@ -513,7 +513,8 @@ namespace MountainPlanner.Tests.Core
 
         /// <summary>
         /// The save the v20 fixture holds (task 4.16, HY-11): the v19 fixture with a pump-only booster house away from any water
-        /// (no source, 0 cfm, 2,000 hp) fed by a transfer main from North Pumps' discharge into its inlet.
+        /// (no source, 0 cfm, 2,000 hp) fed by a transfer main from North Pumps' discharge into its inlet; and (commit 3, SM-02
+        /// v4) its first run making no snow and its last shaped trail at priority 1 to 36 in.
         /// </summary>
         SaveFile FixtureSaveTwenty()
         {
@@ -526,6 +527,10 @@ namespace MountainPlanner.Tests.Core
             var north = doc.Snow.Nodes.Single(n => n.Kind == SnowNodeKind.House && n.Id != booster.Id);
             var route = new[] { north.At, new PointMm(150_000, 180_000), booster.At };
             doc = Ok(new AddSnowPipe(0, "Transfer", 16, route, SnowEnd.OnNode(north), SnowEnd.OnNode(booster, PipeSide.Inlet)).Apply(doc)).Document;
+            var run = doc.Trails.OrderBy(t => t.Id.Value).First().Id;
+            var line = doc.Lines.OrderBy(l => l.Id.Value).Last().Id;
+            doc = Ok(new SetTrailSnowmaking(0, new[] { run }, null, make: false).Apply(doc)).Document;
+            doc = Ok(new SetTrailSnowmaking(0, null, new[] { line }, priority: 1, targetIn: 36).Apply(doc)).Document;
             save.Design = doc;
             return save;
         }
@@ -1104,6 +1109,19 @@ namespace MountainPlanner.Tests.Core
         }
 
         [Test]
+        public void SM02_OlderSavesOpenWithEveryTrailMakingSnow()
+        {
+            // v19 → v20 (task 4.16 commit 3, SM-02 v4): every trail and shaped trail makes snow, at priority 3, to 24 in.
+            foreach (string version in new[] { "v1-save", "v11-save", "v17-save", "v19-save" })
+            {
+                string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", version)), "Saves", JacksonHole, "save-001");
+                var back = SaveStore.Read(CopyOf(fixture, "snowplan-" + version));
+                Assert.That(back.Design.Trails.All(t => t.Snowmaking.Equals(TrailSnowmaking.Default)), Is.True, version);
+                Assert.That(back.Design.Lines.All(l => l.Snowmaking.Equals(TrailSnowmaking.Default)), Is.True, version);
+            }
+        }
+
+        [Test]
         public void MW00_OlderSavesOpenWithNothingMown()
         {
             // v17 → v18 (task 4.29, SN-37): nothing was mown before v18, so every trail and shaped trail opens on Off.
@@ -1413,7 +1431,9 @@ namespace MountainPlanner.Tests.Core
         // Shape 18 (task 4.29, SN-37): the shape number and each trail's and shaped trail's mowing (Off); from 002ae590…,
         // owner OK 2026-11-23. Shape 19 (task 4.32, BP-01): the shape number and no placed buildings; from c6417a81…, owner OK pending.
         // Shape 20 (task 4.16, HY-11): the shape number and each pipe's ends on a discharge; from 9ea263bf…, owner OK pending.
-        const string ConvertedSevenSha = "0376ea672a5c449f8ccf1a6df21321aaab49303502db4f8e90b2e2296da4cfc9";
+        // Shape 20 again (task 4.16 commit 3, SM-02 v4): each trail's and shaped trail's snowmaking (on, 3, 24 in); from
+        // 0376ea67…, owner OK pending.
+        const string ConvertedSevenSha = "3da5be1dbe249a3db2ca407451df181bff763dcba2c83fa51985fdb4ac825924";
 
         [Test]
         public void ADamagedOlderTrailRefusesTheSave()

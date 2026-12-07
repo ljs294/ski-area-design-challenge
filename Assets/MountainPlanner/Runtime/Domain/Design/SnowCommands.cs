@@ -371,14 +371,18 @@ namespace MountainPlanner.Domain.Design
         public IReadOnlyList<int> Aims { get; }
         /// <summary>The new guns' SM-02 setting (task 4.15 PR B: the Snow gun tool's "New guns"; Auto by default).</summary>
         public GunOverride Override { get; }
+        /// <summary>Task 4.16 commit 3 (SM-02 v5): each new gun's own setting (a gun on a trail with Make snow off starts Off),
+        /// or null for <see cref="Override"/> on every one.</summary>
+        public IReadOnlyList<GunOverride> Overrides { get; }
 
         public AddSnowGuns(long baseRevision, GunModel model, IReadOnlyList<PointMm> points, IReadOnlyList<int> aims = null,
-                           GunOverride over = GunOverride.Auto) : base(baseRevision)
+                           GunOverride over = GunOverride.Auto, IReadOnlyList<GunOverride> overrides = null) : base(baseRevision)
         {
             Model = model;
             Points = points ?? Array.Empty<PointMm>();
             Aims = aims;
             Override = over;
+            Overrides = overrides;
         }
 
         public override string Label => Points.Count == 1 ? "Install a gun" : "Install guns";
@@ -395,7 +399,7 @@ namespace MountainPlanner.Domain.Design
                 var h = SnowEdit.NearestFreeHydrant(net, Points[i], taken);
                 if (!h.IsNone) taken.Add(h);
                 int aim = Aims != null && i < Aims.Count ? ((Aims[i] % 36000) + 36000) % 36000 : 0;
-                var g = new SnowGun(mint.SnowGun(), Model, Points[i], h, aim, Override);
+                var g = new SnowGun(mint.SnowGun(), Model, Points[i], h, aim, Overrides != null && i < Overrides.Count ? Overrides[i] : Override);
                 net = net.Put(g);
                 created.Add(g.Id.Value);
             }

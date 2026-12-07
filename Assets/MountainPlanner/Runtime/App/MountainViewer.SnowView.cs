@@ -31,17 +31,16 @@ namespace MountainPlanner.App
             var net = Design?.Document?.Snow;
             bool any = net != null && !net.IsEmpty;
             bool pressure = _layers.Info == MapLayers.InfoView.Pressure;
-            // Task 4.16 round 2 (owner 2026-12-01): the lines show only while the Toolbox's Snow tab is open or with the Pipe
-            // pressure layer, not from all over the map; the guns themselves are models, clickable at any time.
-            bool tab = Hud != null && Hud.ToolboxOpen && Hud.ToolboxTab == "snow";
-            bool shown = any && (tab || pressure);
+            // Task 4.16 commit 3 (owner 2026-12-06): the buried network is its own map layer, Snow pipes (off by default), and
+            // shows anyway while a snowmaking tool is in hand or with the Pipe pressure layer; the guns are models and icons.
+            bool shown = any && (_layers.SnowPipesOn || pressure || SnowToolInHand);
             if (!shown)
             {
                 if (_snowView != null) _snowView.Visible = false;
                 _snowLabels?.Update(cam, _resort.Surface, false);
                 return;
             }
-            _snowView ??= new SnowNetworkView(_resort.Root.transform);
+            _snowView ??= new SnowNetworkView(_resort.Root.transform) { Sight = SnowLineHidden };
             _snowView.Visible = true;
             var s = _simNow;
             var sol = s?.SnowCheck ?? s?.Snowmaking;
@@ -63,6 +62,18 @@ namespace MountainPlanner.App
             _snowView.Follow(cam);
             if (!ReferenceEquals(net, _snowLabelsFor)) BuildSnowLabels(net);
             _snowLabels?.Update(cam, _resort.Surface, _hudShown && !PhotoOpen && Hud != null && Hud.LabelsOn);
+        }
+
+        /// <summary>A tool that works on the network (water line, pump house, inline pump, snow gun, check).</summary>
+        bool SnowToolInHand
+        {
+            get
+            {
+                string id = _tools?.ActiveId;
+                return id == MountainPlanner.UI.Tools.WaterLineTool.ToolId || id == MountainPlanner.UI.Tools.PumpHouseTool.ToolId
+                    || id == MountainPlanner.UI.Tools.InlinePumpTool.ToolId || id == MountainPlanner.UI.Tools.SnowGunTool.ToolId
+                    || id == MountainPlanner.UI.Tools.CheckNetworkTool.ToolId;
+            }
         }
 
         LandmarkLabelOverlay _snowLabels;
@@ -107,6 +118,17 @@ namespace MountainPlanner.App
         }
 
         readonly List<double> _profileAt = new List<double>();
+
+        /// <summary>Whether the ground hides a point of the network (resort metres) from the eye: the map names' own test
+        /// (<see cref="UI.LabelSight"/>), to a point 3 m over the snow lying there, so a pipe under a whale still shows.</summary>
+        bool SnowLineHidden(Vector3 eye, Vector3 at)
+        {
+            if (_resort == null) return false;
+            var s = _resort.Surface;
+            float top = World.TerrainSurfaces.SurfaceAt(s, at.x, at.z);
+            at.y = (float.IsNaN(top) ? at.y : Mathf.Max(at.y, top)) + 3f;
+            return UI.LabelSight.Hidden(_resort.Root.transform.InverseTransformPoint(eye), at, s);
+        }
 
         void BuildSnowView(SnowNetwork net, SnowSolution sol, IGroundHeights ground)
         {

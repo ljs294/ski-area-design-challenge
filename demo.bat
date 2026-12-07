@@ -587,9 +587,10 @@ echo        last night and the corduroy on the drawn test resort (a scratch copy
 echo   4.16 making snow, commit 1: the pump house's water rules (rebuilds the game; close the editor first)
 echo    137 The water rule tests (.NET), then the game on the demo mountain: a house beside a pond, a pipe-fed
 echo        booster away from it fed into its inlet, a pump-only house, and the 2,000 sq ft floor (a scratch copy).
-echo   4.16 making snow, commit 2: every gun its own numbers, and guns making snow (rebuilds the game)
-echo    138 The yield report and the gun tests (.NET), then the game: guns on the map, plumes while they run,
-echo        each gun's live figures on its card, and the whales in the Snow depth layer (a scratch copy).
+echo   4.16 making snow, commits 2 and 3: guns making snow, and trails making their own (rebuilds the game)
+echo    138 The yield report and the gun tests (.NET and editor), then the game: guns on the map, plumes while they
+echo        run, each gun's live figures on its card, the whales in the Snow depth layer, each trail's Make snow,
+echo        priority and target running its Auto guns, and the guns' status pins (a scratch copy).
 echo.
 echo     Q  Quit
 echo.
@@ -3224,8 +3225,23 @@ echo   guns, and the guns stopping over the wind limit. Round 3: a branch line c
 echo   first, and whales melting through the spring with no cell lighter than powder or over the cap; a push laying
 echo   a ribbon the whole length then widening from the pile, cut short and carried on, and collecting snow past the
 echo   edge; a line one groomer pass wide opening a run; the day shift working a closed run and stopping when it
-echo   opens; and a pile on a groomed run keeping no cliff.
-dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~GunSnowTests|FullyQualifiedName~GunStencilTests|FullyQualifiedName~TS31_|FullyQualifiedName~TheVersionSeventeenSidecar|FullyQualifiedName~ABranch|FullyQualifiedName~BranchesLaid|FullyQualifiedName~TP0|FullyQualifiedName~GP01|FullyQualifiedName~GD0|FullyQualifiedName~F1_|FullyQualifiedName~TR03" --logger "console;verbosity=normal" <nul | findstr /v /r /c:"^ *$" | findstr /v /l /c:"warning" /c:"Build started" /c:"Determining" /c:"Restored" /c:"->"
+echo   opens; and a pile on a groomed run keeping no cliff. Commit 3: Auto guns starting 1 F under their model's
+echo   start and running until above it, the target stopping them (and restarting them under 65 per cent), a gun
+echo   belonging to the trail its patch lands on, a trail's Make snow resetting all its guns in one step (off: Off,
+echo   on: Auto) while a gun set by hand keeps that until the next switch, an Auto gun on no trail running by the
+echo   weather alone, each gun asking at its trail's priority, a bare run with 20 Auto guns opening while its twin
+echo   without guns stays shut (SM-07), the trail commands, and older saves opening with every trail making snow.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~SnowPlanTests|FullyQualifiedName~TrailSnowmakingTests|FullyQualifiedName~SM02_Older|FullyQualifiedName~GunSnowTests|FullyQualifiedName~GunStencilTests|FullyQualifiedName~TS31_|FullyQualifiedName~TheVersionSeventeenSidecar|FullyQualifiedName~ABranch|FullyQualifiedName~BranchesLaid|FullyQualifiedName~TP0|FullyQualifiedName~GP01|FullyQualifiedName~GD0|FullyQualifiedName~F1_|FullyQualifiedName~TR03" --logger "console;verbosity=normal" <nul | findstr /v /r /c:"^ *$" | findstr /v /l /c:"warning" /c:"Build started" /c:"Determining" /c:"Restored" /c:"->"
+echo.
+echo   Part 1b (the editor's test runner, a few minutes; close Unity first): each gun's status row by row (green
+echo   making snow, yellow waiting, "!" short of pressure, air or water, red Off, red "!" no hydrant), each pin its own
+echo   cell of the baked atlas, pins gone within 200 ft and whole from 500 ft, dots far out, the pin under the pointer,
+echo   the gun card's trail and "Set by hand" lines, the Snow guns and Snow pipes switches, and a new gun on a trail
+echo   with Make snow off starting Off.
+set "GN416T=%~dp0test-results\p4-16"
+if not exist "%GN416T%" mkdir "%GN416T%"
+"%UNITY%" -batchmode -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "SnowGunIconTests|MapLayersTests|SnowToolTests|SnowCardTests|TrailCardModelTests" -testResults "%GN416T%\editmode-icons.xml" -logFile "%GN416T%\editmode-icons.log" <nul
+findstr /r /c:"testcasecount=.* result=" "%GN416T%\editmode-icons.xml"
 echo.
 pause
 echo   Part 2: the game (rebuilding it first, a few minutes).
@@ -3239,19 +3255,20 @@ echo   your findings came from), and builds a test line by itself: a pond, a pum
 echo   house, a water line up the hill and 12 guns on it (two each of the 10, 20 and 30 ft sticks, the ground gun, and
 echo   the CSE fan gun on its carriage and on its tower), all On. Round 3 adds a run under the guns (Gun Run), a quad
 echo   beside it (Gun Quad), two groomers, and two branch lines with guns: one from the middle of the line, one from a
-echo   hydrant. A scratch copy: your saves stay untouched. Then try:
+echo   hydrant (the branches' guns are on Auto, commit 3). A scratch copy: your saves stay untouched. Then try:
 echo   1. Play into the night (under 28 F wet bulb): each running gun throws a plume from its nozzle that falls on its
 echo      patch, out in front of it. The wind only ruffles it. Over 25 mph the guns stop.
 echo   2. Layers: Snow depth. Each whale grows in front of its gun, clear of it, and its sides slump to about 35
 echo      degrees; at 26 ft the top flattens and the pile grows wider instead. On bare ground it is drawn as finely as
 echo      on a trail.
-echo   3. The pipes: they show only with the Toolbox open on its Snow tab (or Layers: Pipe pressure), on the ground
-echo      under the snow. The Snowmaking switch has left the Layers menu. Close the Toolbox: the pipes go, the guns stay
-echo      clickable.
+echo   3. The pipes: Layers, Map now has Snow guns (on) and Snow pipes (off). With Snow pipes off, the pipes,
+echo      hydrants, junctions and their names show only with a snowmaking tool in hand (Water line, Pump house,
+echo      Inline pump, Snow gun, Check) or Layers: Pipe pressure; opening the Snow tab alone no longer shows them.
+echo      Turn Snow pipes on: they stay. The guns stay clickable either way.
 echo   4. Click a gun: its card, and its landing patch outlined on the ground.
 echo   5. Snow gun (G), Place: the gun follows the pointer as a see-through model, turned to its aim, with its patch
 echo      outlined (green: it hooks to a hydrant; red: none in reach). Fill hydrants shows every gun it would add.
-echo      Model now offers Fan and Fan tower: the fan gun throws 225 ft, starts at 30 F and needs no hill air.
+echo      Model now offers Fan and Fan tower: the fan gun throws 150 ft, starts at 30 F and needs no hill air.
 echo      Ctrl+wheel turns the gun in hand 15 degrees (Ctrl+Shift+wheel 1), as a building turns; Fill hydrants turns
 echo      every gun it adds the same way.
 echo   6. Check network (K): "Running" says why each gun isn't running (e.g. "9 on Auto (waiting)"); a line of
@@ -3283,6 +3300,44 @@ echo       (8:30 AM to 4 PM); Auto crews it for the closed run's work, the tab s
 echo       stop on a run the hour it opens. Give a closed run a push by day: it starts that day.
 echo   17. F1 lumps: a pile on a run groomed every night keeps its natural slope down to the groomed snow; the
 echo       grooming no longer leaves it standing as a cliff.
+echo   Commit 3, trails make their own snow:
+echo   18. Click Gun Run, More details: a Snow guns row under Grooming with Make snow, a priority (1 first, 5
+echo       last) and a target (12 to 48 in), and a live line: its guns, how many run, and the share at the target
+echo       (it stops at 75 per cent). Each choice is one Ctrl+Z.
+echo   19. Click the branch gun at H2 (on Auto, its snow lands on Gun Run): its card shows its side profile in
+echo       the status colour, a Trail row (Gun Run), Mode "Auto: by the weather, until Gun Run's target", and why it
+echo       waits, e.g. "waiting for 27 F wet bulb" or "Gun Run's target is met". A gun whose snow lands on no trail
+echo       reads "Trail: none" and "Auto: by the weather (on no trail, no target)": it runs when it's cold too.
+echo   20. Play into a cold night: the Auto guns start by themselves 1 F under their model's start (27 F for a stick,
+echo       29 F for the fan gun) and stop above it, on a trail or not. The main line's guns are On and run whatever.
+echo   21. Gun Run's card, More details: under the Snow guns row it warns "Changing Make snow resets all N guns",
+echo       with how many were set by hand. Set Make snow off: every gun on Gun Run goes Off at once, the On ones
+echo       too (red pins, no plumes). Ctrl+Z puts them all back. Set it on again: they all go to Auto.
+echo   22. With Make snow off, set one of its guns to Auto on its card: it keeps that (it runs when it's cold), its
+echo       card says "Set by hand: Gun Run has Make snow off", and the trail card counts 1 set by hand. Changing the
+echo       priority or target resets nothing; the next Make snow switch does.
+echo   23. Set a low target (12 in): once three quarters of the run hold it, its Auto guns stop and the card says so.
+echo   24. Snow gun (G): New guns defaults to Auto, but a gun placed so its snow lands on a trail with Make snow off
+echo       starts Off, and the tool says so (Fill hydrants counts them).
+echo   Your pins of December 6 (the symbols and the white pin you picked on the sheets):
+echo   25. Each gun has a white pin over it, 30 px across, with the gun in side profile: a stick (every height), the
+echo       ground gun on its tripod, the fan gun on its carriage, or the fan gun on its tower. The ring is its
+echo       status. Green: making snow. Yellow: on Auto or On but waiting (too warm, target met) or forced On while
+echo       too warm. Yellow with a "!" badge: wanted but short of pressure, air or water (close a valve on a cold
+echo       night). Red: Off. Red with "!": no hydrant in reach. The colours are the same by day and by night.
+echo   26. Hover a pin: it grows and gets a white casing, as a lift line does; click it for the gun's card.
+echo   27. Zoom in: the pins fade from 500 ft and are gone within 200 ft, where the model shows the gun. Zoom far
+echo       out: they turn to small dots in their colours.
+echo   28. Layers, Map, Snow guns off: the pins go (the gun models stay).
+echo   29. Fly low behind a ridge: the pipes, pins and names behind it hide. Pipes under deep snow still show.
+echo       Only the ground hides them: a pin is whole or gone, and a tree in front never cuts a piece out of it.
+echo   30. Plumes only on a green gun: a waiting Auto gun and an Off gun show none and a fan gun's propeller stands
+echo       still; a gun forced On while too warm keeps its thin mist.
+echo   31. The trail card's Snow guns row has the new snowflake symbol, and a gun's card its profile (the tower
+echo       fan gun and the carriage fan gun differ).
+echo   32. Your throws of December 6: the ground gun now throws 60 ft (was 30) and the fan gun 150 ft (was 225).
+echo       On a cold night the ground gun's plume and whale land clear of it, and the fan gun's no longer land far
+echo       across the run. Each gun's card and the Snow gun tool read the new throw.
 pause
 start "" "%GAME%" -simto 11-05 -gunline -data "%GN416%" -notitle
 goto done

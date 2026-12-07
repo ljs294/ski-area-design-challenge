@@ -728,6 +728,7 @@ namespace MountainPlanner.App
             TickTrailLayer(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);   // task 08
             TickNetwork(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);      // task P3-10
             TickSnowView(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);     // task 4.15
+            TickSnowIcons(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);    // task 4.16 commit 3
             TickBuildingsView();    // task 4.32
             TickSnowGuns();         // task 4.16: the guns and their plumes
             TickTraffic(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);      // task 4.13 PR C (SN-31)

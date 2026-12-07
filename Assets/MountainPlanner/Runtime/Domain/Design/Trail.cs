@@ -89,10 +89,13 @@ namespace MountainPlanner.Domain.Design
         /// <summary>SN-37 (task 4.29, shape 18): the run's own trail's mowing; a shaped trail has its own
         /// (<see cref="TrailLine.Mowing"/>). Not a setting either: it never regrades or redraws.</summary>
         public TrailMowing Mowing { get; }
+        /// <summary>SM-02 v4 (task 4.16, shape 20): the run's own trail's snowmaking schedule; a shaped trail has its own
+        /// (<see cref="TrailLine.Snowmaking"/>). Not a setting either: it never regrades or redraws.</summary>
+        public TrailSnowmaking Snowmaking { get; }
 
         public Trail(TrailId id, string name, WorkStage stage, TrailSettings settings, TrailShape shape, PointMm? head, PointMm? tail,
                      SlopeBands.Band? posted = null, TrailSwitch @switch = TrailSwitch.Auto, TrailGrooming grooming = default,
-                     TrailMowing mowing = TrailMowing.Off)
+                     TrailMowing mowing = TrailMowing.Off, TrailSnowmaking? snowmaking = null)
         {
             Id = id;
             Name = name;
@@ -105,18 +108,20 @@ namespace MountainPlanner.Domain.Design
             Switch = @switch;
             Grooming = grooming;
             Mowing = mowing;
+            Snowmaking = snowmaking ?? TrailSnowmaking.Default;
         }
 
         public bool HasEnds => Head.HasValue && Tail.HasValue;
 
-        public Trail WithName(string name) => new Trail(Id, name, Stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, Mowing);
-        public Trail WithStage(WorkStage stage) => new Trail(Id, Name, stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, Mowing);
-        public Trail WithSettings(TrailSettings settings) => new Trail(Id, Name, Stage, settings, Shape, Head, Tail, Posted, Switch, Grooming, Mowing);
-        public Trail WithShape(TrailShape shape) => new Trail(Id, Name, Stage, Settings, shape, Head, Tail, Posted, Switch, Grooming, Mowing);
-        public Trail WithEnds(PointMm? head, PointMm? tail) => new Trail(Id, Name, Stage, Settings, Shape, head, tail, Posted, Switch, Grooming, Mowing);
-        public Trail WithPosted(SlopeBands.Band? posted) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, posted, Switch, Grooming, Mowing);
-        public Trail WithSwitch(TrailSwitch sw) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, sw, Grooming, Mowing);
-        public Trail WithGrooming(TrailGrooming g) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, Switch, g, Mowing);
-        public Trail WithMowing(TrailMowing m) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, m);
+        public Trail WithName(string name) => new Trail(Id, name, Stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, Mowing, Snowmaking);
+        public Trail WithStage(WorkStage stage) => new Trail(Id, Name, stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, Mowing, Snowmaking);
+        public Trail WithSettings(TrailSettings settings) => new Trail(Id, Name, Stage, settings, Shape, Head, Tail, Posted, Switch, Grooming, Mowing, Snowmaking);
+        public Trail WithShape(TrailShape shape) => new Trail(Id, Name, Stage, Settings, shape, Head, Tail, Posted, Switch, Grooming, Mowing, Snowmaking);
+        public Trail WithEnds(PointMm? head, PointMm? tail) => new Trail(Id, Name, Stage, Settings, Shape, head, tail, Posted, Switch, Grooming, Mowing, Snowmaking);
+        public Trail WithPosted(SlopeBands.Band? posted) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, posted, Switch, Grooming, Mowing, Snowmaking);
+        public Trail WithSwitch(TrailSwitch sw) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, sw, Grooming, Mowing, Snowmaking);
+        public Trail WithGrooming(TrailGrooming g) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, Switch, g, Mowing, Snowmaking);
+        public Trail WithMowing(TrailMowing m) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, m, Snowmaking);
+        public Trail WithSnowmaking(TrailSnowmaking s) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, Mowing, s);
     }
 }

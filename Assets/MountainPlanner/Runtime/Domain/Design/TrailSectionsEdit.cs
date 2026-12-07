@@ -79,7 +79,7 @@ namespace MountainPlanner.Domain.Design
             // TD-07: a stretch taken out keeps the sign of the trail it leaves until the player posts it again (and its
             // Open / Closed / Auto switch, SN-20 v4).
             (string, List<Segment>, SlopeBands.Band?, TrailSwitch) released = (name ?? TrailLines.NextName(ts.Trails.Count, taken), new List<Segment> { s }, trail.Posted, trail.Switch);
-            return Write(doc, revision, ts, desired, released);
+            return Write(doc, revision, ts, desired, released, trail);
         }
 
         /// <summary>Renames a trail; a run's own trail becomes a shaped one holding the same segments.</summary>
@@ -105,7 +105,7 @@ namespace MountainPlanner.Domain.Design
         /// optional released stretch as a new trail.
         /// </summary>
         static ShapeTrails Write(DesignDocument doc, long revision, TrailSections ts, Dictionary<ResolvedTrail, (string name, List<Segment> segs, SlopeBands.Band? posted, TrailSwitch sw)> desired,
-                                 (string name, List<Segment> segs, SlopeBands.Band? posted, TrailSwitch sw)? released)
+                                 (string name, List<Segment> segs, SlopeBands.Band? posted, TrailSwitch sw)? released, ResolvedTrail releasedFrom = null)
         {
             var claimed = new HashSet<Segment>();
             foreach (var kv in desired) foreach (var s in kv.Value.segs) claimed.Add(s);
@@ -115,7 +115,7 @@ namespace MountainPlanner.Domain.Design
             var ids = new HashSet<ulong>();
             foreach (var kv in desired)
             {
-                put.Add(new TrailLine(kv.Key.Id, kv.Value.name, SpansOf(ts, kv.Value.segs), kv.Value.posted, kv.Value.sw));
+                put.Add(Carried(doc, kv.Key, kv.Key.Id, kv.Value.name, SpansOf(ts, kv.Value.segs), kv.Value.posted, kv.Value.sw));
                 ids.Add(put[put.Count - 1].Id.Value);
             }
             // Shaped trails that lose segments to this click keep the rest (or go, NT28).
@@ -131,14 +131,29 @@ namespace MountainPlanner.Domain.Design
                 }
                 if (!lost) continue;
                 if (mine.Count == 0) remove.Add(line.Id);
-                else { put.Add(new TrailLine(line.Id, line.Name, SpansOf(ts, mine), line.Posted, line.Switch, line.Grooming, line.Mowing)); ids.Add(line.Id.Value); }
+                else { put.Add(new TrailLine(line.Id, line.Name, SpansOf(ts, mine), line.Posted, line.Switch, line.Grooming, line.Mowing, line.Snowmaking)); ids.Add(line.Id.Value); }
             }
             if (released.HasValue)
             {
                 var r = released.Value;
-                put.Add(new TrailLine(TrailLines.FreshId(doc, r.segs[0].Piece, ids), r.name, SpansOf(ts, r.segs), r.posted, r.sw));
+                var id = TrailLines.FreshId(doc, r.segs[0].Piece, ids);
+                var spans = SpansOf(ts, r.segs);
+                put.Add(releasedFrom != null ? Carried(doc, releasedFrom, id, r.name, spans, r.posted, r.sw) : new TrailLine(id, r.name, spans, r.posted, r.sw));
             }
             return new ShapeTrails(revision, put, remove);
+        }
+
+        /// <summary>
+        /// A trail Edit sections writes keeps the grooming, mowing and snowmaking (task 4.16 commit 3) of the trail it was:
+        /// its shaped trail's, else (a run's own trail becoming a shaped one) its first run's. Before, every click wrote them
+        /// back to their defaults.
+        /// </summary>
+        static TrailLine Carried(DesignDocument doc, ResolvedTrail was, TrailLineId id, string name, IReadOnlyList<Span> spans, SlopeBands.Band? posted, TrailSwitch sw)
+        {
+            var line = was.Line != null ? doc.FindLine(was.Line.Id) : null;
+            if (line != null) return new TrailLine(id, name, spans, posted, sw, line.Grooming, line.Mowing, line.Snowmaking);
+            var run = was.Segments.Count > 0 ? doc.FindTrail(was.Segments[0].Piece) : null;
+            return run != null ? new TrailLine(id, name, spans, posted, sw, run.Grooming, run.Mowing, run.Snowmaking) : new TrailLine(id, name, spans, posted, sw);
         }
 
         /// <summary>A trail's segments as spans: one per stretch of a run, each end by its node's lasting anchor.</summary>

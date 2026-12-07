@@ -133,6 +133,12 @@ namespace MountainPlanner.UI.Tools
         /// null in tests without a map.</summary>
         public Func<PointMm, int, SourceNear?> SourceNear { get; set; }
 
+        /// <summary>
+        /// Task 4.16 commit 3 (SM-02 v5): the name of the built trail with Make snow off that a gun placed at a point and aim
+        /// would make snow on (its landing patch's peak), or null (on, no trail, or tests without a map). New guns there start Off.
+        /// </summary>
+        public Func<PointMm, int, Domain.Design.GunModel, string> OffTrailUnderGun { get; set; }
+
         /// <summary>Task 4.15: the game's last solve of the built network (the guns as set), or null.</summary>
         public Func<Domain.Snowmaking.SnowSolution> LiveSnow { get; set; }
 

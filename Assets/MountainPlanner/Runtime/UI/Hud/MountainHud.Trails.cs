@@ -349,10 +349,11 @@ namespace MountainPlanner.UI
             if (t.Built) Kv("Conditions", SnowOf(t)?.Conditions() ?? "—");
             _trailCardMoreText.text = _trailCardMoreOpen ? "Fewer details" : "More details";
             _trailCardMoreCaret.text = _trailCardMoreOpen ? "▴" : "▾";
-            _trailCardMore.tooltip = _trailCardMoreOpen ? "Back to the short card" : "The grade, the snow and grass, and grooming";
+            _trailCardMore.tooltip = _trailCardMoreOpen ? "Back to the short card" : "The grade, the snow and grass, grooming and snowmaking";
             _trailCardMore.EnableInClassList("trail-card__more--on", _trailCardMoreOpen);
             FillTrailSnow(t);
             FillTrailGrooming(t);   // task 4.25 PR B: its setting, priority and last groom
+            FillTrailSnowmaking(t); // task 4.16 commit 3: Make snow, priority, target and the live line
         }
 
         void ToggleTrailCardMore()

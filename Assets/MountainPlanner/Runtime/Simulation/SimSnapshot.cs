@@ -293,6 +293,11 @@ namespace MountainPlanner.Simulation
         public bool SnowSolvePending;
         /// <summary>Task 4.16: every gun's live figures as of the last face hour (by reference, made once an hour), or null.</summary>
         public SimGunFigures GunFigures;
+        /// <summary>Task 4.16 commit 3: each built trail with guns, its Auto guns running and its share at target, as of the
+        /// last face hour (by reference), or null.</summary>
+        public SimTrailSnowmaking TrailSnowmaking;
+        /// <summary>Task 4.16 commit 3 (SM-02 v5): each gun's trail as of the last solve.</summary>
+        public SimGunTrails GunTrails;
 
         public SimSnapshot(Pacing p)
         {

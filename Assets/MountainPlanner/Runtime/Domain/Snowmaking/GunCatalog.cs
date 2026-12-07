@@ -127,7 +127,8 @@ namespace MountainPlanner.Domain.Snowmaking
                         200, 200, true, 0, true),
             new GunSpec(GunModel.Stick30, "SLE stick 30 ft", "sle_stick_gun_30", 125, 3, true, Six(14, 28, 42, 56, 70, 85),
                         200, 150, true, 0, true),
-            new GunSpec(GunModel.Ground, "SLE ground gun", "sle_ground_gun", 30, 5, false, new[]
+            // Owner 2026-12-06: its plume fell too close to it; 60 ft, not 30.
+            new GunSpec(GunModel.Ground, "SLE ground gun", "sle_ground_gun", 60, 5, false, new[]
             {
                 new GunStage(1, 280, 10, 8, "Marginal"),
                 new GunStage(2, 240, 20, 8, "Fair"),
@@ -135,10 +136,11 @@ namespace MountainPlanner.Domain.Snowmaking
                 new GunStage(4, 120, 40, 8, "Optimal"),
             }, 200, 250, true, 0, true),
             // Task 4.16 (owner 2026-12-02: "remake this with fan guns in it from 218 and 222"): the fan gun on its carriage and on
-            // its platform tower, 4.33's models; the same gun, so the same steps and throw (the tower only lifts it).
-            new GunSpec(GunModel.SuperLynx, "CSE Super Lynx", "cse_super_lynx_carriage", 225, 3, false, LynxSteps(),
+            // its platform tower, 4.33's models; the same gun, so the same steps and throw (the tower only lifts it). Owner 2026-12-06:
+            // 150 ft, not 225 ("the fans have crazy range").
+            new GunSpec(GunModel.SuperLynx, "CSE Super Lynx", "cse_super_lynx_carriage", 150, 3, false, LynxSteps(),
                         100, 100, false, 26_000, true),
-            new GunSpec(GunModel.SuperLynxTower, "CSE Super Lynx tower", "cse_super_lynx_tower", 225, 3, true, LynxSteps(),
+            new GunSpec(GunModel.SuperLynxTower, "CSE Super Lynx tower", "cse_super_lynx_tower", 150, 3, true, LynxSteps(),
                         100, 100, false, 26_000, true),
         };
 

@@ -155,6 +155,7 @@ namespace MountainPlanner.App
             DisposeTrailLayer();
             DisposeNetworkView();   // task P3-10
             DisposeSnowView();      // task 4.15
+            DisposeSnowIcons();     // task 4.16 commit 3
             DisposeBuildingsView(); // task 4.32
             DisposeSnowGuns();      // task 4.16
             DisposeCatchment();

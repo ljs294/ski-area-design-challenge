@@ -73,7 +73,7 @@ namespace MountainPlanner.Simulation
             if (same) return;
             var ids = new ulong[n];
             var season = new long[n]; var tonight = new long[n]; var drawn = new long[n]; var pending = new long[n]; var rem = new long[n];
-            var hours = new int[n]; var step = new byte[n]; var why = new byte[n];
+            var hours = new int[n]; var step = new byte[n]; var why = new byte[n]; var auto = new byte[n];
             for (int i = 0; i < n; i++)
             {
                 ids[i] = g.Guns[i].Id.Value;
@@ -81,12 +81,13 @@ namespace MountainPlanner.Simulation
                 if (was < 0) continue;
                 season[i] = _gunSeasonMl[was]; tonight[i] = _gunTonightMl[was]; drawn[i] = _gunDrawnMgal[was];
                 pending[i] = _gunPendingMl[was]; rem[i] = _gunRemE9[was]; hours[i] = _gunRunHours[was];
+                if (was < _gunAuto.Length) auto[i] = _gunAuto[was];
                 _gunPendingMl[was] = 0;
             }
             // A removed gun's waiting water still lands where it was: here it is ledgered as spilled instead (the gun is gone).
             foreach (long left in _gunPendingMl) if (left > 0) { _gunLedger.Waiting -= left; _gunLedger.Spilled += left; }
             _gunIds = ids; _gunSeasonMl = season; _gunTonightMl = tonight; _gunDrawnMgal = drawn; _gunPendingMl = pending;
-            _gunRemE9 = rem; _gunRunHours = hours; _gunStep = step; _gunWhy = why;
+            _gunRemE9 = rem; _gunRunHours = hours; _gunStep = step; _gunWhy = why; _gunAuto = auto; _gunAutoWhy = new byte[n];
             if (_gunWant.Length < n) _gunWant = new long[n];
         }
 
@@ -622,6 +623,9 @@ namespace MountainPlanner.Simulation
                 f.SeasonFt3[i] = (float)GunYield.SnowFt3(_gunSeasonMl[i], Pacing.GunSnowDensityKg);
                 f.SeasonGallons[i] = _gunDrawnMgal[i] / 1000;
                 f.RunHours[i] = _gunRunHours[i];
+                f.AutoWhy[i] = i < _gunAutoWhy.Length ? _gunAutoWhy[i] : (byte)0;
+                int t = i < _gunTrail.Length ? _gunTrail[i] : -1;
+                f.Trail[i] = t >= 0 && _trailLayout != null && t < _trailLayout.Trails ? _trailLayout.TrailId[t] : 0;
             }
             f.WindMph = _gunWindMph;
             f.WindToCentideg = _gunWindTo;
@@ -635,20 +639,21 @@ namespace MountainPlanner.Simulation
             for (int i = 0; i < _gunIds.Length; i++)
             {
                 h.Add(_gunIds[i]); h.Add(_gunSeasonMl[i]); h.Add(_gunTonightMl[i]); h.Add(_gunDrawnMgal[i]);
-                h.Add(_gunPendingMl[i]); h.Add(_gunRemE9[i]); h.Add(_gunRunHours[i]);
+                h.Add(_gunPendingMl[i]); h.Add(_gunRemE9[i]); h.Add(_gunRunHours[i]); h.Add(_gunAuto[i]);
             }
             h.Add(_gunWindMph); h.Add(_gunWindTo); h.Add(_gunPending ? 1 : 0); h.Add(_gunSeason);
             _gunLedger.AddTo(ref h);
         }
 
-        /// <summary>Sidecar v17 (task 4.16): the gun count, per gun its id and counters, the waiting water's wind, the ledger.</summary>
+        /// <summary>Sidecar v17 (task 4.16): the gun count, per gun its id, counters and Auto latch (commit 3, SM-02 v4), the
+        /// waiting water's wind, the ledger.</summary>
         void WriteGunState(SidecarWriter o)
         {
             o.I32(_gunIds.Length);
             for (int i = 0; i < _gunIds.Length; i++)
             {
                 o.U64(_gunIds[i]); o.I64(_gunSeasonMl[i]); o.I64(_gunTonightMl[i]); o.I64(_gunDrawnMgal[i]);
-                o.I64(_gunPendingMl[i]); o.I64(_gunRemE9[i]); o.I32(_gunRunHours[i]);
+                o.I64(_gunPendingMl[i]); o.I64(_gunRemE9[i]); o.I32(_gunRunHours[i]); o.U8(_gunAuto[i]);
             }
             o.I32(_gunWindMph); o.I32(_gunWindTo); o.Bool(_gunPending); o.I32(_gunSeason);
             _gunLedger.Write(o);
@@ -659,13 +664,15 @@ namespace MountainPlanner.Simulation
             int n = r.Count(Domain.Design.SnowRules.MaxGuns);
             _gunIds = new ulong[n]; _gunSeasonMl = new long[n]; _gunTonightMl = new long[n]; _gunDrawnMgal = new long[n];
             _gunPendingMl = new long[n]; _gunRemE9 = new long[n]; _gunRunHours = new int[n]; _gunStep = new byte[n]; _gunWhy = new byte[n];
+            _gunAuto = new byte[n]; _gunAutoWhy = new byte[n]; _gunTrailKey = 0;
             _gunWant = new long[n];
             for (int i = 0; i < n; i++)
             {
                 _gunIds[i] = r.U64();
                 if (i > 0 && _gunIds[i] <= _gunIds[i - 1]) throw new System.IO.InvalidDataException("The guns aren't in id order.");
                 _gunSeasonMl[i] = r.I64(); _gunTonightMl[i] = r.I64(); _gunDrawnMgal[i] = r.I64();
-                _gunPendingMl[i] = r.I64(); _gunRemE9[i] = r.I64(); _gunRunHours[i] = r.I32();
+                _gunPendingMl[i] = r.I64(); _gunRemE9[i] = r.I64(); _gunRunHours[i] = r.I32(); _gunAuto[i] = r.U8();
+                if (_gunAuto[i] > AutoMet) throw new System.IO.InvalidDataException("A gun's Auto latch is out of range.");
                 if (_gunRemE9[i] < 0 || _gunRemE9[i] >= 1_000_000_000L || _gunPendingMl[i] < 0) throw new System.IO.InvalidDataException("A gun's water is out of range.");
             }
             _gunWindMph = r.I32(); _gunWindTo = r.I32(); _gunPending = r.Bool(); _gunSeason = r.I32();
@@ -687,6 +694,10 @@ namespace MountainPlanner.Simulation
         public readonly int[] GpmNow, RunHours;
         public readonly float[] SnowNowFt3, TonightFt3, SeasonFt3;
         public readonly long[] SeasonGallons;
+        /// <summary>Commit 3 (SM-01 v2, SM-02 v4): the trail each gun belongs to (0: none) and why an Auto gun waits
+        /// (<see cref="SimWorld.AutoWhy"/>).</summary>
+        public readonly ulong[] Trail;
+        public readonly byte[] AutoWhy;
         public int WindMph, WindToCentideg;
 
         public SimGunFigures(int n, long faceHour)
@@ -694,6 +705,7 @@ namespace MountainPlanner.Simulation
             FaceHour = faceHour;
             Ids = new ulong[n]; Step = new byte[n]; Why = new byte[n]; GpmNow = new int[n]; RunHours = new int[n];
             SnowNowFt3 = new float[n]; TonightFt3 = new float[n]; SeasonFt3 = new float[n]; SeasonGallons = new long[n];
+            Trail = new ulong[n]; AutoWhy = new byte[n];
         }
 
         /// <summary>The gun's index, or −1.</summary>

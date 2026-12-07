@@ -29,6 +29,9 @@ namespace MountainPlanner.Presentation.Snowmaking
             public Vector2 Xz;
             /// <summary>Its aim, degrees clockwise from grid north (the model throws along +z at 0).</summary>
             public float AimDeg;
+            /// <summary>Set On by the player: only a forced gun shows the too-warm mist (owner 2026-12-06: no plume on a gun
+            /// that isn't making snow, unless it's forced On and spraying water).</summary>
+            public bool Forced;
         }
 
         const float RegroundSeconds = 0.5f;
@@ -223,12 +226,13 @@ namespace MountainPlanner.Presentation.Snowmaking
                     int i = f.IndexOf(kv.Key);
                     if (i < 0 || f.GpmNow[i] <= 0) continue;
                     var s = kv.Value;
+                    bool mist = f.SnowNowFt3[i] <= 0;   // drawing water but too warm to make snow
+                    if (mist && !s.At.Forced) continue;   // owner 2026-12-06: no plume unless making snow (or forced On)
                     if (s.Fan != null) _spinning.Add(s.Fan);   // its fan turns whenever it draws water
                     var nozzle = s.Nozzle;
                     if (nozzle == null) continue;
                     var spec = GunCatalog.Spec(s.At.Model);
                     bool ground = s.At.Model == GunModel.Ground;
-                    bool mist = f.SnowNowFt3[i] <= 0;   // drawing water but too warm to make snow
                     var fwd = s.Go.transform.forward;
                     fwd.y = 0;
                     fwd = fwd.sqrMagnitude > 1e-6f ? fwd.normalized : Vector3.forward;
@@ -257,6 +261,15 @@ namespace MountainPlanner.Presentation.Snowmaking
             bool was = _plumes.Count > 0;
             _plumes.SetEmitters(_emitters, n);
             if (!was && n > 0) _plumes.Snap(1);   // guns already running when the view opens show at once
+        }
+
+        /// <summary>Task 4.16 commit 3: the top of a shown gun (its nozzle, else 3 m over its foot), world space; false when not shown.</summary>
+        public bool TopOf(ulong key, out Vector3 world)
+        {
+            world = default;
+            if (!_shown.TryGetValue(key, out var s) || s.Go == null) return false;
+            world = s.Nozzle != null ? s.Nozzle.position : s.Go.transform.position + Vector3.up * 3f;
+            return true;
         }
 
         public void Dispose()

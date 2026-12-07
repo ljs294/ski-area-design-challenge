@@ -44,6 +44,7 @@ namespace MountainPlanner.App
             c.SetSnowCheck = SetSnowCheck;
             c.SourceNear = SnowSourceNear;
             c.ShowSnow = ShowSnowPieces;
+            c.OffTrailUnderGun = OffTrailUnderGun;   // task 4.16 commit 3 (SM-02 v5)
         }
 
         bool DesignHasSnow => Design?.Document?.Snow is SnowNetwork n && !n.IsEmpty;

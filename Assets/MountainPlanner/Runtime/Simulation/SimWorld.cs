@@ -263,6 +263,7 @@ namespace MountainPlanner.Simulation
                           || c.Kind == SimCommandKind.SetTrailSnow
                           || (c.Kind == SimCommandKind.SetGrooming && c.A == 0)   // task 4.25: the design's grooming, resent after every load
                           || c.Kind == SimCommandKind.SetTrailMowing   // task 4.29: the design's mowing, resent after every load
+                          || c.Kind == SimCommandKind.SetTrailSnowmaking   // task 4.16 commit 3: the design's schedules, resent after every load
                 ? _viewSeq++ : _commandSeq++;
             // Task 4.07 PR A2: what an hour's snow in flight reads (the weather's tables and inputs, the lakes) waits for it.
             if (c.Kind == SimCommandKind.SetWeather || c.Kind == SimCommandKind.SetWeatherTerrain || c.Kind == SimCommandKind.SetWaterBodies) JoinSnow();
@@ -322,6 +323,9 @@ namespace MountainPlanner.Simulation
                     break;
                 case SimCommandKind.SetTrailMowing:   // task 4.29
                     if (!ApplyMowing(c.Payload)) { Reject(c, SimRefusal.Unknown); return; }
+                    break;
+                case SimCommandKind.SetTrailSnowmaking:   // task 4.16 commit 3
+                    if (!ApplySnowPlan(c.Payload)) { Reject(c, SimRefusal.Unknown); return; }
                     break;
                 case SimCommandKind.PaintSnow:   // task 4.08
                     if (!ApplyPaintSnow(c.Payload)) { Reject(c, SimRefusal.Unknown); return; }

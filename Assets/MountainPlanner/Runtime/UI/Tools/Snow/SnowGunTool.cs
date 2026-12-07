@@ -17,7 +17,7 @@ namespace MountainPlanner.UI.Tools
     ///   is built unhooked, and the Check tool lists it).
     /// - **Fill hydrants.** Click a water line: a gun beside every free hydrant on it, aimed across it.
     /// - **Select.** Drag a lasso round guns, then set them Auto, On or Off together (one undo step).
-    /// New guns are set On by default: until 4.16's schedules an Auto gun waits, and an On gun shows its pressure now.
+    /// New guns are set Auto by default (task 4.16 commit 3): they run by their trail's snowmaking schedule; On runs whenever it's cold enough.
     /// </summary>
     public sealed class SnowGunTool : IDesignTool
     {
@@ -28,12 +28,12 @@ namespace MountainPlanner.UI.Tools
         const int FillOffsetMm = 3_048;   // 10 ft off the line
         static readonly string[] Models = { "10 ft", "20 ft", "30 ft", "Ground", "Fan", "Fan tower" };   // GunModel's order
         static readonly string[] Modes = { "Place", "Fill hydrants", "Select", "Hydrant" };
-        static readonly string[] NewModes = { "On", "Auto" };
+        static readonly string[] NewModes = { "Auto", "On" };   // commit 3: Auto first, the default
 
         ToolContext _ctx;
         GunModel _model = GunModel.Stick20;
         int _mode;
-        GunOverride _newOverride = GunOverride.On;
+        GunOverride _newOverride = GunOverride.Auto;
         Action<int> _setModel, _setMode, _setNew;
         readonly List<Vector2> _lasso = new List<Vector2>();
         readonly List<SnowId> _picked = new List<SnowId>();
@@ -69,8 +69,8 @@ namespace MountainPlanner.UI.Tools
             _setModel = w.AddSwitch("model", "Model", Models, (int)_model, i => { _model = (GunModel)i; Card(); },
                 "SLE stick guns throw farther the taller they stand (10, 20, 30 ft); the ground gun is a low sled for narrow trails");
             _setMode = w.AddSwitch("mode", "Do", Modes, _mode, SetMode);
-            _setNew = w.AddSwitch("new", "New guns", NewModes, 0, i => { _newOverride = i == 0 ? GunOverride.On : GunOverride.Auto; Card(); },
-                "SM-02: On runs it whenever it's cold enough; Auto waits for the snowmaking schedule (task 4.16)");
+            _setNew = w.AddSwitch("new", "New guns", NewModes, _newOverride == GunOverride.On ? 1 : 0, i => { _newOverride = i == 0 ? GunOverride.Auto : GunOverride.On; Card(); },
+                "SM-02 v4: Auto runs by its trail's snowmaking schedule (Make snow, cold enough, target not met); On runs whenever it's cold enough");
             SetMode(_mode);
         }
 
@@ -136,8 +136,10 @@ namespace MountainPlanner.UI.Tools
                 HideGuns(1);
                 if (!input.Click) return;
                 if (!input.InCore) { _ctx.Window.SetMessage("Keep guns inside the core.", true); return; }
-                Submit(new AddSnowGuns(_ctx.History.Revision, _model, new[] { input.Point }, new[] { aim }, _newOverride),
-                       h != null ? "Gun hooked to " + SnowSnap.Label(net, h) : "Gun placed with no hydrant in reach");
+                string off = _ctx.OffTrailUnderGun?.Invoke(input.Point, aim, _model);
+                Submit(new AddSnowGuns(_ctx.History.Revision, _model, new[] { input.Point }, new[] { aim }, off != null ? GunOverride.Off : _newOverride),
+                       (h != null ? "Gun hooked to " + SnowSnap.Label(net, h) : "Gun placed with no hydrant in reach")
+                       + (off != null ? $" · Off: {off} has Make snow off" : ""));
                 return;
             }
             // Fill hydrants.
@@ -155,7 +157,17 @@ namespace MountainPlanner.UI.Tools
             var points = new List<PointMm>(_fillPoints);
             var aims = new List<int>(_fillAims);
             if (points.Count == 0) { _ctx.Window.SetMessage("Every hydrant on " + pipe.Label + " has a gun (or it has none).", true); return; }
-            Submit(new AddSnowGuns(_ctx.History.Revision, _model, points, aims, _newOverride), SnowSnap.Count(points.Count, "gun") + " on " + pipe.Label);
+            // SM-02 v5: a gun whose snow lands on a trail with Make snow off starts Off.
+            var overs = new List<GunOverride>(points.Count);
+            int offCount = 0;
+            for (int i = 0; i < points.Count; i++)
+            {
+                bool off = _ctx.OffTrailUnderGun?.Invoke(points[i], aims[i], _model) != null;
+                if (off) offCount++;
+                overs.Add(off ? GunOverride.Off : _newOverride);
+            }
+            Submit(new AddSnowGuns(_ctx.History.Revision, _model, points, aims, _newOverride, overs),
+                   SnowSnap.Count(points.Count, "gun") + " on " + pipe.Label + (offCount > 0 ? $" · {offCount} Off: their trail has Make snow off" : ""));
         }
 
         // Do: Hydrant (owner 2026-11-19: hydrants wherever the player likes): one on the line under the pointer, one undo step.

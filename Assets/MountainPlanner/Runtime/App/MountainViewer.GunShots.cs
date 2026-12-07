@@ -25,7 +25,8 @@ namespace MountainPlanner.App
         void StartGunShots(string[] args)
         {
             int i = Array.IndexOf(args, "-gunshots");
-            if (i >= 0 && i + 1 < args.Length) StartCoroutine(GunShots(args[i + 1], Array.IndexOf(args, "-menushot") >= 0));
+            if (i >= 0 && i + 1 < args.Length)
+                StartCoroutine(Array.IndexOf(args, "-snowplanshot") >= 0 ? SnowPlanShots(args[i + 1]) : GunShots(args[i + 1], Array.IndexOf(args, "-menushot") >= 0));
         }
 
         IEnumerator GunShots(string dir, bool menuOnly)

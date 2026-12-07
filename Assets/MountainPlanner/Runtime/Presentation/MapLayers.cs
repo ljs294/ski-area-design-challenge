@@ -30,8 +30,12 @@ namespace MountainPlanner.Presentation
         public const string CoverMap = "cover";
         /// <summary>SN-31 (task 4.13 PR C): where the guests skied and waited, over the Network view's dark relief.</summary>
         public const string Traffic = "traffic";
-        /// <summary>Task 4.15: the snowmaking network (a map layer, on by default) and its Pipe pressure info layer.</summary>
-        public const string Snowmaking = "snowmaking", Pressure = "pressure";
+        /// <summary>
+        /// Task 4.16 commit 3 (owner 2026-12-06): the snow guns' status pins (on by default) and the buried network (pipes,
+        /// hydrants, junctions, inline pumps, hoses and their names; off by default, and shown anyway with a snowmaking tool
+        /// in hand or the Pipe pressure info layer), each its own map layer. The gun models and pump houses always show.
+        /// </summary>
+        public const string SnowGuns = "snowguns", SnowPipes = "snowpipes", Pressure = "pressure";
 
         /// <summary>What recolours the ground: nothing, one info layer, or the developer's cover map. The shader reads the number.</summary>
         public enum InfoView { None = 0, CoverMap = 1, SlopeAngle = 2, Exposure = 3, SnowDepth = 4, Network = 5, Traffic = 6, SnowConditions = 9, Pressure = 10 }
@@ -45,7 +49,8 @@ namespace MountainPlanner.Presentation
         /// <summary>The Lifts layer (task 09, LT7): the viewer reads it each frame and shows or hides every lift.</summary>
         public bool LiftsOn { get; private set; } = true;
         public bool TrailsOn { get; private set; } = true;
-        public bool SnowmakingOn { get; private set; } = true;
+        public bool SnowGunsOn { get; private set; } = true;
+        public bool SnowPipesOn { get; private set; }
         public bool ContoursOn { get; private set; }
         /// <summary>
         /// The Network view (task P3-10): while Analysis › Network is open the ground is a dark grey relief and the trees are
@@ -76,14 +81,12 @@ namespace MountainPlanner.Presentation
         ForestView _forest;
 
         /// <summary>The map layers, in the HUD's order.</summary>
-        // Task 4.16 round 2 (owner 2026-12-01): Snowmaking left the menu (its lines show with the Toolbox's Snow tab or the Pressure
-        // layer); the switch and its saved setting stay, unused, so no format changes.
-        public static readonly string[] MapIds = { Snow, Trees, Lifts, Trails };
+        public static readonly string[] MapIds = { Snow, Trees, Lifts, Trails, SnowGuns, SnowPipes };
         /// <summary>The info layers, in the HUD's order.</summary>
         public static readonly string[] InfoIds = { SlopeAngle, Exposure, SnowDepth, SnowConditions, Traffic, Pressure, Contours };
 
         /// <summary>Whether a layer can be switched in this version (Snow conditions since task 4.07 PR A2).</summary>
-        public static bool IsSwitchable(string id) => id == Snow || id == Trees || id == Lifts || id == Trails || id == Snowmaking || id == Contours || id == CoverMap || ViewOf(id) != InfoView.None;
+        public static bool IsSwitchable(string id) => id == Snow || id == Trees || id == Lifts || id == Trails || id == SnowGuns || id == SnowPipes || id == Contours || id == CoverMap || ViewOf(id) != InfoView.None;
 
         /// <summary>The info layers that take turns; Contours combine with any of them.</summary>
         public static bool IsExclusive(string id) => ViewOf(id) != InfoView.None;
@@ -106,7 +109,8 @@ namespace MountainPlanner.Presentation
             Trees => TreesOn,
             Lifts => LiftsOn,
             Trails => TrailsOn,
-            Snowmaking => SnowmakingOn,
+            SnowGuns => SnowGunsOn,
+            SnowPipes => SnowPipesOn,
             Contours => ContoursOn,
             _ => ViewOf(id) != InfoView.None && Info == ViewOf(id),
         };
@@ -153,7 +157,8 @@ namespace MountainPlanner.Presentation
                 case Trees: TreesOn = on; break;
                 case Lifts: LiftsOn = on; break;
                 case Trails: TrailsOn = on; break;
-                case Snowmaking: SnowmakingOn = on; break;
+                case SnowGuns: SnowGunsOn = on; break;
+                case SnowPipes: SnowPipesOn = on; break;
                 case Contours: ContoursOn = on; break;
                 default:
                     var view = ViewOf(id);
