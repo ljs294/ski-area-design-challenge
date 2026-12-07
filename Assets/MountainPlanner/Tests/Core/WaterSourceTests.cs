@@ -14,7 +14,7 @@ namespace MountainPlanner.Tests
     {
         static readonly Pacing P = Pacing.Default;
         const long Day = SimWorld.DayMs, Hour = SimWorld.HourMs;
-        const ulong PondId = 0x40, DamId = 0x50, LakeId = 0x20;
+        internal const ulong PondId = 0x40, DamId = 0x50, LakeId = 0x20;
         static readonly LabelCalendar Cal = new LabelCalendar(P);
 
         // ================= fixtures =================

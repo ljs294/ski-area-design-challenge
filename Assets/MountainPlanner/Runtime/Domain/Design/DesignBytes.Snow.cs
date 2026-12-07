@@ -1,3 +1,4 @@
+using System;
 namespace MountainPlanner.Domain.Design
 {
     public static partial class DesignBytes
@@ -33,7 +34,8 @@ namespace MountainPlanner.Domain.Design
                 foreach (var q in p.Route) w.Point(q);
                 w.U64(p.From.Value);
                 w.U64(p.To.Value);
-                w.U8((byte)((p.FromClosed ? 1 : 0) | (p.ToClosed ? 2 : 0)));
+                // Bits 0-1 the valves, 2-3 the ends' sides (shape 20, HY-11): a design with no inlet keeps its old bytes.
+                w.U8((byte)((p.FromClosed ? 1 : 0) | (p.ToClosed ? 2 : 0) | ((int)p.FromSide << 2) | ((int)p.ToSide << 3)));
             }
             w.I32(net.Houses.Count);
             foreach (var h in net.Houses)
@@ -89,7 +91,9 @@ namespace MountainPlanner.Domain.Design
                 var from = new SnowId(r.U64());
                 var to = new SnowId(r.U64());
                 byte valves = r.U8();
-                pipes[i] = new SnowPipe(id, name, d, route, from, to, (valves & 1) != 0, (valves & 2) != 0);
+                if ((valves & ~0x0F) != 0) throw new FormatException("A pipe's flags are unknown.");
+                pipes[i] = new SnowPipe(id, name, d, route, from, to, (valves & 1) != 0, (valves & 2) != 0,
+                                        (PipeSide)((valves >> 2) & 1), (PipeSide)((valves >> 3) & 1));
             }
             var houses = new PumpHouse[r.Count(SnowRules.MaxHouses)];
             for (int i = 0; i < houses.Length; i++)

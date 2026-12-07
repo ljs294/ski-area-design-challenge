@@ -3,38 +3,51 @@ using System.Collections.Generic;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Domain.Snowmaking;
 using MountainPlanner.Presentation;
+using MountainPlanner.Simulation;
 using MountainPlanner.Presentation.Design;
+using MountainPlanner.Presentation.Lifts;
 using UnityEngine;
 
 namespace MountainPlanner.UI.Tools
 {
     /// <summary>
     /// Task 4.15's Snow gun tool (G; SG-01…04, SM-02; the approved mockup's snowgun and snowlasso), three ways:
-    /// - **Place.** Each click puts a gun of the chosen model (SLE stick 10, 20 or 30 ft, or the ground fan gun) and hooks
+    /// - **Place.** Each click puts a gun of the chosen model (SLE stick 10, 20 or 30 ft, or the SLE ground gun) and hooks
     ///   its 50 ft hose to the nearest free hydrant: a dashed line to it as you aim, or a red ring when none is in reach (it
     ///   is built unhooked, and the Check tool lists it).
     /// - **Fill hydrants.** Click a water line: a gun beside every free hydrant on it, aimed across it.
     /// - **Select.** Drag a lasso round guns, then set them Auto, On or Off together (one undo step).
-    /// New guns are set On by default: until 4.16's schedules an Auto gun waits, and an On gun shows its pressure now.
+    /// New guns are set Auto by default (task 4.16 commit 3): they run by their trail's snowmaking schedule; On runs whenever it's cold enough.
     /// </summary>
     public sealed class SnowGunTool : IDesignTool
     {
         public const string ToolId = "gun";
         const int RingSlot = 0, HoseSlot = 1, LassoSlot = 2, PickSlots = 10, MaxPicks = 400;
+        /// <summary>Task 4.16 round 2: the landing-patch outlines of the guns in hand, and how many show as models at most.</summary>
+        const int OutlineSlots = PickSlots + MaxPicks + 10, MaxGhosts = 40, OutlinePoints = 24;
         const int FillOffsetMm = 3_048;   // 10 ft off the line
-        static readonly string[] Models = { "10 ft", "20 ft", "30 ft", "Fan" };
+        static readonly string[] Models = { "10 ft", "20 ft", "30 ft", "Ground", "Fan", "Fan tower" };   // GunModel's order
         static readonly string[] Modes = { "Place", "Fill hydrants", "Select", "Hydrant" };
-        static readonly string[] NewModes = { "On", "Auto" };
+        static readonly string[] NewModes = { "Auto", "On" };   // commit 3: Auto first, the default
 
         ToolContext _ctx;
         GunModel _model = GunModel.Stick20;
         int _mode;
-        GunOverride _newOverride = GunOverride.On;
+        GunOverride _newOverride = GunOverride.Auto;
         Action<int> _setModel, _setMode, _setNew;
         readonly List<Vector2> _lasso = new List<Vector2>();
         readonly List<SnowId> _picked = new List<SnowId>();
         Vector2[] _xz = new Vector2[256];
         readonly Vector2[] _two = new Vector2[2];
+        readonly Vector2[] _outline = new Vector2[OutlinePoints];
+        readonly List<PointMm> _fillPoints = new List<PointMm>();
+        readonly List<int> _fillAims = new List<int>();
+        int _ghostsShown;
+        /// <summary>Task 4.16 (owner 2026-12-02: "rotate placing guns like buildings"): the turn the player has given the guns in
+        /// hand, centidegrees clockwise from the aim each would get across its line (Ctrl+wheel 15°, Ctrl+Shift+wheel 1°, the
+        /// turn keys 5° or 45°, as BP-03 turns a building). It holds while the tool is armed.</summary>
+        int _turnCentideg;
+        float _wheel;
 
         public string Id => ToolId;
         public string Name => "Snow gun";
@@ -50,12 +63,14 @@ namespace MountainPlanner.UI.Tools
             w.SetPlanShown(false);
             w.SetCommit(false, false);
             w.SetNext(false, false);
+            _turnCentideg = 0;
+            _wheel = 0;
             foreach (var o in new[] { "model", "mode", "new" }) w.RemoveOption(o);
             _setModel = w.AddSwitch("model", "Model", Models, (int)_model, i => { _model = (GunModel)i; Card(); },
-                "SLE stick guns throw farther the taller they stand (10, 20, 30 ft); the fan gun sits on the ground");
+                "SLE stick guns throw farther the taller they stand (10, 20, 30 ft); the ground gun is a low sled for narrow trails");
             _setMode = w.AddSwitch("mode", "Do", Modes, _mode, SetMode);
-            _setNew = w.AddSwitch("new", "New guns", NewModes, 0, i => { _newOverride = i == 0 ? GunOverride.On : GunOverride.Auto; Card(); },
-                "SM-02: On runs it whenever it's cold enough; Auto waits for the snowmaking schedule (task 4.16)");
+            _setNew = w.AddSwitch("new", "New guns", NewModes, _newOverride == GunOverride.On ? 1 : 0, i => { _newOverride = i == 0 ? GunOverride.Auto : GunOverride.On; Card(); },
+                "SM-02 v4: Auto runs by its trail's snowmaking schedule (Make snow, cold enough, target not met); On runs whenever it's cold enough");
             SetMode(_mode);
         }
 
@@ -70,24 +85,41 @@ namespace MountainPlanner.UI.Tools
             w.ShowOption("new", mode < 2);
             w.SetSteps(new[] { mode == 0 ? "Place guns" : mode == 1 ? "Fill a line" : mode == 2 ? "Select guns" : "Add hydrants" });
             w.SetStep(0);
-            w.SetHint(mode == 0 ? "Click beside a hydrant: its 50 ft hose hooks to the nearest free one (a red ring: none in reach; Do: Hydrant adds one)."
-                    : mode == 1 ? "Click a water line: a gun beside every free hydrant on it."
+            w.SetHint(mode == 0 ? "Click beside a hydrant: its 50 ft hose hooks to the nearest free one (a red ring: none in reach; Do: Hydrant adds one). Ctrl+wheel turns it 15°, Ctrl+Shift+wheel 1°."
+                    : mode == 1 ? "Click a water line: a gun beside every free hydrant on it. Ctrl+wheel turns them all 15°, Ctrl+Shift+wheel 1°."
                     : mode == 2 ? "Drag round guns to select them, then set them Auto, On or Off."
                     : "Click a water line to put a hydrant there: anywhere along it, 10 ft from its ends and other hydrants.");
             w.SetMessage(null);
-            w.SetKeys();
+            bool inHand = mode < 2;   // Place and Fill hold guns: Ctrl + wheel turns them, as it turns a building (BP-03)
+            if (inHand) w.SetKeys((GameAction.TerminalTurnLeft, "turn"), (GameAction.TerminalTurnRight, "turn"));
+            else w.SetKeys();
+            _ctx.Claim(GameAction.TerminalTurnLeft, inHand);
+            _ctx.Claim(GameAction.TerminalTurnRight, inHand);
             w.SetButtons();
             _ctx.Preview.Clear();
             Card();
         }
 
+        /// <summary>This frame's turn of the guns in hand (BP-03's keys and wheel); a turn left is anticlockwise from above.</summary>
+        void TakeTurn(in ToolInput input)
+        {
+            int turn = PlaceBuildingTool.TurnOf(input, ref _wheel);
+            if (turn != 0) _turnCentideg = Wrap(_turnCentideg - turn);
+        }
+
+        static int Wrap(int centideg) => ((centideg % 36_000) + 36_000) % 36_000;
+
+        /// <summary>The turn given to the guns in hand, centidegrees clockwise from their automatic aim (tests).</summary>
+        public int TurnCentideg => _turnCentideg;
+
         public void Tick(in ToolInput input)
         {
             var p = _ctx.Preview;
-            if (_mode == 2) { LassoTick(input); return; }
-            if (!input.HasGround || input.OverPanel) { p.Hide(RingSlot); p.Hide(HoseSlot); return; }
+            if (_mode == 2) { HideGuns(0); LassoTick(input); return; }
+            if (_mode < 2) TakeTurn(input);
+            if (!input.HasGround || input.OverPanel) { p.Hide(RingSlot); p.Hide(HoseSlot); HideGuns(0); return; }
             var net = _ctx.History.Document.Snow;
-            if (_mode == 3) { HydrantTick(input, net); return; }
+            if (_mode == 3) { HideGuns(0); HydrantTick(input, net); return; }
             if (_mode == 0)
             {
                 var h = NearestFreeHydrant(net, input.Point);
@@ -97,24 +129,45 @@ namespace MountainPlanner.UI.Tools
                     p.Line(HoseSlot, _two, 2, PreviewInk.Snap);
                     p.Ring(RingSlot, SnowSnap.Xz(h.At), 3, PreviewInk.Ok);
                 }
-                else { p.Hide(HoseSlot); p.Ring(RingSlot, SnowSnap.Xz(input.Point), 4.5f, PreviewInk.Bad); }
+                else { p.Hide(HoseSlot); p.Hide(RingSlot); }
+                int aim = Wrap((h != null ? AimAcross(net, h, input.Point) : 0) + _turnCentideg);
+                // The gun itself, see-through, turned to the aim it will get, its landing patch outlined (green: it hooks).
+                ShowGun(0, input.Point, aim, h != null && input.InCore);
+                HideGuns(1);
                 if (!input.Click) return;
                 if (!input.InCore) { _ctx.Window.SetMessage("Keep guns inside the core.", true); return; }
-                int aim = h != null ? AimAcross(net, h, input.Point) : 0;
-                Submit(new AddSnowGuns(_ctx.History.Revision, _model, new[] { input.Point }, new[] { aim }, _newOverride),
-                       h != null ? "Gun hooked to " + SnowSnap.Label(net, h) : "Gun placed with no hydrant in reach");
+                string off = _ctx.OffTrailUnderGun?.Invoke(input.Point, aim, _model);
+                Submit(new AddSnowGuns(_ctx.History.Revision, _model, new[] { input.Point }, new[] { aim }, off != null ? GunOverride.Off : _newOverride),
+                       (h != null ? "Gun hooked to " + SnowSnap.Label(net, h) : "Gun placed with no hydrant in reach")
+                       + (off != null ? $" · Off: {off} has Make snow off" : ""));
                 return;
             }
             // Fill hydrants.
             var pipe = SnowSnap.Pipe(net, input.Point, _ctx.SnapReachMm);
-            if (!pipe.Any) { p.Ring(RingSlot, SnowSnap.Xz(input.Point), 4, PreviewInk.Bad); return; }
+            if (!pipe.Any) { p.Ring(RingSlot, SnowSnap.Xz(input.Point), 4, PreviewInk.Bad); HideGuns(0); return; }
             p.Ring(RingSlot, SnowSnap.Xz(pipe.At), 4, PreviewInk.Snap);
+            // Every gun it would add, as it will stand (task 4.16 round 2).
+            _fillPoints.Clear(); _fillAims.Clear();
+            AddSnowGuns.FillPoints(net, pipe.Id, FillOffsetMm, _fillPoints, _fillAims);
+            if (_turnCentideg != 0) for (int i = 0; i < _fillAims.Count; i++) _fillAims[i] = Wrap(_fillAims[i] + _turnCentideg);
+            int shown = Math.Min(_fillPoints.Count, MaxGhosts);
+            for (int i = 0; i < shown; i++) ShowGun(i, _fillPoints[i], _fillAims[i], true);
+            HideGuns(shown);
             if (!input.Click) return;
-            var points = new List<PointMm>();
-            var aims = new List<int>();
-            AddSnowGuns.FillPoints(net, pipe.Id, FillOffsetMm, points, aims);
+            var points = new List<PointMm>(_fillPoints);
+            var aims = new List<int>(_fillAims);
             if (points.Count == 0) { _ctx.Window.SetMessage("Every hydrant on " + pipe.Label + " has a gun (or it has none).", true); return; }
-            Submit(new AddSnowGuns(_ctx.History.Revision, _model, points, aims, _newOverride), SnowSnap.Count(points.Count, "gun") + " on " + pipe.Label);
+            // SM-02 v5: a gun whose snow lands on a trail with Make snow off starts Off.
+            var overs = new List<GunOverride>(points.Count);
+            int offCount = 0;
+            for (int i = 0; i < points.Count; i++)
+            {
+                bool off = _ctx.OffTrailUnderGun?.Invoke(points[i], aims[i], _model) != null;
+                if (off) offCount++;
+                overs.Add(off ? GunOverride.Off : _newOverride);
+            }
+            Submit(new AddSnowGuns(_ctx.History.Revision, _model, points, aims, _newOverride, overs),
+                   SnowSnap.Count(points.Count, "gun") + " on " + pipe.Label + (offCount > 0 ? $" · {offCount} Off: their trail has Make snow off" : ""));
         }
 
         // Do: Hydrant (owner 2026-11-19: hydrants wherever the player likes): one on the line under the pointer, one undo step.
@@ -248,7 +301,12 @@ namespace MountainPlanner.UI.Tools
             int hooked = 0, on = 0;
             foreach (var g in net.Guns) { if (!g.Hydrant.IsNone) hooked++; if (g.Override == GunOverride.On) on++; }
             var r = new ReviewModel();
-            if (_mode < 2) r.Add("Model", $"{spec.Name} · throws {ToolFormat.Feet((int)spec.ThrowFt)}", "SG-03");
+            if (_mode < 2)
+            {
+                r.Add("Model", $"{spec.Name} · throws {ToolFormat.Feet(spec.ThrowFt)} · starts at {spec.StartTenthsF / 10.0:0.#}°F", "SG-03 v2");
+                r.Add("Steps", Steps(spec), "SG-01 v2: colder wet bulb, higher step, more water");
+                r.Add("Snow", Snow(spec), "SG-05 v2: water drawn less its loss, at 400 kg/m³, per game hour");
+            }
             else if (_mode == 3)
             {
                 int hydrants = 0, free = 0;
@@ -256,10 +314,28 @@ namespace MountainPlanner.UI.Tools
                 r.Add("Hydrants", hydrants == 0 ? "none yet" : $"{hydrants} · {free} free");
             }
             if (_mode == 2) r.Add("Selected", _picked.Count == 0 ? "none: drag round guns" : SnowSnap.Count(_picked.Count, "gun"));
-            r.Add("Needs", $"{GunCatalog.MinPsi} psi at its hydrant · up to {GunCatalog.Stages[GunCatalog.Stages.Length - 1].WaterGpm} gpm", "SG-01, SG-02");
+            r.Add("Needs", $"{spec.MinPsi} psi at its hydrant · up to {spec.Top.WaterGpm} gpm" + (spec.HillAir ? $" · {spec.Top.AirCfm} cfm of air" : ""), "SG-01 v2, SG-02 v2");
             r.Add("Guns", net.Guns.Count == 0 ? "none yet" : $"{net.Guns.Count} · {hooked} on hydrants · {on} on");
             r.Ready(false, false);
             _ctx.Window.ShowReview(r);
+        }
+
+        /// <summary>"28°F 12 · 25°F 22 · … gpm".</summary>
+        static string Steps(GunSpec spec)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var st in spec.Steps) sb.Append(sb.Length == 0 ? "" : " · ").Append($"{st.WetBulbTenthsF / 10.0:0.#}°F {st.WaterGpm}");
+            return sb.Append(" gpm").ToString();
+        }
+
+        /// <summary>The first and the top step's snow a game hour.</summary>
+        string Snow(GunSpec spec)
+        {
+            var p = Pacing.Default;
+            int seconds = (int)Domain.Weather.WeatherMath.DivRound(p.SeasonCalendarDays * 3600L, p.SeasonDays);
+            double lo = GunYield.SnowFt3PerFaceHour(spec, spec.Steps[0], seconds, p.GunSnowDensityKg);
+            double hi = GunYield.SnowFt3PerFaceHour(spec, spec.Top, seconds, p.GunSnowDensityKg);
+            return $"{lo:#,0} to {hi:#,0} ft³ a game hour · loses {spec.LossPermille / 10}%";
         }
 
         public ToolBackOut Escape()
@@ -271,9 +347,50 @@ namespace MountainPlanner.UI.Tools
         public DesignCommand Commit(WorkStage stage, long baseRevision) => null;   // each click submits
         public void Committed(CommandResult result) { }
 
+        /// <summary>Gun <paramref name="i"/> in hand: its model at <paramref name="at"/> turned to <paramref name="aim"/>, and its patch outline.</summary>
+        void ShowGun(int i, PointMm at, int aim, bool ok)
+        {
+            var xz = SnowSnap.Xz(at);
+            float y = _ctx.HeightAt(xz);
+            if (float.IsNaN(y)) y = 0;
+            double a = aim / 18_000.0 * Math.PI;
+            var ghost = _ctx.GunGhost?.Invoke(i);
+            ghost?.Show(GunCatalog.Spec(_model).AssetId, new Vector3(xz.x, y, xz.y), y, new Vector3((float)Math.Sin(a), 0, (float)Math.Cos(a)),
+                        ok ? GhostTint.Ok : GhostTint.Bad);
+            int n = OutlineXz(_model, at, aim, _outline);
+            _ctx.Preview.Line(OutlineSlots + i, _outline, n, ok ? PreviewInk.Ok : PreviewInk.Bad, closed: true);
+            _ghostsShown = Math.Max(_ghostsShown, i + 1);
+        }
+
+        /// <summary>Hides the guns in hand from <paramref name="from"/> on.</summary>
+        void HideGuns(int from)
+        {
+            if (_ctx == null) return;
+            for (int i = from; i < _ghostsShown; i++)
+            {
+                _ctx.GunGhost?.Invoke(i)?.Hide();
+                _ctx.Preview.Hide(OutlineSlots + i);
+            }
+            _ghostsShown = Math.Min(_ghostsShown, from);
+        }
+
+        /// <summary>
+        /// SG-03 v3: a <paramref name="model"/> gun's landing patch at <paramref name="at"/> aimed <paramref name="aim"/>, as
+        /// local metres (x east, y north) into <paramref name="into"/>; the point count. For the tool's ghost and a gun's card.
+        /// </summary>
+        public static int OutlineXz(GunModel model, PointMm at, int aim, Vector2[] into)
+        {
+            var o = GunStencil.Outline(GunCatalog.Spec(model), aim, into.Length);
+            var c = SnowSnap.Xz(at);
+            int n = Math.Min(o.Length, into.Length);
+            for (int k = 0; k < n; k++) into[k] = c + new Vector2((float)(o[k].x * 0.3048), (float)(o[k].y * 0.3048));
+            return n;
+        }
+
         public void Disarm()
         {
             if (_ctx == null) return;
+            HideGuns(0);
             _ctx.ShowSnow?.Invoke(Array.Empty<SnowId>(), null);
             _ctx.Preview.Clear();
             _ctx = null;

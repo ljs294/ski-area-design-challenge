@@ -114,6 +114,7 @@ namespace MountainPlanner.UI
             WireTrails();   // Analysis › Trails (MountainHud.Trails.cs, task 08)
             WireLifts();    // Analysis › Lifts (MountainHud.Lifts.cs, task 09)
             WireGrooming(); // Analysis › Grooming and the groomer cards (MountainHud.Grooming.cs, task 4.25 PR B)
+            WireSnowmaking();   // Analysis › Snowmaking (MountainHud.Snowmaking.cs, task 4.16 commit 4)
             WireSkierCard();   // the skier card (MountainHud.Skier.cs, task 4.13)
             WireNetwork();  // Analysis › Network, the bar's counts, cards under the legend (MountainHud.Network.cs, task P3-10)
             WireGlass();

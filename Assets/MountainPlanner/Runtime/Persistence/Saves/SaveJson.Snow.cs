@@ -50,6 +50,8 @@ namespace MountainPlanner.Persistence.Saves
                 w.WritePropertyName("To"); w.WriteValue(Hex(p.To.Value));
                 w.WritePropertyName("FromClosed"); w.WriteValue(p.FromClosed);
                 w.WritePropertyName("ToClosed"); w.WriteValue(p.ToClosed);
+                w.WritePropertyName("FromSide"); w.WriteValue(SideWord(p.FromSide));   // v20, HY-11
+                w.WritePropertyName("ToSide"); w.WriteValue(SideWord(p.ToSide));
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -111,7 +113,8 @@ namespace MountainPlanner.Persistence.Saves
                     route.Add(new PointMm(IntOf(xy[0]), IntOf(xy[1])));
                 }
                 pipes.Add(new SnowPipe(new SnowId(HexValue(Str(o, "Id"))), Str(o, "Name"), Int(o, "DiameterIn"), route,
-                                       new SnowId(HexValue(Str(o, "From"))), new SnowId(HexValue(Str(o, "To"))), Bool(o, "FromClosed"), Bool(o, "ToClosed")));
+                                       new SnowId(HexValue(Str(o, "From"))), new SnowId(HexValue(Str(o, "To"))), Bool(o, "FromClosed"), Bool(o, "ToClosed"),
+                                       SideKind(Str(o, "FromSide")), SideKind(Str(o, "ToSide"))));   // v20; the migration gives older ends "discharge"
             }
             var houses = new List<PumpHouse>();
             foreach (var t in Arr(s, "PumpHouses"))
@@ -166,6 +169,18 @@ namespace MountainPlanner.Persistence.Saves
             }
         }
 
+        static string SideWord(PipeSide s) => s == PipeSide.Inlet ? "inlet" : "discharge";
+
+        static PipeSide SideKind(string w)
+        {
+            switch (w)
+            {
+                case "discharge": return PipeSide.Discharge;
+                case "inlet": return PipeSide.Inlet;
+                default: throw new FormatException($"'{w}' isn't a pipe end's side");
+            }
+        }
+
         static string GunWord(GunModel m)
         {
             switch (m)
@@ -174,6 +189,8 @@ namespace MountainPlanner.Persistence.Saves
                 case GunModel.Stick20: return "stick20";
                 case GunModel.Stick30: return "stick30";
                 case GunModel.Ground: return "ground";
+                case GunModel.SuperLynx: return "superlynx";
+                case GunModel.SuperLynxTower: return "superlynxtower";
                 default: throw new ArgumentOutOfRangeException(nameof(m));
             }
         }
@@ -186,6 +203,8 @@ namespace MountainPlanner.Persistence.Saves
                 case "stick20": return GunModel.Stick20;
                 case "stick30": return GunModel.Stick30;
                 case "ground": return GunModel.Ground;
+                case "superlynx": return GunModel.SuperLynx;
+                case "superlynxtower": return GunModel.SuperLynxTower;
                 default: throw new FormatException($"'{w}' isn't a gun model");
             }
         }

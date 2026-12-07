@@ -302,5 +302,43 @@ namespace MountainPlanner.Tests
             }
             finally { Object.DestroyImmediate(root); }   // edit mode: Dispose's Object.Destroy would log an error
         }
+
+        /// <summary>Flat earth at 100 m under 1 m of snow, with a gun's pile 8 m high and 24 m across on the line.</summary>
+        sealed class Whale : MountainPlanner.World.ITerrainSurface
+        {
+            public Rect Footprint => new Rect(-1000, -1000, 2000, 2000);
+            public float HeightAt(float x, float z) => 100;
+            public float LiftAt(float x, float z) => Mathf.Abs(z - 150) <= 12 && Mathf.Abs(x) <= 12 ? 8 : z > 400 ? 0.2f : 1;
+        }
+
+        /// <summary>
+        /// Finding F3 (owner 2026-12-02: "Trail lines follow the snow and become distorted by whales"): a line laid across a
+        /// gun's pile keeps to the snow the trail has and passes under the pile; where the snow thins it follows it down.
+        /// </summary>
+        [Test]
+        public void ALineAcrossAWhaleKeepsToTheTrailsSnow()
+        {
+            var root = new GameObject("calm line test");
+            var preview = new MountainPlanner.Presentation.Design.PendingPreview(root.transform, "lines", new Whale(), null);
+            try
+            {
+                preview.Line(0, new[] { new Vector2(0, 0), new Vector2(0, 600) }, 2, MountainPlanner.Presentation.Design.PreviewInk.Line);
+                var line = preview.Root.GetComponentInChildren<LineRenderer>();
+                Assert.That(line.positionCount, Is.GreaterThan(90));
+                float top = float.MinValue, low = float.MaxValue;
+                for (int i = 0; i < line.positionCount; i++)
+                {
+                    var q = line.GetPosition(i);
+                    if (q.z < 380) { top = Mathf.Max(top, q.y); low = Mathf.Min(low, q.y); }
+                }
+                Assert.That(top, Is.EqualTo(102.5f).Within(1e-3f), "1.5 m over the metre of snow, straight through the pile (it would stand at 109.5)");
+                Assert.That(low, Is.EqualTo(102.5f).Within(1e-3f));
+                Assert.That(line.GetPosition(line.positionCount - 1).y, Is.EqualTo(101.7f).Within(1e-3f), "and down onto thinner snow");
+                // One point with no line to compare along (the Network and Grooming maps).
+                Assert.That(MountainPlanner.Presentation.Design.PendingPreview.CalmSurfaceAt(new Whale(), 0, 150), Is.EqualTo(101f).Within(1e-3f));
+                Assert.That(MountainPlanner.Presentation.Design.PendingPreview.CalmSurfaceAt(new Whale(), 0, 500), Is.EqualTo(100.2f).Within(1e-3f));
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
     }
 }

@@ -55,6 +55,11 @@ export const STATES = [
   { name: 'grooming-equipment', mockup: 'groom,groomfleet' },
   { name: 'grooming-buy', mockup: 'groom,groombuy' },
   { name: 'grooming-none', mockup: 'groom,groomnone' },
+  // Task 4.16 commit 4: Analysis › Snowmaking: Trails, Water and pumps, Problems, and no network yet.
+  { name: 'analysis-snowmaking', mockup: 'sntab' },
+  { name: 'snowmaking-water', mockup: 'sntabsupply' },
+  { name: 'snowmaking-problems', mockup: 'sntabissues' },
+  { name: 'snowmaking-none', mockup: 'sntabbare' },
   { name: 'rstats', mockup: 'rstats' },
   // Task P2-06: a background download in the bar, running, waiting and stopped.
   { name: 'dl', mockup: 'dl' },

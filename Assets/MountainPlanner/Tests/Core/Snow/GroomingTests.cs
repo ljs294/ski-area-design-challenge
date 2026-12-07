@@ -83,6 +83,239 @@ namespace MountainPlanner.Tests
             Assert.That(back.SaveState(), Is.EqualTo(bytes), "saving again writes the same bytes");
         }
 
+        /// <summary>
+        /// SN-23 v6, SM-05 v2, SN-20 v5 together (owner 2026-12-02, findings F4 and F6): a fresh whale on a run too thin to
+        /// open, on Autopilot. The crews push it at once (it would lay a ribbon the whole length), the plan says how many
+        /// hours that is, the push carries over the nights it needs, and the run rates Covered and opens without wall to
+        /// wall cover.
+        /// </summary>
+        [Test]
+        public void GP01_AFreshWhaleOnAClosedRunIsPushedIntoARibbonAndTheRunOpens()
+        {
+            var w = TrailSnowWorldTests.World(60, null, null, GuestFixture.OneDouble());
+            var layout = TrailSnowWorldTests.GroomedLayout(w);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0, layout));
+            TrailSnowWorldTests.Groomers(w, layout, 2, GroomerModel.S800W, GroomSetting.Autopilot);
+            w.JoinSnow();
+            To(w, 12);
+            TrailSnowWorldTests.Whale(w, 300_000, 330_000, 4);
+            w.RateTrailsNow();
+            Assert.That(w.TrailLabelOf(0), Is.EqualTo(TrailSnowLabel.Bare), "too thin to ski before the push");
+            w.PushRun(0, 0, long.MaxValue, false, out long cost, out bool ribbon, out bool uncured);
+            Assert.That(ribbon && uncured, Is.True, "a fresh pile that would make the ribbon");
+            To(w, 18);   // the swing shift is out
+            var v = View(w);
+            int need = v.NeedMin[0];
+            Say($"[push] planned: job {v.Job[0]}, {need / 60.0:F1} h for {cost / 1e6 * 1.308:N0} yd³·haul; state {v.State[0]}");
+            Assert.That(v.Job[0], Is.EqualTo(GroomJob.Push), "Autopilot pushes a fresh pile that would open a closed run (SM-05 v2)");
+            Assert.That(need, Is.GreaterThan(60), "the hours are the snow's and its haul's");
+            // Hour by hour through the nights: the label and the board as the push goes (the test world's autumn thaw melts
+            // a foot of snow in days, so the run is watched while it is worked, not a week on).
+            bool covered = false, opened = false;
+            int coveredAt = -1, cover = 0;
+            for (int h = 0; h < 40 && !opened; h++)
+            {
+                long h0 = w.HourIndex;
+                while (w.HourIndex == h0) w.Step(1);
+                w.JoinSnow();
+                var m = View(w);
+                var label = w.TrailLabelOf(0);
+                if (h % 3 == 0 || label == TrailSnowLabel.Covered)
+                    Say($"[push] {w.HourIndex % 24:00}:00 {label}, cover {w.TrailCoverPermilleOf(0)} ‰, walk {w.TrailWalkMmOf(0) / 1000} m; task {(m.Job.Length > 0 ? m.State[0].ToString() : "-")}, open {w.TrailReady(0)}");
+                if (label == TrailSnowLabel.Covered && !covered) { covered = true; coveredAt = h; cover = w.TrailCoverPermilleOf(0); }
+                opened |= w.TrailReady(0);
+            }
+            Assert.That(covered, Is.True, "the ribbon is down: Covered");
+            Assert.That(cover, Is.LessThan(900), "without wall to wall cover (SN-20 v5)");
+            Assert.That(opened, Is.True, "and Auto has opened it");
+            Assert.That(coveredAt, Is.LessThanOrEqualTo(need / 60 / 2 + 3), "in about the hours its work takes two groomers");
+        }
+
+        /// <summary>
+        /// SN-23 v6 on a run that is already covered (the review pictures of 2026-12-03: three nights of "Push" and the
+        /// piles still stood, because the piles were only evened when the whole push was finished, and a push longer than a
+        /// night never was). Every hour of pushing lowers the piles: a push too long for one groomer's night has the pile
+        /// well down by the morning, carries on the next night and ends with the run even, the water unchanged, and the
+        /// snow groomed once a night, not once an hour.
+        /// </summary>
+        [Test]
+        public void GP02_APushLongerThanTheNightLowersThePilesEveryHourAndCarriesOn()
+        {
+            var w = OneRun(1, GroomerModel.S800W, GroomSetting.Autopilot);
+            To(w, 12);
+            // Seven guns' piles down the run, each 30 m long and 5 m deep across it (several nights of guns left unpushed).
+            for (int k = 1; k <= 7; k++) TrailSnowWorldTests.Whale(w, k * 100_000, k * 100_000 + 30_000, 5);
+            var fine = w.FineSnow; var L = fine.Layout;
+            // The piles: the snow standing more than 3 ft over the run's mean depth (SM-05's pile), m³.
+            long Pile()
+            {
+                long sum = 0, n = 0, over = 0;
+                for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) { sum += fine.DepthUm(f); n++; }
+                long bar = sum / n + 914_000;
+                for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0 && fine.DepthUm(f) > bar) over += fine.DepthUm(f) - bar;
+                return over / 1_000_000 * L.FineMetres * L.FineMetres;
+            }
+            long Peak() { long m = 0; for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) m = Math.Max(m, fine.DepthUm(f)); return m; }
+            int Grooms() { int m = 0; for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) m = Math.Max(m, (fine.Flags[f] & FineSnow.GroomMask) >> FineSnow.GroomShift); return m; }
+            long pile0 = Pile();
+            long peak0 = Peak();
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetGrooming, 1, new SimGroomOrder(w.FineSnow.Layout.TrailId[0], GroomOrder.Push)));
+            To(w, 18);
+            var v = View(w);
+            int need = v.NeedMin[0];
+            Assert.That(v.Job[0], Is.EqualTo(GroomJob.Push));
+            Assert.That(need, Is.GreaterThan(22 * 60), "much longer than one groomer's night");
+            To(w, 9);
+            long pile1 = Pile();
+            int grooms1 = Grooms();
+            var m1 = View(w);
+            Say($"[push] a {need / 60.0:F1} h push with one groomer: {pile0:N0} m³ of pile (peak {peak0 / 1000} mm), {pile1:N0} m³ after night 1 " +
+                $"(peak {Peak() / 1000} mm; {m1.LastState[0]}, {grooms1} grooming at most)");
+            Assert.That(m1.LastState[0], Is.EqualTo(GroomRowState.Partial), "not finished in a night");
+            Assert.That(pile1, Is.LessThan(pile0 * 6 / 10), "but the piles are well down: every hour of pushing shows");
+            Assert.That(grooms1, Is.LessThanOrEqualTo(1), "one grooming a night, however many hours the push worked a cell");
+            int nights = 1;
+            while (nights < 6 && View(w).LastState[0] != GroomRowState.Done)
+            {
+                To(w, 9); nights++;
+                Say($"[push] night {nights}: {Pile():N0} m³ of pile, peak {Peak() / 1000} mm, {View(w).LastState[0]}");
+            }
+            Assert.That(View(w).LastState[0], Is.EqualTo(GroomRowState.Done), "the push finishes on a later night");
+            Assert.That(nights, Is.InRange(2, 4));
+            Assert.That(Pile(), Is.LessThan(pile0 / 50), "no pile left standing");
+        }
+
+        /// <summary>
+        /// GO-03 v3 (owner 2026-12-02, finding F5: "groomers should be permitted a day time shift on closed trails. They
+        /// should be able to drive to a trail during the day as well."): the day shift is planned when the night ends, drives
+        /// out and works a closed run by day (here a push), the view shows today's plan, and it stops on the run the hour it
+        /// opens. An open run gets no day work.
+        /// </summary>
+        [Test]
+        public void GD01_TheDayShiftWorksAClosedRunAndStopsWhenItOpens()
+        {
+            var w = TrailSnowWorldTests.World(60, null, null, GuestFixture.OneDouble());
+            var layout = TrailSnowWorldTests.GroomedLayout(w);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0, layout));
+            TrailSnowWorldTests.Groomers(w, layout, 4, GroomerModel.S800W, GroomSetting.Autopilot);   // four, so the ribbon is down by the afternoon
+            w.JoinSnow();
+            To(w, 7);   // the second morning, before the night ends
+            TrailSnowWorldTests.Whale(w, 300_000, 330_000, 4);
+            w.RateTrailsNow();
+            Assert.That(w.TrailReady(0), Is.False, "closed: too thin to ski");
+            To(w, 9);   // the night ended at 8:30 and the day was planned
+            var v = View(w);
+            Say($"[day] 9 AM: day {v.DayStartAbsMin % 1440 / 60}:{v.DayStartAbsMin % 60:00}-{v.DayEndAbsMin % 1440 / 60}:{v.DayEndAbsMin % 60:00}, preview {v.Preview}, " +
+                $"job {v.Job[0]} {v.State[0]}, day crews {v.CrewsDay}, {v.TransitCount} pieces");
+            Assert.That(v.DayStartAbsMin % 1440, Is.EqualTo(8 * 60 + 30), "from the night's end (8:30 AM)");
+            Assert.That(v.DayEndAbsMin % 1440, Is.EqualTo(16 * 60), "to 4 PM");
+            Assert.That(v.Preview, Is.False, "today's plan, not tonight's preview");
+            Assert.That(v.Job[0], Is.EqualTo(GroomJob.Push));
+            Assert.That(v.CrewsDay, Is.GreaterThan(0), "Auto crews the day for it");
+            Assert.That(v.TransitCount, Is.GreaterThan(0), "pieces of work laid by day (this run's foot is the depot: no drive to it)");
+            // The push goes on by day until the run opens; from then no more of it is worked.
+            int openedAt = -1;
+            long worked = 0, afterOpen = 0;
+            for (int h = 0; h < 7; h++)
+            {
+                long before = Laid(w);
+                long h0 = w.HourIndex;
+                while (w.HourIndex == h0) w.Step(1);
+                w.JoinSnow();
+                long laid = Laid(w) - before;
+                if (openedAt < 0) worked += laid; else afterOpen += laid;
+                Say($"[day] {w.HourIndex % 24}:00 {w.TrailLabelOf(0)}, open {w.TrailReady(0)}, {laid} cells laid this hour");
+                if (openedAt < 0 && w.TrailReady(0)) openedAt = (int)(w.HourIndex % 24);
+            }
+            Assert.That(worked, Is.GreaterThan(1000), "the day shift laid the ribbon");
+            Assert.That(openedAt, Is.InRange(10, 16), "and the run opened by day");
+            Assert.That(afterOpen, Is.Zero, "no groomer works an open run by day");
+        }
+
+        /// <summary>The steepest step between neighbouring cells of the run within <paramref name="reach"/> mm of a spot along it (µm).</summary>
+        static long SteepestStep(SimWorld w, int along, int reach, out long peak)
+        {
+            var fine = w.FineSnow; var L = fine.Layout;
+            int per = L.PerSide, bc = L.BlockCells, gw = L.GridWidth;
+            var at = new System.Collections.Generic.Dictionary<(int, int), int>();
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0 || Math.Abs(L.AlongMm[f] - along) > reach) continue;
+                int b = f / bc, k = f - b * bc, cell = L.BlockCell[b];
+                at[(cell % gw * per + k % per, cell / gw * per + k / per)] = f;
+            }
+            long worst = 0; peak = 0;
+            foreach (var kv in at)
+            {
+                long d = fine.DepthUm(kv.Value);
+                peak = Math.Max(peak, d);
+                foreach (var (dx, dy) in new[] { (1, 0), (0, 1) })
+                    if (at.TryGetValue((kv.Key.Item1 + dx, kv.Key.Item2 + dy), out int n)) worst = Math.Max(worst, Math.Abs(d - fine.DepthUm(n)));
+            }
+            return worst;
+        }
+
+        /// <summary>
+        /// Finding F1 (owner 2026-12-02: "snow piles from snowmaking gets lumps around them"), measured: a gun's pile (a
+        /// cone at the angle of repose) on a covered run groomed every night. The steepest step in the snow round it, night
+        /// by night.
+        /// </summary>
+        [Test]
+        public void F1_APileOnAGroomedRunKeepsNoCliff()
+        {
+            var w = OneRun(2);
+            To(w, 12);
+            var fine = w.FineSnow; var L = fine.Layout;
+            // A cone 4 m high with 35 degree sides (0.7 m a metre), its top 8 m left of the centre line at 300 m along.
+            const int Along = 300_000, Lat = 6_000;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0) continue;
+                double r = Math.Sqrt(Math.Pow(L.AlongMm[f] - Along, 2) + Math.Pow(L.LateralMm[f] - Lat, 2)) / 1000.0;
+                long h = (long)((4.0 - 0.7 * r) * 1_000_000);
+                if (h <= 0) continue;
+                long depth = fine.DepthUm(f) + h;
+                fine.Swe[f] += (int)(h * 400 / 1000);
+                fine.Density[f] = (ushort)((long)fine.Swe[f] * 1000 * FineSnow.DensityOne / depth);
+                fine.Type[f] = (byte)SnowType.MM; fine.Age[f] = 0;
+                fine.Flags[f] = 0;
+            }
+            long allowed = (long)L.FineMetres * 1_000_000 * SimWorld.ReposeRisePermille / 1000;
+            long step0 = SteepestStep(w, Along, 20_000, out long peak0);
+            Say($"[lumps] the pile as made: peak {peak0 / 1000} mm, steepest step {step0 / 1000} mm (repose {allowed / 1000} mm at {L.FineMetres} m cells)");
+            long worst = 0;
+            for (int night = 1; night <= 3; night++)
+            {
+                To(w, 9);
+                long step = SteepestStep(w, Along, 20_000, out long peak);
+                var v = View(w);
+                Say($"[lumps] morning {night}: peak {peak / 1000} mm, steepest step {step / 1000} mm; last night {v.LastState[0]}");
+                worst = Math.Max(worst, step);
+            }
+            Assert.That(worst, Is.LessThanOrEqualTo(allowed * 12 / 10 + 20_000), "no face steeper than the angle of repose is left round the pile");
+        }
+
+        /// <summary>The run's cells the groomers have worked (their groom count).</summary>
+        static long Laid(SimWorld w)
+        {
+            var fine = w.FineSnow; long n = 0;
+            for (int f = 0; f < fine.Cells; f++) if (fine.Layout.Owner[f] == 0 && (fine.Flags[f] & FineSnow.GroomMask) != 0) n++;
+            return n;
+        }
+
+        [Test]
+        public void GD02_AnOpenRunGetsNoDayWork()
+        {
+            var w = OneRun(2);   // 2 ft of snow: covered and open
+            To(w, 23); To(w, 11);   // the second day (the first morning comes before the board has rated the run)
+            var v = View(w);
+            Say($"[day] an open run at 11 AM: preview {v.Preview}, day window {v.DayStartAbsMin}-{v.DayEndAbsMin}, crews {v.CrewsDay}");
+            Assert.That(w.TrailReady(0), Is.True);
+            Assert.That(v.DayEndAbsMin, Is.Zero, "no day shift out: nothing closed to work");
+            Assert.That(v.CrewsDay, Is.Zero, "and Auto crews no one for it");
+            Assert.That(v.Preview, Is.True, "the tab shows tonight's preview as before");
+        }
+
         [Test]
         public void GO01_ANewResortHasNoGroomersAndGroomsNothing()
         {

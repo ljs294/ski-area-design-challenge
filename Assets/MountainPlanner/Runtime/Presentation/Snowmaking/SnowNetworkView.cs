@@ -9,20 +9,30 @@ namespace MountainPlanner.Presentation.Snowmaking
     /// Task 4.15's snowmaking network on the map (the approved mockup's Snowmaking tab and its Pipe pressure info layer): pipes
     /// as lines in their own blue over a dark edge (wider for a bigger pipe), hydrants as small white dots, junctions as
     /// white rings, pumps as an arrow in a disc (the way they push), pump houses as a dark square with a white edge, intakes
-    /// and outlets as rings on the water, guns as dots on a dashed hose to their hydrant (red ringed when none is in reach).
+    /// and outlets as rings on the water, a dashed hose from each gun to its hydrant (task 4.16 commit 3: the guns' own marks are
+    /// their status pins, <see cref="SnowGunIconsView"/>).
     /// <para>
     /// The Pipe pressure layer colours every pipe by the pressure along it on one fixed scale for every network (plan: an
     /// absolute ramp anchored at 200 psi, so colours compare between edits): under 200 warm (red to orange), 200–800 cool
     /// (pale to deep blue), 800–1,000 amber, over the 1,000 psi class red. A result older than the last edit shows greyed.
     /// </para>
     /// <para>
-    /// One mesh, coloured per vertex, its widths in screen pixels (the Network view's shader, drawn over the ground): rebuilt
-    /// only when the camera moves or the network changes, into pooled lists (nothing allocated per frame).
+    /// One mesh, coloured per vertex, its widths in screen pixels (the Network view's shader, drawn over the ground and
+    /// through the snow on it): rebuilt only when the camera moves or the network changes, into pooled lists (nothing
+    /// allocated per frame).
+    /// </para>
+    /// <para>
+    /// Hidden behind the ground (task 4.16 commit 3, owner 2026-12-06), as the guns' pins and the map's names are and never
+    /// by a tree: a few points along each pipe and every mark are tested with the game's sight test (<see cref="Sight"/>),
+    /// a bounded number a frame; a pipe fades out over the stretch between a seen point and a hidden one. The game's camera
+    /// makes no depth texture, so a depth test in the shader would see nothing.
     /// </para>
     /// </summary>
     public sealed class SnowNetworkView : IDisposable
     {
         public const string ShaderResource = "MountainPlannerDesign/NetworkLine";
+        /// <summary>Sight tests a frame, and the most points tested along one pipe (the rest take the nearest one's answer).</summary>
+        public const int SightsAFrame = 64, SitesAPipe = 12;
 
         public enum MarkKind : byte { Hydrant, Junction, Pump, House, Intake, Outlet, Gun }
 
@@ -73,7 +83,12 @@ namespace MountainPlanner.Presentation.Snowmaking
 
         Pipe[] _pipes = Array.Empty<Pipe>();
         Mark[] _marks = Array.Empty<Mark>();
-        bool _pressure, _stale, _dirty = true, _visible;
+        bool _pressure, _stale, _dirty = true, _visible, _occlude = true;
+        // The sight tests' sites: each pipe's (from _pipeSite[i], _pipeSites[i] of them), then one a mark.
+        Vector3[] _sites = Array.Empty<Vector3>();
+        bool[] _unseen = Array.Empty<bool>();
+        int[] _pipeSite = Array.Empty<int>(), _pipeSites = Array.Empty<int>();
+        int _markSite, _sightNext, _sightLeft;
         Vector3 _lastEye;
         Quaternion _lastTurn;
         float _lastFov;
@@ -93,6 +108,21 @@ namespace MountainPlanner.Presentation.Snowmaking
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
             _root.SetActive(false);
+        }
+
+        /// <summary>Whether the ground hides a point of the network from the eye (the frame the points are in): the map
+        /// names' test, given by the game. None: nothing is hidden.</summary>
+        public Func<Vector3, Vector3, bool> Sight { get; set; }
+
+        /// <summary>Hide behind the ground (on; off for a capture that compares).</summary>
+        public bool Occlude
+        {
+            set
+            {
+                if (_occlude == value) return;
+                _occlude = value;
+                _dirty = true;
+            }
         }
 
         public bool Visible
@@ -131,6 +161,64 @@ namespace MountainPlanner.Presentation.Snowmaking
             _pipes = pipes ?? Array.Empty<Pipe>();
             _marks = marks ?? Array.Empty<Mark>();
             _dirty = true;
+            Sites();
+        }
+
+        /// <summary>Lays out the sight tests' sites for a new network: up to <see cref="SitesAPipe"/> evenly along each pipe
+        /// (both ends among them), then one at every mark. A changed network counts as seen until its first tests.</summary>
+        void Sites()
+        {
+            if (_pipeSite.Length != _pipes.Length) { _pipeSite = new int[_pipes.Length]; _pipeSites = new int[_pipes.Length]; }
+            int n = 0;
+            for (int i = 0; i < _pipes.Length; i++)
+            {
+                _pipeSite[i] = n;
+                _pipeSites[i] = Mathf.Min(_pipes[i].Points?.Length ?? 0, SitesAPipe);
+                n += _pipeSites[i];
+            }
+            _markSite = n;
+            n += _marks.Length;
+            // A new solve of the same network keeps its answers (no flash of what the ground hides).
+            if (_sites.Length != n) { _sites = new Vector3[n]; _unseen = new bool[n]; }
+            for (int i = 0; i < _pipes.Length; i++)
+                for (int k = 0; k < _pipeSites[i]; k++)
+                    _sites[_pipeSite[i] + k] = _pipes[i].Points[_pipeSites[i] < 2 ? 0 : k * (_pipes[i].Points.Length - 1) / (_pipeSites[i] - 1)];
+            for (int i = 0; i < _marks.Length; i++) _sites[_markSite + i] = _marks[i].At;
+            _sightNext = 0;
+            _sightLeft = n;
+        }
+
+        /// <summary>Tests the next few sites' sight lines (round and round while the camera moves, once round after it
+        /// stops); true when one went behind the ground or came out.</summary>
+        bool Look(Vector3 eye)
+        {
+            bool changed = false;
+            if (Sight == null || !_occlude)
+            {
+                for (int i = 0; i < _unseen.Length; i++)
+                    if (_unseen[i]) { _unseen[i] = false; changed = true; }
+                _sightLeft = 0;
+                return changed;
+            }
+            int n = Mathf.Min(_sightLeft, SightsAFrame);
+            for (int k = 0; k < n; k++)
+            {
+                if (_sightNext >= _sites.Length) _sightNext = 0;
+                bool hidden = Sight(eye, _sites[_sightNext]);
+                if (hidden != _unseen[_sightNext]) { _unseen[_sightNext] = hidden; changed = true; }
+                _sightNext++;
+            }
+            _sightLeft -= n;
+            return changed;
+        }
+
+        /// <summary>Whether the ground hides a pipe's point: its nearest tested site's answer.</summary>
+        bool Unseen(int pipe, int point)
+        {
+            int sites = _pipeSites[pipe], last = _pipes[pipe].Points.Length - 1;
+            if (sites == 0) return false;
+            int k = sites < 2 || last < 1 ? 0 : (point * (sites - 1) + last / 2) / last;
+            return _unseen[_pipeSite[pipe] + k];
         }
 
         /// <summary>Lights pieces by id (a card's subject, a problem's "Show me"); empty for none.</summary>
@@ -156,7 +244,10 @@ namespace MountainPlanner.Presentation.Snowmaking
         {
             if (!_visible || camera == null) return;
             var t = camera.transform;
-            if (!_dirty && t.position == _lastEye && t.rotation == _lastTurn && camera.fieldOfView == _lastFov && camera.pixelHeight == _lastHeight) return;
+            bool moved = t.position != _lastEye || t.rotation != _lastTurn || camera.fieldOfView != _lastFov || camera.pixelHeight != _lastHeight;
+            if (_dirty || moved) _sightLeft = _sites.Length;
+            if (Look(t.position)) _dirty = true;
+            if (!_dirty && !moved) return;
             _dirty = false;
             _lastEye = t.position;
             _lastTurn = t.rotation;
@@ -183,17 +274,22 @@ namespace MountainPlanner.Presentation.Snowmaking
             _up = camera.transform.up;
 
             // Hoses under everything (dashed, thin), then the pipes: a glow when lit, a dark edge, then the water.
-            foreach (var m in _marks)
-                if (m.Kind == MarkKind.Gun && m.Hooked) Dashed(m.Hydrant, m.At, 1.6f, Grey(White, 0.85f), 4, 3);
-            foreach (var p in _pipes)
-                if (p.Points != null && p.Points.Length >= 2 && _lit.Contains(p.Id)) Line(p, Width(p) + 12, Lit, false);
-            foreach (var p in _pipes)
-                if (p.Points != null && p.Points.Length >= 2) Line(p, Width(p) + 3, Edge, false);
-            foreach (var p in _pipes)
-                if (p.Points != null && p.Points.Length >= 2) Line(p, Width(p), Water, _pressure);
-
-            foreach (var m in _marks)
+            for (int i = 0; i < _marks.Length; i++)
             {
+                var m = _marks[i];
+                if (m.Kind == MarkKind.Gun && m.Hooked && !_unseen[_markSite + i]) Dashed(m.Hydrant, m.At, 1.6f, Grey(White, 0.85f), 4, 3);
+            }
+            for (int i = 0; i < _pipes.Length; i++)
+                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2 && _lit.Contains(_pipes[i].Id)) Line(i, Width(_pipes[i]) + 12, Lit, false);
+            for (int i = 0; i < _pipes.Length; i++)
+                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2) Line(i, Width(_pipes[i]) + 3, Edge, false);
+            for (int i = 0; i < _pipes.Length; i++)
+                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2) Line(i, Width(_pipes[i]), Water, _pressure);
+
+            for (int i = 0; i < _marks.Length; i++)
+            {
+                var m = _marks[i];
+                if (_unseen[_markSite + i]) continue;   // behind the ground
                 if (_lit.Contains(m.Id)) DiscRaw(m.At, 13, C(Lit), 20);
                 switch (m.Kind)
                 {
@@ -222,13 +318,7 @@ namespace MountainPlanner.Presentation.Snowmaking
                         Square(m.At, m.Dir, 5.6f, Ink);
                         break;
                     case MarkKind.Gun:
-                    {
-                        var look = m.Look == GunLook.Running ? Water : m.Look == GunLook.Short ? Red : Idle;
-                        DiscRaw(m.At, 5.2f, C(Edge), 14);
-                        DiscRaw(m.At, 4, C(Grey(look, 1)), 14);
-                        if (!m.Hooked) Ring(m.At, 9, 2.2f, Red);
-                        break;
-                    }
+                        break;   // task 4.16 commit 3: the gun's status pin marks it (SnowGunIconsView); only its hose here
                 }
             }
 
@@ -257,21 +347,28 @@ namespace MountainPlanner.Presentation.Snowmaking
             return c;
         }
 
-        /// <summary>A pipe as a screen-width line, its own colour or (<paramref name="byPressure"/>) each point's pressure.</summary>
-        void Line(in Pipe p, float widthPx, Color colour, bool byPressure)
+        /// <summary>A pipe as a screen-width line, its own colour or (<paramref name="byPressure"/>) each point's pressure;
+        /// nothing where the ground hides it, fading out over the stretch from a seen point to a hidden one.</summary>
+        void Line(int pipe, float widthPx, Color colour, bool byPressure)
         {
+            var p = _pipes[pipe];
             var pts = p.Points;
             for (int i = 0; i + 1 < pts.Length; i++)
             {
+                bool ha = Unseen(pipe, i), hb = Unseen(pipe, i + 1);
+                if (ha && hb) continue;
                 Color32 a = C(Grey(byPressure && p.Psi != null ? PressureColour(p.Psi[i]) : colour, 1));
                 Color32 b = C(Grey(byPressure && p.Psi != null ? PressureColour(p.Psi[i + 1]) : colour, 1));
                 if (!byPressure) { a.a = b.a = C(colour).a; }
+                if (ha) a.a = 0;
+                if (hb) b.a = 0;
                 Quad(pts[i], pts[i + 1], widthPx, a, b);
             }
             Color32 j = C(Grey(colour, 1));
             j.a = C(colour).a;
             for (int i = 0; i < pts.Length; i++)
             {
+                if (Unseen(pipe, i)) continue;
                 var jc = byPressure && p.Psi != null ? C(Grey(PressureColour(p.Psi[i]), 1)) : j;
                 DiscRaw(pts[i], widthPx * 0.5f, jc, 8);
             }

@@ -9,8 +9,9 @@ namespace MountainPlanner.UI.Tools
 {
     /// <summary>
     /// Task 4.15's Pump house tool (P; HY-01, HY-05 v2, SG-06; the approved mockup's snowhouse), placed CS2-style since
-    /// task 4.32 (BP-03, BP-05): the house's own model rides the pointer beside a source's water (a pond, a dam or a lake
-    /// used for snowmaking, within 300 ft of its shore), long side along the contour until Ctrl+wheel turns it (15° a notch,
+    /// task 4.32 (BP-03, BP-05): the house's own model rides the pointer; within 300 ft of a source's water (a pond, a dam or
+    /// a lake used for snowmaking) it draws from it, and away from water it is pipe-fed (task 4.16 HY-11: a booster on a
+    /// main, taking a pipe at its inlet). Long side along the contour until Ctrl+wheel turns it (15° a notch,
     /// Ctrl+Shift+wheel 1°); a click places it, then review: a 60 × 40 ft house with a 1,000 hp pump holding 600 psi (to about 2,430 gpm
     /// before its power runs out) and the compressor (5,000 cfm by default). It always stands on a level pad (BP-05). Water
     /// lines connect anywhere on its footprint.
@@ -31,6 +32,7 @@ namespace MountainPlanner.UI.Tools
         float _wheel;
         int _levelFeet;   // BF2: Page Up / Page Down, over (+) or under the ground's mean
         int _cfm = SnowRules.DefaultCompressorCfm;
+        PumpHouseWaterRule _rule;
         string _name;
         Action<int, string> _setCfm;
         readonly ReviewModel _review = new ReviewModel();
@@ -50,13 +52,14 @@ namespace MountainPlanner.UI.Tools
             w.SetGoLabel("Break ground");
             w.RemoveOption("found");
             w.RemoveOption("cfm");
-            _setCfm = w.AddSlider("cfm", "Compressor", SnowRules.MinCompressorCfm, SnowRules.MaxCompressorCfm, 500, _cfm,
-                v => { _cfm = v; _setCfm(v, Cfm(v)); Review(); }, "SG-06: the air its guns share. A warm-stage gun takes 56 cfm, a cold one 16");
+            _rule = new PumpHouseWaterRule(context.SourceNear);
+            _setCfm = w.AddSlider("cfm", "Compressor", SnowRules.MinCompressorCfm, SnowRules.MaxCfmFor(PumpSpec.House.Hp), 500, _cfm,
+                v => { _cfm = v; _setCfm(v, Cfm(v)); Review(); }, "SG-06: the air its guns share; 0 is a pump-only house (HY-11)");
             _setCfm(_cfm, Cfm(_cfm));
             Restart();
         }
 
-        static string Cfm(int cfm) => cfm.ToString("N0", CultureInfo.InvariantCulture) + " cfm";
+        static string Cfm(int cfm) => cfm == 0 ? "Pump only" : cfm.ToString("N0", CultureInfo.InvariantCulture) + " cfm";
 
         void Restart()
         {
@@ -67,7 +70,7 @@ namespace MountainPlanner.UI.Tools
             w.SetName(_name);
             w.SetRenamable(Rename);
             w.SetStep(0);
-            w.SetHint("Place the pump house beside a pond, a dam or a lake you use for snowmaking water (within 300 ft of its shore). Ctrl+wheel turns it 15°, Ctrl+Shift+wheel 1°; Page Up / Page Down raise or lower it a foot.");
+            w.SetHint("Place the pump house within 300 ft of a pond, a dam or a lake you use for snowmaking to draw its water, or anywhere on a main to boost it (bring a pipe to its inlet). Ctrl+wheel turns it 15°, Ctrl+Shift+wheel 1°; Page Up / Page Down raise or lower it a foot.");
             w.SetKeys((GameAction.TerminalTurnLeft, "turn"), (GameAction.TerminalTurnRight, "turn"),
                       (GameAction.TerminalLevelUp, "higher"), (GameAction.TerminalLevelDown, "lower"));
             w.SetMessage(null);
@@ -122,23 +125,25 @@ namespace MountainPlanner.UI.Tools
                     if (turn != 0) { _bearing = BuildingFootprint.Wrap(_bearing - turn); _turned = true; }
                     _levelFeet = PlaceBuildingTool.StepLevel(input, _levelFeet);
                     if (!here) { _ctx.Preview.Hide(FootprintSlot); _ctx.Preview.Hide(WaterSlot); _ctx.BuildingGhost?.Hide(); return; }
-                    var near = _ctx.SourceNear?.Invoke(input.Point, SnowRules.HouseReachMm);
-                    bool ok = near.HasValue && input.InCore && near.Value.DistanceMetres > 0.01;
+                    var near = _rule.SourceAt(input.Point);
+                    string problem = _rule.Problem(_ctx.History.Document, BuildingKind.PumpHouse, input.Point, _bearing);
+                    bool ok = input.InCore && problem == null;
                     DrawHouse(input.Point, _bearing, ok ? PreviewInk.Ok : PreviewInk.Bad);
                     Ghost(at, ok);
                     if (near.HasValue) { _two[0] = SnowSnap.Xz(input.Point); _two[1] = SnowSnap.Xz(near.Value.Water); _ctx.Preview.Line(WaterSlot, _two, 2, PreviewInk.Snap); }
                     else _ctx.Preview.Hide(WaterSlot);
                     if (!input.Click) return;
                     if (!input.InCore) { _ctx.Window.SetMessage("Keep the pump house inside the core.", true); return; }
-                    if (!near.HasValue) { _ctx.Window.SetMessage("Stand it beside a pond, a dam or a lake you use for snowmaking (Lake, L): within 300 ft of the water.", true); return; }
-                    if (near.Value.DistanceMetres <= 0.01) { _ctx.Window.SetMessage("Stand it on the shore, not in the water.", true); return; }
+                    if (problem != null) { _ctx.Window.SetMessage(problem, true); return; }
                     _centre = input.Point;
                     _source = near;
                     _step = Step.Review;
                     Hold(false);   // placed: nothing in hand to turn or level
                     var w = _ctx.Window;
                     w.SetStep(1);
-                    w.SetHint("Draws from " + near.Value.Name + ", " + ToolFormat.Length(near.Value.DistanceMetres) + " from the water. Check it and Break ground. Then draw a water line from it (N).");
+                    w.SetHint(near.HasValue
+                        ? "Draws from " + near.Value.Name + ", " + ToolFormat.Length(near.Value.DistanceMetres) + " from the water. Check it and Break ground. Then draw a water line from it (N)."
+                        : "Pipe-fed: no water within 300 ft, so it pumps what a pipe brings to its inlet (its water side). Break ground, then draw a main into its inlet (N).");
                     w.SetKeys();
                     w.SetMessage(null);
                     w.ShowOption("cfm", true);
@@ -177,7 +182,8 @@ namespace MountainPlanner.UI.Tools
             double holds = 3960.0 * spec.Hp * spec.EfficiencyPermille / 1000.0 / (spec.BoostPsi * 2.31);
             var check = Command(_ctx.History.Revision).Apply(_ctx.History.Document);
             _review.Clear();
-            _review.Add("Source", $"{_source?.Name} · {ToolFormat.Length(_source?.DistanceMetres ?? 0)} to the water", "WS-05: its intake draws from it");
+            if (_source.HasValue) _review.Add("Source", $"{_source.Value.Name} · {ToolFormat.Length(_source.Value.DistanceMetres)} to the water", "WS-05: its intake draws from it");
+            else _review.Add("Source", "Pipe-fed: bring a pipe to its inlet", "HY-11: a booster on a main, pumping what the pipe brings");
             _review.Add("Building", (DisplayUnits.Current == Domain.Measure.UnitSystem.Imperial ? "60 × 40 ft" : "18 × 12 m") + " · on a level pad" + PlaceBuildingTool.LevelWords(_levelFeet),
                         "BP-05: cut and filled level at the ground's mean under it, its apron and yard too (BF1); Page Up / Page Down a foot (BF2)");
             var host = _ctx.Earthwork;
@@ -189,7 +195,8 @@ namespace MountainPlanner.UI.Tools
             }
             _review.Add("Pump", $"{spec.Hp:N0} hp at {spec.EfficiencyPermille / 10}% · holds {spec.BoostPsi} psi", "HY-05 v2: a pressure setpoint up to its power; set it on its card");
             _review.Add("Holds 600 psi to", ToolFormat.Gpm(holds), "Past that its 1,000 hp runs out and the pressure falls (3,960 · hp · η ÷ Q ft)");
-            _review.Add("Compressor", Cfm(_cfm) + $" · about {_cfm / 56} warm or {_cfm / 16} cold guns", "SG-06: 56 cfm a gun at stages 1–3, 16 at 4–5");
+            _review.Add("Compressor", _cfm == 0 ? "Pump only · no air for guns" : Cfm(_cfm) + $" · about {_cfm / 56} warm or {_cfm / 16} cold guns", "SG-06: 56 cfm a gun at stages 1–3, 16 at 4–5");
+            _review.Add("Floor", $"{SnowRules.FloorUsed(spec.Hp, _cfm) / 100:N0} of {SnowRules.FloorHundredths / 100:N0} sq ft", "HY-11: 0.40 sq ft a hp of pump and 0.13 a cfm of compressor");
             if (!check.Accepted) _review.Warn(check.Reason, null, true);
             _review.Ready(check.Accepted, false);
             _ctx.Window.ShowReview(_review);

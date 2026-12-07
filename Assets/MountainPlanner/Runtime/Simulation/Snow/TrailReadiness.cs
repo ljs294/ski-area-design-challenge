@@ -207,7 +207,9 @@ namespace MountainPlanner.Simulation
             }
             _edgeOwnerNet = null;
             _shapeBreak = new bool[_trailOrder.Length];
+            _rowPassMm = new int[_trailOrder.Length];
             for (int t = 0; t < n; t++) RateTrail(t, shapeOnly: true);
+            PushShapes(layout);   // SN-23 v6: the rows' ribbons and the gun snow beside them
             _edgeTableNet = null;
             _edgeTableShape = 0;
             _trailCardStamp++;
@@ -512,6 +514,13 @@ namespace MountainPlanner.Simulation
         /// (the drawn Jackson Hole broke 13 of its 20 trails so, at 100 % cover, 2026-11-19). The line restarts there without a
         /// walk: only bare snow walks.
         /// </summary>
+        /// <summary>
+        /// SN-20 v5: at each row's first position, how wide a covered line must be there to open the trail: one groomer
+        /// pass (<see cref="Pacing.GroomPassMm"/>), or the row's own widest unbroken stretch where the trail is narrower.
+        /// From the layout's shape, with <see cref="_shapeBreak"/>.
+        /// </summary>
+        int[] _rowPassMm = Array.Empty<int>();
+
         void RateTrail(int t, bool shapeOnly = false)
         {
             var L = _trailLayout;
@@ -526,6 +535,7 @@ namespace MountainPlanner.Simulation
             int coveredCells = 0, reached = 0;
             long walk = 0;
             bool walking = true;   // from the top: rows before the line starts are walked
+            bool passWide = true;  // SN-20 v5: the line is a groomer pass wide at every row it crosses
             var rb = _rowCells;
             for (int i = a; i < z;)
             {
@@ -535,6 +545,7 @@ namespace MountainPlanner.Simulation
                 long need = Math.Min(Pacing.LineWidthMm, own);
                 // The row's covered stretches wide enough for the line (neighbours across a row lie within 1.5 cells).
                 int cn = 0;
+                long widest = 0;
                 for (int k = 0; k < n;)
                 {
                     if (!shapeOnly && !CoveredCell(rb[o + k], cover)) { k++; continue; }
@@ -542,8 +553,10 @@ namespace MountainPlanner.Simulation
                     coveredCells++;
                     while (k < n && (shapeOnly || CoveredCell(rb[o + k], cover)) && (long)lat[rb[o + k]] - lat[rb[o + k - 1]] <= s * 3 / 2) { coveredCells++; k++; }
                     long w = (long)lat[rb[o + k - 1]] - lat[rb[o + st]] + s;
+                    if (w > widest) widest = w;
                     if (w >= need) { curLo[cn] = lat[rb[o + st]]; curHi[cn] = lat[rb[o + k - 1]]; cn++; }
                 }
+                if (shapeOnly) _rowPassMm[i] = (int)Math.Min(Pacing.GroomPassMm, widest);
                 // Reached: any stretch after a walk (the line starts again), else one overlapping a reached stretch above.
                 int rn = 0;
                 if (cn > 0)
@@ -570,8 +583,10 @@ namespace MountainPlanner.Simulation
                 }
                 if (rn > 0)
                 {
-                    for (int c = 0; c < rn; c++) { reachLo[c] = curLo[c]; reachHi[c] = curHi[c]; }
+                    long line = 0;   // the widest stretch of the line on this row
+                    for (int c = 0; c < rn; c++) { reachLo[c] = curLo[c]; reachHi[c] = curHi[c]; line = Math.Max(line, (long)curHi[c] - curLo[c] + s); }
                     reached = rn;
+                    if (!shapeOnly && line < _rowPassMm[i]) passWide = false;
                 }
                 i = j;
             }
@@ -582,7 +597,10 @@ namespace MountainPlanner.Simulation
             _trailWalkMm[t] = (int)Math.Min(int.MaxValue, walk);
             TrailSnowLabel label;
             if (coveredCells == 0) label = TrailSnowLabel.Bare;
-            else if (walk == 0) label = share >= Pacing.ReadyCover ? TrailSnowLabel.Covered : TrailSnowLabel.Marginal;
+            // SN-20 v5 (owner 2026-12-02, finding F4: "Auto opening should not require perfect wall to wall coverage"):
+            // Covered is the line unbroken and either 90 % of the trail's cells covered, as before, or the line a groomer
+            // pass wide all the way down (what a push lays first, SN-23 v6).
+            else if (walk == 0) label = share >= Pacing.ReadyCover || passWide ? TrailSnowLabel.Covered : TrailSnowLabel.Marginal;
             else label = _lateSeason && FeetOf(walk) <= 2L * WalkToleranceFt() ? TrailSnowLabel.Marginal : TrailSnowLabel.Bare;
             _trailLabel[t] = label;
         }

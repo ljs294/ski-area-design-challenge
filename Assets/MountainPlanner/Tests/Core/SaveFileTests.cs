@@ -511,17 +511,41 @@ namespace MountainPlanner.Tests.Core
             return save;
         }
 
+        /// <summary>
+        /// The save the v20 fixture holds (task 4.16, HY-11): the v19 fixture with a pump-only booster house away from any water
+        /// (no source, 0 cfm, 2,000 hp) fed by a transfer main from North Pumps' discharge into its inlet; and (commit 3, SM-02
+        /// v4) its first run making no snow and its last shaped trail at priority 1 to 36 in.
+        /// </summary>
+        SaveFile FixtureSaveTwenty()
+        {
+            var save = FixtureSaveNineteen();
+            var doc = save.Design;
+            CommandResult Ok(CommandResult r, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { Assert.That(r.Accepted, Is.True, $"line {line}: {r.Reason}"); return r; }
+            doc = Ok(new AddPumpHouse(0, "Mid Booster", new PointMm(150_000, 300_000), 9_000, 0, HouseFoundation.Flatten, 0).Apply(doc)).Document;
+            var booster = SnowRules.NodeOfHouse(doc.Snow, doc.Snow.Houses.Single(h => h.Name == "Mid Booster").Id);
+            doc = Ok(new EditSnowPump(0, booster.Id, new PumpSpec(2_000, 850, 700, true), true).Apply(doc)).Document;
+            var north = doc.Snow.Nodes.Single(n => n.Kind == SnowNodeKind.House && n.Id != booster.Id);
+            var route = new[] { north.At, new PointMm(150_000, 180_000), booster.At };
+            doc = Ok(new AddSnowPipe(0, "Transfer", 16, route, SnowEnd.OnNode(north), SnowEnd.OnNode(booster, PipeSide.Inlet)).Apply(doc)).Document;
+            var run = doc.Trails.OrderBy(t => t.Id.Value).First().Id;
+            var line = doc.Lines.OrderBy(l => l.Id.Value).Last().Id;
+            doc = Ok(new SetTrailSnowmaking(0, new[] { run }, null, make: false).Apply(doc)).Document;
+            doc = Ok(new SetTrailSnowmaking(0, null, new[] { line }, priority: 1, targetIn: 36).Apply(doc)).Document;
+            save.Design = doc;
+            return save;
+        }
+
         string CopyOfFixture(string version) =>
             CopyOf(Path.Combine(TestData.Folder(Path.Combine("formats", version)), "Saves", JacksonHole, "save-001"), "of-" + version + "-" + Guid.NewGuid().ToString("N"));
 
         [Test]
         public void TheWriterReproducesTheFrozenFixtureByteForByte()
         {
-            string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", "v19-save")), "Saves", JacksonHole, "save-001");
+            string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", "v20-save")), "Saves", JacksonHole, "save-001");
             string folder = Path.Combine(_root, "again");
-            SaveStore.Write(folder, FixtureSaveNineteen());
+            SaveStore.Write(folder, FixtureSaveTwenty());
             Assert.That(File.ReadAllBytes(Path.Combine(folder, SaveFile.FileName)), Is.EqualTo(File.ReadAllBytes(Path.Combine(fixture, SaveFile.FileName))),
-                "save.json v19 is frozen: a writer change is a format change (0.3 §5)");
+                "save.json v20 is frozen: a writer change is a format change (0.3 §5)");
             foreach (string tile in Directory.GetFiles(Path.Combine(fixture, SaveStore.TilesFolder)))
                 Assert.That(File.ReadAllBytes(Path.Combine(folder, SaveStore.TilesFolder, Path.GetFileName(tile))), Is.EqualTo(File.ReadAllBytes(tile)));
         }
@@ -622,7 +646,7 @@ namespace MountainPlanner.Tests.Core
             byte[] before = File.ReadAllBytes(path);
 
             var e = Assert.Throws<FormatTooNewException>(() => SaveStore.Read(folder));
-            Assert.That(e.Message, Is.EqualTo("This save was saved by a newer version of Mountain Planner (format 20; this version reads up to 19). Update the game to open it."));
+            Assert.That(e.Message, Is.EqualTo("This save was saved by a newer version of Mountain Planner (format 21; this version reads up to 20). Update the game to open it."));
             Assert.That(SaveStore.Write(folder, FixtureSave()), Is.False);
             Assert.That(SaveStore.Rename(folder, "Mine now"), Is.False);
             Assert.That(File.ReadAllBytes(path), Is.EqualTo(before), "nothing is written over a newer save (0.3 §5 rule 3)");
@@ -1015,6 +1039,48 @@ namespace MountainPlanner.Tests.Core
         }
 
         [Test]
+        public void TheVersionTwentyFixtureReadsUnchanged()
+        {
+            string copy = CopyOfFixture("v20-save");
+            var back = SaveStore.Read(copy);
+            AssertSame(FixtureSaveTwenty(), back);
+            Assert.That(back.MigratedFrom, Is.EqualTo(20));
+            var snow = back.Design.Snow;
+            var transfer = snow.Pipes.Single(p => p.Name == "Transfer");
+            Assert.That((transfer.FromSide, transfer.ToSide), Is.EqualTo((PipeSide.Discharge, PipeSide.Inlet)));
+            Assert.That(snow.Houses.Select(h => $"{h.Name} {h.Source} {h.CompressorCfm}").OrderBy(x => x, StringComparer.Ordinal).First(),
+                Is.EqualTo("Mid Booster 0 0"));
+        }
+
+        [Test]
+        public void HY11_AnOlderSavesPipeEndsAreDischarge()
+        {
+            // v19 → v20 (task 4.16, HY-11): before v20 every pipe end at a house joined its discharge.
+            foreach (string version in new[] { "v15-save", "v19-save" })
+            {
+                var back = SaveStore.Read(CopyOfFixture(version));
+                Assert.That(back.Design.Snow.Pipes, Is.Not.Empty, version);
+                Assert.That(back.Design.Snow.Pipes.All(p => p.FromSide == PipeSide.Discharge && p.ToSide == PipeSide.Discharge), Is.True, version);
+            }
+        }
+
+        [Test]
+        public void HY11_AnOlderHouseOverTheFloorKeepsItsPumps()
+        {
+            // v19 → v20 (plan Q6): a 1,000 hp house with a 20,000 cfm compressor (fine before v20) takes 2,000 + 2,600 sq ft;
+            // it keeps its pump and opens with the most air its floor holds, 12,000 cfm.
+            string copy = CopyOfFixture("v19-save");
+            string json = Path.Combine(copy, SaveFile.FileName);
+            string text = File.ReadAllText(json);
+            Assert.That(text, Does.Contain("\"CompressorCfm\": 7500"));
+            File.WriteAllText(json, text.Replace("\"CompressorCfm\": 7500", "\"CompressorCfm\": 20000"));
+            var back = SaveStore.Read(copy);
+            var house = back.Design.Snow.Houses.Single();
+            Assert.That(house.CompressorCfm, Is.EqualTo(12_000));
+            Assert.That(SnowRules.NodeOfHouse(back.Design.Snow, house.Id).Pump.Hp, Is.EqualTo(1_000));
+        }
+
+        [Test]
         public void BP00_OlderSavesOpenWithNoBuildings()
         {
             // v18 → v19 (task 4.32, BP-01): nothing was placed before v19.
@@ -1040,6 +1106,19 @@ namespace MountainPlanner.Tests.Core
             var back = SaveStore.Read(copy);
             Assert.That(back.Design.Snow.Houses, Is.Not.Empty);
             Assert.That(back.Design.Snow.Houses.All(h => h.Foundation == HouseFoundation.Slab), Is.True);
+        }
+
+        [Test]
+        public void SM02_OlderSavesOpenWithEveryTrailMakingSnow()
+        {
+            // v19 → v20 (task 4.16 commit 3, SM-02 v4): every trail and shaped trail makes snow, at priority 3, to 24 in.
+            foreach (string version in new[] { "v1-save", "v11-save", "v17-save", "v19-save" })
+            {
+                string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", version)), "Saves", JacksonHole, "save-001");
+                var back = SaveStore.Read(CopyOf(fixture, "snowplan-" + version));
+                Assert.That(back.Design.Trails.All(t => t.Snowmaking.Equals(TrailSnowmaking.Default)), Is.True, version);
+                Assert.That(back.Design.Lines.All(l => l.Snowmaking.Equals(TrailSnowmaking.Default)), Is.True, version);
+            }
         }
 
         [Test]
@@ -1090,6 +1169,14 @@ namespace MountainPlanner.Tests.Core
                 for (int i = 0; i < xs.Count; i++) { int j = (i + 1) % xs.Count; twice += xs[i] * ys[j] - xs[j] * ys[i]; }
             }
             return Math.Abs(twice) / 2;
+        }
+
+        [Test, Explicit("writes the v20 fixture once; never rerun on a frozen fixture")]
+        public void WriteVersionTwentyFixture()
+        {
+            string folder = Path.Combine(TestData.Folder("formats"), "v20-save", "Saves", JacksonHole, "save-001");
+            Assert.That(Directory.Exists(folder), Is.False, "the v20 fixture is frozen");
+            SaveStore.Write(folder, FixtureSaveTwenty());
         }
 
         [Test, Explicit("writes the v19 fixture once; never rerun on a frozen fixture")]
@@ -1343,7 +1430,10 @@ namespace MountainPlanner.Tests.Core
         // grooming (Default, Normal) and the free fleet the v17 step grants; from 58dff65f…, owner OK 2026-11-20.
         // Shape 18 (task 4.29, SN-37): the shape number and each trail's and shaped trail's mowing (Off); from 002ae590…,
         // owner OK 2026-11-23. Shape 19 (task 4.32, BP-01): the shape number and no placed buildings; from c6417a81…, owner OK pending.
-        const string ConvertedSevenSha = "9ea263bf13bcf6fffe6861dc9b539a4b6030b0fa6fd2dfefd853ff8e749f5503";
+        // Shape 20 (task 4.16, HY-11): the shape number and each pipe's ends on a discharge; from 9ea263bf…, owner OK pending.
+        // Shape 20 again (task 4.16 commit 3, SM-02 v4): each trail's and shaped trail's snowmaking (on, 3, 24 in); from
+        // 0376ea67…, owner OK pending.
+        const string ConvertedSevenSha = "3da5be1dbe249a3db2ca407451df181bff763dcba2c83fa51985fdb4ac825924";
 
         [Test]
         public void ADamagedOlderTrailRefusesTheSave()

@@ -64,6 +64,7 @@ namespace MountainPlanner.App
             WaterKey hit = default;
             Vector2 pos = mouse != null ? mouse.position.ReadValue() : default;
             if (picking && !PointerOverUi(pos)) hit = WaterKeyUnder(cam, pos, doc);
+            if (hit.IsNone) hit = _snowTabWater;   // task 4.16 commit 4: a source's row under the pointer in Analysis › Snowmaking
             if (!hit.Equals(_waterHoverKey))
             {
                 _waterHoverKey = hit;

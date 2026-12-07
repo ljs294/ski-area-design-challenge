@@ -21,10 +21,13 @@ namespace MountainPlanner.UI.Tools
         public readonly ulong Source;
         public readonly bool Fillable;
         public readonly string Label;
+        /// <summary>Task 4.16 HY-11: on a house, the side the end joins (the socket nearer the pointer).</summary>
+        public readonly PipeSide Side;
 
-        public SnowSnapHit(SnowSnapKind kind, SnowId id, PointMm at, string label, ulong source = 0, bool fillable = false)
+        public SnowSnapHit(SnowSnapKind kind, SnowId id, PointMm at, string label, ulong source = 0, bool fillable = false,
+                           PipeSide side = PipeSide.Discharge)
         {
-            Kind = kind; Id = id; At = at; Label = label ?? ""; Source = source; Fillable = fillable;
+            Kind = kind; Id = id; At = at; Label = label ?? ""; Source = source; Fillable = fillable; Side = side;
         }
 
         public bool Any => Kind != SnowSnapKind.None;
@@ -58,20 +61,35 @@ namespace MountainPlanner.UI.Tools
                 if (d < best || d == best && hit.Kind == SnowSnapKind.None)
                 {
                     best = d;
-                    hit = n.Kind == SnowNodeKind.House
-                        ? new SnowSnapHit(SnowSnapKind.House, n.Id, n.At, net.FindHouse(n.House)?.Name ?? "Pump house")
-                        : new SnowSnapHit(SnowSnapKind.Node, n.Id, n.At, Label(net, n));
+                    if (n.Kind == SnowNodeKind.House)
+                    {
+                        var h = net.FindHouse(n.House);
+                        var side = h != null ? h.SideNear(at) : PipeSide.Discharge;
+                        hit = new SnowSnapHit(SnowSnapKind.House, n.Id, n.At, (h?.Name ?? "Pump house") + (side == PipeSide.Inlet ? " · inlet" : " · discharge"),
+                                              side: side);
+                    }
+                    else hit = new SnowSnapHit(SnowSnapKind.Node, n.Id, n.At, Label(net, n));
                 }
             }
-            if (hit.Any) return hit;
+            // A pump house wins, and so does a node within half the reach (10 ft at least: no junction can stand nearer one).
+            // Farther than that the nearest line does, so a click between two hydrants joins the pipe there (finding F7:
+            // any node in reach used to win, and the reach covers a hydrant from most of the gap between two).
+            long near = Math.Max(SnowRules.TapGapMm, reachMm / 2);
+            if (hit.Kind == SnowSnapKind.House || hit.Any && best <= near * near) return hit;
+            long reach = (long)reachMm * reachMm;
+            SnowSnapHit onPipe = default;
+            long bestPipe = reach;
             foreach (var p in net.Pipes)
             {
                 var on = SnowGeometry.Project(p.Route, at);
                 long d = (long)(on.DistanceMm * on.DistanceMm);
-                if (d >= best) continue;
-                best = d;
-                hit = new SnowSnapHit(SnowSnapKind.Pipe, p.Id, on.Point, Name(p));
+                if (d >= bestPipe) continue;
+                // A spot the tap rule would refuse (within the gap of a node on that line) is no join: the node is.
+                if (TapProblem(net, p, on.ChainageMm) != null) continue;
+                bestPipe = d;
+                onPipe = new SnowSnapHit(SnowSnapKind.Pipe, p.Id, on.Point, Name(p));
             }
+            if (onPipe.Any) return onPipe;
             if (hit.Any) return hit;
             var water = ctx.SourceNear?.Invoke(at, 0);
             if (water.HasValue && water.Value.DistanceMetres <= 0.01)

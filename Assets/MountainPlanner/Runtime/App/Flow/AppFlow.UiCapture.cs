@@ -526,6 +526,12 @@ namespace MountainPlanner.App.Flow
                 if (on) h.OpenGroomerBuyCardFor(MountainPlanner.Domain.Design.GroomerModel.S800W); else h.CloseGroomCardIfOpen();
             }),
             ("grooming-none", false, (h, v, on) => GroomState(h, v, on, 0, false)),
+            // Task 4.16 commit 4: Analysis › Snowmaking over the mockup's fixture (its SNT_* numbers), as the mockup's sntab,
+            // sntabsupply, sntabissues and sntabbare.
+            ("analysis-snowmaking", false, (h, v, on) => SnowTabState(h, v, on, 0, false)),
+            ("snowmaking-water", false, (h, v, on) => SnowTabState(h, v, on, 1, false)),
+            ("snowmaking-problems", false, (h, v, on) => SnowTabState(h, v, on, 2, false)),
+            ("snowmaking-none", false, (h, v, on) => SnowTabState(h, v, on, 0, true)),
             ("rstats", false, (h, v, on) => h.SetStats(on)),
             // Task P2-06: a background download in the bar, as the mockup's demo=dl, dlwait and dlfail.
             ("dl", false, (h, v, on) => h.SetDownload(on ? "Downloading · 41%" : null, "Crystal Mountain", 0.41f, "")),
@@ -534,6 +540,14 @@ namespace MountainPlanner.App.Flow
             // Task P3-16, BB5: held up for two minutes by one server.
             ("dlheld", false, (h, v, on) => h.SetDownload(on ? "Held up · USGS elevation · 41%" : null, "Crystal Mountain", 0.41f, "pill--held")),
         };
+
+        static void SnowTabState(MountainHud h, MountainViewer v, bool on, int page, bool empty)
+        {
+            v.SetSnowTabForCapture(on ? MountainPlanner.UI.Hud.SnowTabModel.Fixture(empty) : null);
+            h.SetAnalysisTab(on ? "snow" : "overview");
+            h.SetAnalysis(on);
+            h.SnowmakingPage = on ? page : 0;
+        }
 
         static void GroomState(MountainHud h, MountainViewer v, bool on, int groomers, bool equipment)
         {

@@ -989,7 +989,10 @@ namespace MountainPlanner.Simulation
             int density = snow > 0 ? snowDensity * 1000 : 1_000_000;
             var wgt = _fineWeights[band];
             if (!fine.ShareHour(b, gain, density, loss, wgt)) fine.SeedBlock(f, b);   // never with the invariant held
-            if (snow <= 0 && rain <= 0 && rho0 > 0) fine.Settle(b, (int)Math.Min(int.MaxValue, (long)p.Density * 1000 / rho0));
+            // Finding F8 (owner 2026-12-02, whales "really tall for no reason"): the hour the 8 m cell melts out its density
+            // is 0, which is no ratio to settle by. It set every unpacked fine cell still holding water to 1/64 kg/m³, so
+            // a mm of leftover water stood 64 m deep. A bare 8 m cell leaves its fine cells' densities as they are.
+            if (snow <= 0 && rain <= 0 && rho0 > 0 && p.Density > 0) fine.Settle(b, (int)Math.Min(int.MaxValue, (long)p.Density * 1000 / rho0));
             byte type1 = f.Type[c], age1 = f.Age[c];
             // A powder reset is the cell's own new snow (SN-14 v2 rule 1: 0.1 in of water, which starts the 8 m age again), whether
             // or not that changes the 8 m type: a lane skied lightly is still powder, and the next storm must clear its

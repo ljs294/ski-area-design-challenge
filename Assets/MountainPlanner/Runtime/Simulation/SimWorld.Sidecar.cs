@@ -90,6 +90,7 @@ namespace MountainPlanner.Simulation
             WriteRunoffState(o);
             WriteGroomState(o);   // v13 (task 4.25)
             WriteGrassState(o);   // v15 (task 4.29)
+            WriteGunState(o);     // v17 (task 4.16)
         }
 
         internal void ReadState(SidecarReader r, SimSidecar.Header header)
@@ -172,6 +173,8 @@ namespace MountainPlanner.Simulation
             if (header.SidecarVersion >= SimSidecar.GroomingVersion) ReadGroomState(r, header.SidecarVersion);
             // v1–v14 → v15 (task 4.29, SN-35): no grass block; every trail starts as a new one when the layout arrives.
             if (header.SidecarVersion >= SimSidecar.GrassVersion) ReadGrassState(r);
+            // v1–v16 → v17 (task 4.16): no gun block; every gun starts with no snow made and nothing waiting.
+            if (header.SidecarVersion >= SimSidecar.GunsVersion) ReadGunState(r);
             RefreshTrailRuns();   // SN-20 v4: the switches' table, from the design and the board
         }
 

@@ -142,12 +142,36 @@ namespace MountainPlanner.Tests
             // Parts made in code: the HUD's tool tiles, the legend's lines and the Analysis line; the credits' hero and sections;
             // the tool window and its review (P3-06, ToolWindow); Analysis › Network's line (task P3-10); the lift card (task 4.11);
             // Analysis › Grooming's plates, the groomer cards and the trail card's grooming row (task 4.25 PR B); its More details fold (owner 2026-11-23).
-            var made = new[] { "tool-", "toolwin", "review-", "analysis-empty", "credits-hero", "credits-data", "credits-picker", "credits-art", "credits-software", "network-", "lift-card", "grooming-", "groomer-", "trail-card-grooming", "trail-card-more" };
+            var made = new[] { "tool-", "toolwin", "review-", "analysis-empty", "credits-hero", "credits-data", "credits-picker", "credits-art", "credits-software", "network-", "lift-card", "grooming-", "groomer-", "trail-card-grooming", "trail-card-more",
+                               "snowmaking-" };   // Analysis › Snowmaking's plate and tables (task 4.16 commit 4)
             var missing = Regex.Matches(mockup, "data-ui=\"([a-z0-9-]+)(?:\\$\\{[^}]*\\})?([a-z0-9-]*)\"").Cast<Match>()
                 .Select(m => m.Groups[1].Value + m.Groups[2].Value)
                 .Where(n => !n.EndsWith("-") && !named.Contains(n) && !made.Any(n.StartsWith))
                 .Distinct().ToList();
             Assert.That(missing, Is.Empty, "mockup parts with no element of that name in Hud.uxml, Photo.uxml or Flow.uxml");
+        }
+
+        /// <summary>
+        /// Task 4.16 commit 4: Analysis › Snowmaking has its own page (the placeholder line is gone), every part the mockup
+        /// names for it is made by the tab's code under that name, and the mockup's fixture fills all three pages.
+        /// </summary>
+        [Test]
+        public void TheSnowmakingTabFillsAndItsPlaceholderIsGone()
+        {
+            StringAssert.DoesNotContain("later update", MountainPlanner.UI.MountainHud.EmptyLine("snow"));
+            string mockup = File.ReadAllText(Mockup);
+            string view = File.ReadAllText("Assets/MountainPlanner/Runtime/UI/Hud/MountainHud.Snowmaking.cs");
+            var parts = Regex.Matches(mockup, "data-ui=\"(snowmaking-[a-z0-9-]+)\"").Cast<Match>().Select(m => m.Groups[1].Value).Distinct().ToList();
+            Assert.That(parts, Is.SupersetOf(new[] { "snowmaking-summary", "snowmaking-trails", "snowmaking-sources", "snowmaking-pumps", "snowmaking-problems", "snowmaking-empty" }));
+            foreach (string part in parts) StringAssert.Contains("\"" + part + "\"", view, part + " has no element in the tab");
+            foreach (string words in new[] { SnowTabModel.EmptyLine, SnowTabModel.TrailsFoot, SnowTabModel.SourcesFoot, SnowTabModel.PumpsFoot, SnowTabModel.ProblemsFoot })
+                StringAssert.Contains(words.Replace("'", "\\'"), mockup.Replace("\\'", "'").Replace("'", "\\'"), "the tab's words are the mockup's");
+            var m = SnowTabModel.Fixture(false);
+            Assert.That(m.Empty, Is.False);
+            Assert.That(m.RowsFor(SnowFilter.All).Count, Is.EqualTo(9), "eight trails and Not on a trail");
+            Assert.That(m.Sources.Count + m.Pumps.Count, Is.EqualTo(7));
+            Assert.That(m.Problems.Count, Is.EqualTo(3));
+            Assert.That(m.Lead, Is.EqualTo("3 problems"));
         }
 
         [Test]
@@ -157,7 +181,8 @@ namespace MountainPlanner.Tests
                 foreach (var layer in symbol.Value)
                     Assert.That(File.Exists($"Assets/MountainPlanner/Art/UI/Icons/Resources/HudIcons/{layer.Image}.svg"), Is.True, layer.Image);
             string mockup = File.ReadAllText(Mockup);
-            int symbols = Regex.Matches(mockup, "<symbol id=").Count;
+            // The extractor leaves out the map pins' symbols (m-...): the game draws those from its own atlas.
+            int symbols = Regex.Matches(mockup, "<symbol id=\"(?!m-)").Count;
             Assert.That(HudIconLayers.All.Count, Is.EqualTo(symbols), "re-run node tools/ui-parity/extract-icons.mjs after changing the mockup's symbols");
         }
     }

@@ -206,3 +206,46 @@
 .hud .gr-plate > .gr-buy { margin: 0; padding: 2px 10px 4px 10px; }   /* the buy form, in the catalogue's place */
 .hud .gr-plate > .gr-buy__acts { padding: 4px 10px 10px 10px; }
 .hud .gr-plate > .gr-hd2 > .mp-x { margin-left: 8px; }
+/* Task 4.16 commit 3: a snow gun card's type symbol in its status colour; the trail card's snowflake. */
+.hud .an-card__icon { width: 20px; height: 20px; margin: 0 6px 0 0; flex-shrink: 0; align-self: center; }
+.hud .snow-k { flex-direction: row; align-items: center; }
+/* 16 px: the smallest size the snowflake was approved at (symbol gate round 2, owner 2026-12-06) */
+.hud .snow-k > .hud-icon { width: 16px; height: 16px; margin-right: 4px; flex-shrink: 0; }
+/* the snowflake and "Snow guns" don't fit the grooming row's 66 px key: both snow rows' keys are wider */
+.hud .gr-card__k.snow-k { width: 86px; }
+
+/* Task 4.16 commit 4: Analysis › Snowmaking (the mockup's snowTab: .snsum, .snt, .snbar, .snp) */
+.hud .sn-empty { margin: 0; padding: 12px; font-size: 12.5px; white-space: normal; color: var(--soft); -unity-text-outline-color: var(--soft); }
+.hud .sn-sum { padding: 8px 10px 8px 10px; }
+.hud .sn-sum__l1 { flex-direction: row; align-items: center; justify-content: space-between; }
+.hud .sn-sum__l2 { flex-direction: row; align-items: center; margin-top: 5px; }
+.hud .sn-sum__pair { flex-direction: row; align-items: center; margin-right: 18px; }
+.hud .sn-sum__wb { flex-direction: row; align-items: center; }
+.hud .sn-sum__t { margin: 0; padding: 0; font-size: 12.5px; color: var(--muted); -unity-text-outline-color: var(--muted); }
+.hud .sn-sum__b { margin: 0; padding: 0; font-size: 13px; -unity-font-style: bold; color: var(--strong); -unity-text-outline-color: var(--strong); }
+.hud .sn-sum__s { margin: 0; padding: 0; font-size: 11px; color: var(--soft); -unity-text-outline-color: var(--soft); }
+.hud .sn-now { flex-direction: row; align-items: center; overflow: hidden; }
+.hud .sn-now--end { justify-content: flex-end; }
+.hud .sn-kind { font-size: 11.5px; }
+.hud .sn-lamp { width: 7px; height: 7px; margin: 0 6px 0 0; border-radius: 3.5px; flex-shrink: 0; background-color: var(--faint); }
+.hud .sn-lamp--good { background-color: var(--pos); }
+.hud .sn-lamp--warn { background-color: var(--warn); }
+.hud .sn-lamp--bad { background-color: var(--neg); }
+.hud .sn-lamp--quiet { background-color: var(--faint); }
+.hud .sn-alert--bad { background-color: var(--neg); }
+.hud .sn-bar { flex-direction: row; align-items: center; padding-left: 12px; }
+.hud .sn-pad-l { padding-left: 12px; }
+.hud .sn-gap-l { margin-left: 5px; }
+.hud .sn-gap-r { margin-right: 5px; }
+.hud .sn-bar__track { flex-grow: 1; flex-shrink: 1; height: 6px; border-radius: 2px; background-color: var(--hair2); overflow: hidden; }
+.hud .sn-bar__fill { height: 6px; background-color: var(--chart-a); }
+.hud .sn-bar__fill--warn { background-color: var(--warn); }
+.hud .sn-bar__pct { width: 34px; margin-left: 6px; flex-shrink: 0; }
+.hud .sn-foot { margin: 0; padding: 6px 12px 8px 12px; font-size: 11.5px; white-space: normal; color: var(--soft); -unity-text-outline-color: var(--soft); }
+.hud .sn-hd { margin: 0; padding: 8px 12px 2px 12px; font-size: 12px; -unity-font-style: bold; color: var(--strong); -unity-text-outline-color: var(--strong); }
+.hud .sn-hd--rule { margin-top: 4px; border-top-width: 1px; border-color: var(--row); }
+.hud .sn-prob { flex-direction: row; align-items: flex-start; padding: 7px 12px; border-top-width: 1px; border-color: var(--row); }
+.hud .sn-prob > .sn-lamp { margin-top: 5px; margin-right: 8px; }
+.hud .sn-prob__tx { flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
+.hud .sn-prob__t { margin: 0; padding: 0; font-size: 12.5px; -unity-font-style: bold; white-space: normal; color: var(--strong); -unity-text-outline-color: var(--strong); }
+.hud .sn-prob__s { margin: 0; padding: 2px 0 0 0; font-size: 12px; white-space: normal; color: var(--soft); -unity-text-outline-color: var(--soft); }

@@ -21,7 +21,7 @@ namespace MountainPlanner.Tests
         static void Say(string line) { TestContext.Progress.WriteLine(line); TestContext.Out.WriteLine(line); }
 
         static SnowFieldTests.Mountain _small;
-        static SnowFieldTests.Mountain Small => _small ??= SnowFieldTests.Build(Pacing.Default, W, D);
+        internal static SnowFieldTests.Mountain Small => _small ??= SnowFieldTests.Build(Pacing.Default, W, D);
 
         /// <summary>A straight run down the mountain's east flank, 30 m wide, one segment on edge 0.</summary>
         internal static TrailSnowInput Run(ulong id, int x, bool neverGroom, int width = 30_000, int dx = 0)
@@ -126,6 +126,37 @@ namespace MountainPlanner.Tests
             Assert.That(differ, Is.Zero, "loose fine cells follow the 8 m snow exactly");
             Assert.That(BlocksOff(with), Is.Zero, "every block's water is its 8 m cell's");
             // 2b hashes the trails' board (their labels and open state), so the world hashes differ; the snow doesn't.
+        }
+
+        /// <summary>
+        /// Finding F8 (owner 2026-12-02: "sometimes whales glitch and are really tall for no reason"): the hour a square's
+        /// 8 m snow melts out its density goes to 0, and the fine cells' settling took that as a ratio of 0: every unpacked
+        /// cell still holding water got a density of 1/64 kg/m³, so a µm of water stood 64 mm deep and a mm stood 64 m.
+        /// A thin cover on a groomed run melting out: no fine cell's snow is ever lighter than new powder.
+        /// </summary>
+        [Test]
+        public void TS40_AMeltedOutSquareLeavesNoFakeDepth()
+        {
+            var w = World(120, Layout(Run(11, 150_000, neverGroom: false)));
+            var fine = w.FineSnow;
+            long worstDepth = 0; int lightest = int.MaxValue, bad = 0, bare = 0;
+            for (int day = 0; day < 12; day++)
+            {
+                RunDays(w, 1);
+                for (int f = 0; f < fine.Cells; f++)
+                {
+                    if (fine.Swe[f] <= 0) continue;
+                    worstDepth = Math.Max(worstDepth, fine.DepthUm(f));
+                    lightest = Math.Min(lightest, fine.Density[f]);
+                    if (fine.Density[f] < 20 * FineSnow.DensityOne) bad++;
+                }
+            }
+            for (int b = 0; b < fine.Layout.Blocks; b++) if (w.Snow.Field.Pack[fine.Layout.BlockCell[b]].Swe == 0) bare++;
+            Say($"[melt-out] {bare} of {fine.Layout.Blocks} squares bare after 12 days; deepest fine cell {worstDepth / 1e6:F2} m, " +
+                $"lightest {lightest / (double)FineSnow.DensityOne:F2} kg/m³, {bad} cell-days under 20 kg/m³");
+            Assert.That(bare, Is.GreaterThan(0), "the test needs squares that melt out");
+            Assert.That(bad, Is.Zero, "no snow lighter than 20 kg/m³");
+            Assert.That(worstDepth, Is.LessThan(2_000_000), "a 120 mm cover never stands 2 m deep");
         }
 
         [Test]
@@ -296,15 +327,35 @@ namespace MountainPlanner.Tests
             Assert.That(w.TrailLabelOf(0), Is.EqualTo(TrailSnowLabel.Marginal), "in the late season it's Marginal, with a walk");
         }
 
+        /// <summary>
+        /// SN-20 v5 (owner 2026-12-02, finding F4: "Auto opening should not require perfect wall to wall coverage"): a
+        /// covered line a groomer pass (18 ft) wide all the way down is Covered, whatever share of the trail is bare
+        /// beside it; a line narrower than a pass is Marginal, as before.
+        /// </summary>
         [Test]
         public void TR03_ABareStripAtTheSideLeavesALine()
         {
             var w = NetWorld(600);
             Strip(w, (along, lat) => lat > 11_000);   // the left 4 m bare all the way down: 26 m of the 30 still covered
             w.RateTrailsNow();
-            Say($"[ready] side strip: {w.TrailLabelOf(0)}, walk {w.TrailWalkMmOf(0)} mm, cover {w.TrailCoverPermilleOf(0)} ‰");
+            Say($"[ready] side strip at {w.FineSnow.Layout.FineMetres} m cells: {w.TrailLabelOf(0)}, walk {w.TrailWalkMmOf(0)} mm, cover {w.TrailCoverPermilleOf(0)} ‰");
             Assert.That(w.TrailWalkMmOf(0), Is.Zero, "a line remains");
-            Assert.That(w.TrailLabelOf(0), Is.EqualTo(TrailSnowLabel.Marginal), "under 90 % covered: Marginal, no walk");
+            Assert.That(w.TrailCoverPermilleOf(0), Is.LessThan(900));
+            Assert.That(w.TrailLabelOf(0), Is.EqualTo(TrailSnowLabel.Covered), "under 90 % covered, but the line is wider than a groomer pass");
+
+            var pass = NetWorld(600);
+            Strip(pass, (along, lat) => lat < 8_000);   // only the left 7 m covered: a quarter of the trail
+            pass.RateTrailsNow();
+            Say($"[ready] a 7 m line: {pass.TrailLabelOf(0)}, cover {pass.TrailCoverPermilleOf(0)} ‰");
+            Assert.That(pass.TrailWalkMmOf(0), Is.Zero);
+            Assert.That(pass.TrailLabelOf(0), Is.EqualTo(TrailSnowLabel.Covered), "one pass wide (18 ft) is enough");
+
+            var thin = NetWorld(600);
+            Strip(thin, (along, lat) => lat < 11_000);   // only the left 4 m covered: narrower than a pass
+            thin.RateTrailsNow();
+            Say($"[ready] a 4 m line: {thin.TrailLabelOf(0)}, cover {thin.TrailCoverPermilleOf(0)} ‰");
+            Assert.That(thin.TrailWalkMmOf(0), Is.Zero, "a line, 4 ft wide at least");
+            Assert.That(thin.TrailLabelOf(0), Is.EqualTo(TrailSnowLabel.Marginal), "narrower than a groomer pass: Marginal, no walk");
         }
 
         [Test]
@@ -796,6 +847,207 @@ namespace MountainPlanner.Tests
             Assert.That(sh, Is.LessThan(sl), "a heavy pass evens more");
         }
 
+        /// <summary>
+        /// SN-23 v5 (task 4.16, owner 2026-12-01: "a grooming push should smooth the snow out to an even thickness"): a 13 ft
+        /// whale across a 2 ft run (over the till's 10 ft limit) is pushed out along it and across its width: the peak falls
+        /// to under half, every station is one depth across, the snow beside it rises, and no water is made or lost.
+        /// </summary>
+        [Test]
+        public void TS31_APushSpreadsAWhaleToAnEvenThickness()
+        {
+            var w = World(600, Layout(Run(11, 150_000, neverGroom: true)));
+            w.JoinSnow();
+            var fine = w.FineSnow; var L = fine.Layout;
+            const int From = 300_000, To = 312_000;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0 || L.AlongMm[f] < From || L.AlongMm[f] >= To) continue;
+                long depth = fine.DepthUm(f) + 4_000_000;
+                fine.Swe[f] += 4_000_000 * 400 / 1000;   // 4 m of 400 kg/m³ machine snow
+                fine.Density[f] = (ushort)((long)fine.Swe[f] * 1000 * FineSnow.DensityOne / depth);
+                fine.Type[f] = (byte)SnowType.MM;
+            }
+            long before = TrailWater(w, 0);
+            long Peak() { long m = 0; for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) m = Math.Max(m, fine.DepthUm(f)); return m; }
+            long Mean(int a0, int a1)
+            {
+                long s = 0; int n = 0;
+                for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0 && L.AlongMm[f] >= a0 && L.AlongMm[f] < a1) { s += fine.DepthUm(f); n++; }
+                return s / Math.Max(1, n);
+            }
+            long peak0 = Peak(), beside0 = Mean(To + 10_000, To + 20_000);
+            Assert.That(w.GroomTrail(0, GroomStrength.Heavy(Pacing.Default)), Is.True);
+            long peak1 = Peak(), beside1 = Mean(To + 10_000, To + 20_000);
+            // Across the width at each station (a fine cell of along): the spread of depths.
+            var lo = new System.Collections.Generic.Dictionary<int, long>(); var hi = new System.Collections.Generic.Dictionary<int, long>();
+            int st = L.FineMetres * 1000;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0 || (fine.Flags[f] & FineSnow.GroomMask) == 0) continue;
+                int a = L.AlongMm[f] / st;
+                long d = fine.DepthUm(f);
+                lo[a] = lo.TryGetValue(a, out long x) ? Math.Min(x, d) : d;
+                hi[a] = hi.TryGetValue(a, out long y) ? Math.Max(y, d) : d;
+            }
+            long across = 0; foreach (var kv in lo) across = Math.Max(across, hi[kv.Key] - kv.Value);
+            Say($"[push] peak {peak0 / 1000} -> {peak1 / 1000} mm; 10-20 m past the whale {beside0 / 1000} -> {beside1 / 1000} mm; " +
+                $"widest spread across a station {across / 1000} mm");
+            Assert.That(TrailWater(w, 0), Is.EqualTo(before), "a push moves water, never makes or loses it");
+            Assert.That(peak1, Is.LessThan(peak0 / 2), "the whale is pushed out");
+            Assert.That(beside1, Is.GreaterThan(beside0 + 100_000), "onto the snow beside it");
+            Assert.That(across, Is.LessThan(50_000), "one depth across the run");
+        }
+
+        // ================= SN-23 v6: the push (task 4.16 round 3, owner 2026-12-02, finding F6) =================
+
+        /// <summary>Machine snow <paramref name="metres"/> deep on the trail's cells from <paramref name="from"/> to
+        /// <paramref name="to"/> along (or on the cells <paramref name="where"/> picks), fresh (still curing).</summary>
+        internal static void Whale(SimWorld w, int from, int to, int metres, Func<int, bool> where = null)
+        {
+            var fine = w.FineSnow; var L = fine.Layout;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (where != null ? !where(f) : (L.Owner[f] != 0 || L.AlongMm[f] < from || L.AlongMm[f] >= to)) continue;
+                long depth = fine.DepthUm(f) + metres * 1_000_000L;
+                fine.Swe[f] += (int)(metres * 1_000_000L * 400 / 1000);
+                fine.Density[f] = (ushort)((long)fine.Swe[f] * 1000 * FineSnow.DensityOne / depth);
+                fine.Type[f] = (byte)SnowType.MM;
+                fine.Age[f] = 0;
+            }
+        }
+
+        static long AllWater(SimWorld w) { long s = 0; var fine = w.FineSnow; for (int f = 0; f < fine.Cells; f++) s += fine.Swe[f]; return s; }
+
+        static int CoveredAcross(SimWorld w, int from, int to, long depthUm)
+        {
+            var fine = w.FineSnow; var L = fine.Layout;
+            int n = 0;
+            for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0 && L.AlongMm[f] >= from && L.AlongMm[f] < to && fine.DepthUm(f) >= depthUm) n++;
+            return n;
+        }
+
+        /// <summary>
+        /// "A push should flatten snow across a trail as wide as possible down to a minimum viable depth for snow grooming
+        /// ... If pushing only gets a single groomer pass at an acceptable depth, then so be it." A whale on a run too thin to
+        /// ski is laid out as a ribbon a groomer pass wide the whole length (the run rates Covered, SN-20 v5), then wider
+        /// outward from the pile with what is left; the cells it doesn't reach are untouched, and no water is made or lost.
+        /// </summary>
+        [Test]
+        public void TP01_APushLaysARibbonTheWholeLengthThenWidensFromThePile()
+        {
+            var w = NetWorld(60);   // 2.4 in: under any cover
+            Whale(w, 300_000, 330_000, 4);
+            w.RateTrailsNow();
+            var before = w.TrailLabelOf(0);
+            long water = AllWater(w);
+            var fine = w.FineSnow; var L = fine.Layout;
+            long floor = w.PushFloorUmOf(0);
+            int thin0 = 0; for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0 && fine.DepthUm(f) < floor) thin0++;
+            Assert.That(w.PushRun(0, 0, long.MaxValue, false, out long cost, out bool ribbon, out bool uncured), Is.True, "there is snow to lay");
+            Assert.That(ribbon, Is.True, "enough for a ribbon the whole length");
+            Assert.That(uncured, Is.True, "the whale is fresh");
+            Assert.That(AllWater(w), Is.EqualTo(water), "the estimate moves nothing");
+            Assert.That(w.PushRun(0, 0, long.MaxValue, true, out long spent, out _, out _), Is.True);
+            Assert.That(spent, Is.EqualTo(cost), "the estimate is the work");
+            w.RateTrailsNow();
+            int thin1 = 0, untouched = 0, under = 0;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0) continue;
+                long d = fine.DepthUm(f);
+                if (d < floor) { thin1++; if ((fine.Flags[f] & FineSnow.GroomMask) == 0) untouched++; }
+                if (d >= floor && d < floor * 105 / 100 && (fine.Flags[f] & FineSnow.GroomMask) != 0) under++;
+            }
+            int nearPile = CoveredAcross(w, 280_000, 300_000, floor), far = CoveredAcross(w, 20_000, 40_000, floor);
+            Say($"[push] {before} -> {w.TrailLabelOf(0)}, cover {w.TrailCoverPermilleOf(0)} ‰, walk {w.TrailWalkMmOf(0)} mm; cells under the floor {thin0} -> {thin1} " +
+                $"({untouched} never touched); covered cells in 20 m by the pile {nearPile}, 260 m up the run {far}; work {cost / 1e6 * 1.308:N0} yd³·haul");
+            Assert.That(AllWater(w), Is.EqualTo(water), "a push moves water, never makes or loses it");
+            Assert.That(before, Is.EqualTo(TrailSnowLabel.Bare));
+            Assert.That(w.TrailLabelOf(0), Is.EqualTo(TrailSnowLabel.Covered), "a line a groomer pass wide, top to bottom");
+            Assert.That(w.TrailWalkMmOf(0), Is.Zero);
+            Assert.That(nearPile, Is.GreaterThan(far), "wider by the pile than far up the run");
+            Assert.That(far, Is.GreaterThan(0), "the ribbon reaches there");
+            Assert.That(thin1, Is.InRange(untouched, untouched + 1), "what it doesn't reach is left as it was (but the one cell the snow ran out on)");
+            Assert.That(under, Is.Zero, "laid snow stands a tenth over the floor, not at it");
+            // Nothing left to lay: a second push finds no work.
+            Assert.That(w.PushRun(0, 0, long.MaxValue, false, out long again, out _, out _) && again > 0, Is.False, "the push is finished");
+        }
+
+        /// <summary>A push cut short has laid the nearest part; the next shifts carry on from the snow as it lies and finish
+        /// the same job, and the same slices give the same bytes every run.</summary>
+        [Test]
+        public void TP02_APushCutShortCarriesOnAndIsTheSameEveryRun()
+        {
+            SimWorld Make() { var x = NetWorld(60); Whale(x, 300_000, 330_000, 4); return x; }
+            var a = Make(); var b = Make();
+            a.PushRun(0, 0, long.MaxValue, false, out long cost, out _, out _);
+            long water = AllWater(a);
+            foreach (var w in new[] { a, b })
+            {
+                Assert.That(w.PushRun(0, 0, cost / 4, true, out long first, out _, out _), Is.True);
+                Assert.That(first, Is.LessThanOrEqualTo(cost / 4), "never over its budget");
+                Assert.That(first, Is.GreaterThan(cost / 5), "and it uses it");
+                w.RateTrailsNow();
+                Assert.That(w.TrailLabelOf(0), Is.Not.EqualTo(TrailSnowLabel.Covered), "a quarter of the work: no line yet");
+                Assert.That(AllWater(w), Is.EqualTo(water));
+            }
+            Assert.That(a.FineSnow.Swe, Is.EqualTo(b.FineSnow.Swe), "the same bytes");
+            Assert.That(a.FineSnow.Density, Is.EqualTo(b.FineSnow.Density));
+            a.PushRun(0, 0, long.MaxValue, false, out long left, out _, out _);
+            Assert.That(left, Is.LessThan(cost), "less left than at the start");
+            Assert.That(left, Is.GreaterThan(cost / 2), "about three quarters of it");
+            int slices = 1;
+            while (a.PushRun(0, 0, cost / 4, true, out long spent, out _, out _) && spent > 0 && slices < 40) slices++;
+            a.RateTrailsNow();
+            Say($"[push] cut in quarters: finished in {slices} slices; {a.TrailLabelOf(0)}, cover {a.TrailCoverPermilleOf(0)} ‰");
+            Assert.That(a.TrailLabelOf(0), Is.EqualTo(TrailSnowLabel.Covered));
+            Assert.That(slices, Is.InRange(4, 6), "about four quarters");
+            Assert.That(AllWater(a), Is.EqualTo(water));
+        }
+
+        /// <summary>The work counts how far the snow travels: the same whale at the run's end costs more to lay out than in its middle.</summary>
+        [Test]
+        public void TP03_ALongHaulIsMoreWork()
+        {
+            var mid = NetWorld(60); Whale(mid, 365_000, 395_000, 4);
+            var end = NetWorld(60); Whale(end, 5_000, 35_000, 4);
+            mid.PushRun(0, 0, long.MaxValue, false, out long cMid, out _, out _);
+            end.PushRun(0, 0, long.MaxValue, false, out long cEnd, out _, out _);
+            Say($"[push] the whale in the middle {cMid / 1e6 * 1.308:N0} yd³·haul, at the end {cEnd / 1e6 * 1.308:N0}");
+            Assert.That(cEnd, Is.GreaterThan(cMid * 3 / 2));
+        }
+
+        /// <summary>A gun's snow that landed just past the painted edge is collected (within a groomer pass of it); farther
+        /// out it stays where the gun threw it.</summary>
+        [Test]
+        public void TP04_APushCollectsGunSnowJustPastTheEdge()
+        {
+            var w = NetWorld(60);
+            var fine = w.FineSnow; var L = fine.Layout;
+            // The unowned fine cells beside the trail at 300 to 330 m along (their place read off their nearest trail cell).
+            var near = new System.Collections.Generic.HashSet<int>();
+            int per = L.PerSide, bc = L.BlockCells, gw = L.GridWidth;
+            (int x, int y) At(int f) { int b = f / bc, k = f - b * bc, cell = L.BlockCell[b]; return (cell % gw * per + k % per, cell / gw * per + k / per); }
+            var owned = new System.Collections.Generic.Dictionary<(int, int), int>();
+            for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) owned[At(f)] = f;
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] >= 0) continue;
+                var (x, y) = At(f);
+                foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                    if (owned.TryGetValue((x + dx, y + dy), out int t) && L.AlongMm[t] >= 300_000 && L.AlongMm[t] < 330_000) near.Add(f);
+            }
+            Assert.That(near.Count, Is.GreaterThan(10), "unowned fine cells along the edge");
+            Whale(w, 0, 0, 5, f => near.Contains(f));
+            long pile = 0; foreach (int f in near) pile += fine.Swe[f];
+            long water = AllWater(w), trail0 = TrailWater(w, 0);
+            Assert.That(w.PushRun(0, 0, long.MaxValue, true, out long spent, out _, out _), Is.True, "the snow past the edge is a push's to lay");
+            long trail1 = TrailWater(w, 0);
+            Say($"[push] {near.Count} cells past the edge held a 5 m pile: the trail's water {trail0 / 1e6:N1} -> {trail1 / 1e6:N1} m of water-cells");
+            Assert.That(AllWater(w), Is.EqualTo(water));
+            Assert.That(trail1 - trail0, Is.GreaterThan(pile * 8 / 10), "most of the pile is on the trail now (what stays is the push depth where it lay)");
+        }
+
         [Test]
         public void TS04_TheGroomerSkipsSnowTooThinToWork()
         {
@@ -966,7 +1218,7 @@ namespace MountainPlanner.Tests
             Assert.That(fold, Is.EqualTo(TrailWeeksFold), "a behaviour change to the trail snow needs an approved re-pin");
         }
 
-        public const ulong TrailWeeksFold = 0x4E19A3972C67AA62UL;   // re-pinned at 4.08 B2a (Pacing v18, 2026-11-26: SN-17 v4 moguls by the pitch along the trail from 20 % (a quarter at 30 %), the per-type hardness table, a quarter on the corduroy, filled by the new snow's depth; SN-14 v4 hard pack skied IcePasses 800 more to icy, icy stays icy; MogulsPerKPasses 6500 by the owner's option A and MogulTrackMm 4000, the trail width's share; owner OK with plans v8 and v9 2026-11-26), over 0x7A453C659807B2C7; re-pinned at 4.08 PR A (SN-14 v4: fresh snow grooms to packed powder until the third night, moguls wait for the groomed finish to go; Pacing v17; owner OK 2026-11-23, on top of 4.29 PR A), over 0x62197B8D9218ADBE; re-pinned at 4.29 PR A (Pacing v16 and the trails' grass in the hash, SN-35; new natural trails in December, so no trail's cover depth moved; owner OK 2026-11-23), over 0xD00925FABA993975; re-pinned at 4.25 PR B round 4 (GO-03 v2 equal 8 h shifts, GO-04 v2 winch share, late runs on the soonest lane; owner OK 2026-11-21), over 0x87B11B92A5CD715D; re-pinned at 4.25 PR B round 2 (was 0x1474E971F2922E36: GO-16 v2 full-length passes, carry-over and passes on the way, GroomPassMm; owner OK 2026-11-21); at 4.25 PR B (was 0xA17651701A2CAF90: GO-15 drives and GO-16 partial grooming from the nearer end, the report at the opening, Pacing v15; owner OK 2026-11-21); at 4.25 (was 0x58F8E603EB371FE1: two dev groomers work the shifts, Pacing v14; owner OK 2026-11-20)
+        public const ulong TrailWeeksFold = 0x7A348BF177F77D7EUL;   // re-pinned at 4.16 commit 3 (Pacing v19 gains SM-02 v4's four rows; no snowmaking network here, so only the table's hash moves it: without them it folds to the old value; owner OK pending at the demo 138 review, 2026-12-04), over 0x60A6F38D6898D167; re-pinned at 4.16 commit 2 (Pacing v19: GunSnowDensityKg 400, GunWindLimitMph 25, SN-23 v5 push GroomReachMm 60960 and GroomBlend 1000; no snowmaking network here, so only the table's hash moves it: with the v18 table it folds to the old value; owner OK pending at the demo 138 review, 2026-12-01), over 0x4E19A3972C67AA62; re-pinned at 4.08 B2a (Pacing v18, 2026-11-26: SN-17 v4 moguls by the pitch along the trail from 20 % (a quarter at 30 %), the per-type hardness table, a quarter on the corduroy, filled by the new snow's depth; SN-14 v4 hard pack skied IcePasses 800 more to icy, icy stays icy; MogulsPerKPasses 6500 by the owner's option A and MogulTrackMm 4000, the trail width's share; owner OK with plans v8 and v9 2026-11-26), over 0x7A453C659807B2C7; re-pinned at 4.08 PR A (SN-14 v4: fresh snow grooms to packed powder until the third night, moguls wait for the groomed finish to go; Pacing v17; owner OK 2026-11-23, on top of 4.29 PR A), over 0x62197B8D9218ADBE; re-pinned at 4.29 PR A (Pacing v16 and the trails' grass in the hash, SN-35; new natural trails in December, so no trail's cover depth moved; owner OK 2026-11-23), over 0xD00925FABA993975; re-pinned at 4.25 PR B round 4 (GO-03 v2 equal 8 h shifts, GO-04 v2 winch share, late runs on the soonest lane; owner OK 2026-11-21), over 0x87B11B92A5CD715D; re-pinned at 4.25 PR B round 2 (was 0x1474E971F2922E36: GO-16 v2 full-length passes, carry-over and passes on the way, GroomPassMm; owner OK 2026-11-21); at 4.25 PR B (was 0xA17651701A2CAF90: GO-15 drives and GO-16 partial grooming from the nearer end, the report at the opening, Pacing v15; owner OK 2026-11-21); at 4.25 (was 0x58F8E603EB371FE1: two dev groomers work the shifts, Pacing v14; owner OK 2026-11-20)
 
         /// <summary>Demo 113's chart data (not a check): a groomed run and its loose twin through an October thaw, hour by
         /// hour, and the run's depth across its lanes along its length before and after a night's grooming.</summary>

@@ -44,6 +44,7 @@ namespace MountainPlanner.App
             c.SetSnowCheck = SetSnowCheck;
             c.SourceNear = SnowSourceNear;
             c.ShowSnow = ShowSnowPieces;
+            c.OffTrailUnderGun = OffTrailUnderGun;   // task 4.16 commit 3 (SM-02 v5)
         }
 
         bool DesignHasSnow => Design?.Document?.Snow is SnowNetwork n && !n.IsEmpty;
@@ -77,7 +78,8 @@ namespace MountainPlanner.App
                     int i = src != null ? src.IndexOf(id) : -1;
                     return i >= 0 ? src[i].FullPoolMm : (int?)null;
                 };
-                _snowService = new SnowService(new SnowGround(heights, host.Earthwork.Site), level);
+                _snowService = new SnowService(new SnowGround(heights, host.Earthwork.Site), level,
+                                               shores: new WaterShores(_resort?.WaterBodies, src));   // HY-11's reach
                 _snowServiceGround = heights;
                 _snowServiceSources = sources;
                 _snowServiceHour = long.MinValue;
@@ -169,31 +171,7 @@ namespace MountainPlanner.App
         SourceNear? SnowSourceNear(PointMm p, int reachMm)
         {
             var t = _resort?.WaterBodies;
-            var src = _waterSources;
-            if (t == null || src == null || src.Count == 0) return null;
-            const int Cell = WaterBodyTable.CellMetres;
-            int n = (int)Math.Ceiling(reachMm / 1000.0 / Cell) + 1;
-            long ci = FloorDiv(p.X - (long)t.OriginXMm, Cell * 1000L), cj = FloorDiv(p.Y - (long)t.OriginYMm, Cell * 1000L);
-            double best = double.PositiveInfinity;
-            int bestBody = -1;
-            PointMm bestAt = p;
-            for (long j = cj - n; j <= cj + n; j++)
-                for (long i = ci - n; i <= ci + n; i++)
-                {
-                    if (i < 0 || j < 0 || i >= t.Width || j >= t.Depth) continue;
-                    int body = t.BodyAt((int)(j * t.Width + i));
-                    if (body <= WaterBodyTable.Streams || src.IndexOf(t[body].Id) < 0) continue;
-                    // The cell's point nearest p (0 inside it).
-                    double x0 = t.OriginXMm + i * Cell * 1000.0, y0 = t.OriginYMm + j * Cell * 1000.0;
-                    double qx = Math.Max(x0, Math.Min(x0 + Cell * 1000.0, p.X)), qy = Math.Max(y0, Math.Min(y0 + Cell * 1000.0, p.Y));
-                    double d = Math.Sqrt((qx - p.X) * (qx - p.X) + (qy - p.Y) * (qy - p.Y));
-                    if (d < best || d == best && body < bestBody)
-                    {
-                        best = d; bestBody = body;
-                        bestAt = new PointMm((int)Math.Round(qx), (int)Math.Round(qy));
-                    }
-                }
-            if (bestBody < 0 || best > reachMm) return null;
+            if (!WaterShores.Nearest(t, _waterSources, p, reachMm, out int bestBody, out var bestAt, out double best)) return null;
             var b = t[bestBody];
             var doc = Design?.Document;
             bool fillable = b.Kind != WaterBodyKind.Lake;
