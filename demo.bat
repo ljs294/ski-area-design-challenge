@@ -461,6 +461,17 @@ echo        green metal roofs, honey wood ramps; one black seat pad and a taller
 echo        booster and the ski patrol hut. Rebuilds the game (close the editor first), then four pictures (the
 echo        buildings by day and in snow, the patrol hut, a fixed quad's top with its chairs; waits for a free
 echo        GPU slot) and opens the game on the test mountain with the five buildings placed (-buildings, dev).
+echo   4.33 the CSE Super Lynx fan gun in the Lift Lab (builds the Lab; close the editor first)
+echo     174 The fan gun on its carriage close up, with a row of four at 0, 10, 20 and 30 degrees and the SLE
+echo        guns behind it for scale. [ and ] tilt it 5 degrees a press (Shift 1) between 0 and 30: the tilt
+echo        spring follows the head. O steps the plumes' wind: the plume blows along the barrel (the
+echo        propeller stands still). L steps the detail levels (the overlay counts the whole gun), Shift+8 shows
+echo        the 60-gun field, Shift+7 comes back, T turntable, H help.
+echo     180 The fan gun on its platform tower close up at park, in the middle of its swing, a row of four
+echo        across its stop and the carriage gun for scale; the basket is on the gun's left. , and . swivel it
+echo        5 degrees a press (Shift 1) inside its 150-degree stop, either way from park, [ ] tilt it 0-30: the blue water hose bends to follow, from its clip on the mast to the
+echo        barrel's own hose. / sweeps it slowly through the whole stop and tilt (press again to stop).
+echo        Shift+0 shows the 60-tower field, Shift+9 comes back, L LOD, O plumes, H help.
 echo   4.32 building placement: place buildings CS2-style (rebuilds the game)
 echo     166 Rebuilds the game (close the editor first) and opens the test mountain in summer by the open
 echo        grass. Toolbox, Infrastructure: Garage or Patrol hut rides the pointer, green or red with its
@@ -761,6 +772,8 @@ if /i "%CHOICE%"=="170" goto shelf434
 if /i "%CHOICE%"=="171" goto shelfopen434
 if /i "%CHOICE%"=="172" goto headless434
 if /i "%CHOICE%"=="168" goto place432
+if /i "%CHOICE%"=="174" goto fangunlab433
+if /i "%CHOICE%"=="180" goto fantowerlab433
 if /i "%CHOICE%"=="142" goto crashnotice
 if /i "%CHOICE%"=="143" goto typing
 if /i "%CHOICE%"=="140" goto trailcards
@@ -3267,6 +3280,22 @@ call :projectfree && call :buildliftlab
 if not exist "%LIFTLAB%" goto done
 echo Starting the Lift Lab on the Sessellift G8 gondola. Z this view, L LOD, N snow, C colour, T turntable, H help, Esc quit.
 start "" "%LIFTLAB%" -mode gondola
+goto menu
+
+:fangunlab433
+rem Task 4.33 Gate 3: the CSE Super Lynx (head on its carriage) in the Lift Lab. Always rebuilt, so the Lab is this branch's.
+call :projectfree && call :buildliftlab
+if not exist "%LIFTLAB%" goto done
+echo Starting the Lift Lab on the CSE Super Lynx fan gun. [ ] tilt, O plumes and fan, L LOD, Shift+8 the field, H help, Esc quit.
+start "" "%LIFTLAB%" -mode fangun
+goto menu
+
+:fantowerlab433
+rem Task 4.33 Gate 3 (build 3): the CSE Super Lynx on its platform tower in the Lift Lab. Always rebuilt, so the Lab is this branch's.
+call :projectfree && call :buildliftlab
+if not exist "%LIFTLAB%" goto done
+echo Starting the Lift Lab on the fan gun tower. , . swivel, [ ] tilt, / sweep, O plumes, L LOD, Shift+0 the field, H help, Esc quit.
+start "" "%LIFTLAB%" -mode fantower
 goto menu
 
 :pumphouse450

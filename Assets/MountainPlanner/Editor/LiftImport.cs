@@ -56,7 +56,7 @@ namespace MountainPlanner.Editor
                 var info = (JObject)asset.Value;
                 string fbx = $"{Root}/Models/{(string)info["fbx"]}";
                 var importer = (ModelImporter)AssetImporter.GetAtPath(fbx) ?? throw new FileNotFoundException(fbx);
-                ConfigureModel(importer, materials);
+                ConfigureModel(importer, materials, Flexes(info));
                 importer.SaveAndReimport();
                 prefabs.Add(BuildPrefab(asset.Name, info, fbx, (JObject)budgets[(string)info["kind"]], spec));
             }
@@ -157,7 +157,12 @@ namespace MountainPlanner.Editor
             return m;
         }
 
-        static void ConfigureModel(ModelImporter importer, Dictionary<string, Material> materials)
+        /// <summary>True when the asset has a part the game re-shapes (a pivot flagged <c>flex</c>: the fan gun tower's free
+        /// hose, task 4.33 Gate 3): its model imports readable, so the game can read and bend its meshes in a player.</summary>
+        static bool Flexes(JObject info) =>
+            ((JObject)info["pivots"]).Properties().Any(p => (bool?)p.Value["flex"] ?? false);
+
+        static void ConfigureModel(ModelImporter importer, Dictionary<string, Material> materials, bool readable)
         {
             importer.globalScale = 1;
             importer.useFileScale = true;
@@ -166,7 +171,7 @@ namespace MountainPlanner.Editor
             importer.importTangents = ModelImporterTangents.CalculateMikk;
             importer.weldVertices = true;
             importer.meshCompression = ModelImporterMeshCompression.Off;
-            importer.isReadable = false;
+            importer.isReadable = readable;   // only a model the game re-shapes (Flexes); the rest keep no CPU copy
             importer.generateSecondaryUV = false;
             importer.preserveHierarchy = true;
             importer.importAnimation = false;
@@ -239,6 +244,12 @@ namespace MountainPlanner.Editor
             rig.PivotParents = pivots.Select(p => p.Value["parent"]?.Type == JTokenType.String ? names.IndexOf((string)p.Value["parent"]) : -1).ToArray();
             rig.PivotHinged = pivots.Select(p => (bool?)p.Value["hinge"] ?? false).ToArray();
             rig.PivotRange = pivots.Select(p => p.Value["range"] is JArray r ? new Vector2((float)r[0], (float)r[1]) : new Vector2(-180f, 180f)).ToArray();
+            // task 4.33: the parts that spin freely (a fan gun's propeller), and the build's numbers (the carriage's tilt range)
+            rig.PivotSpins = pivots.Select(p => (bool?)p.Value["spin"] ?? false).ToArray();
+            var dims = (info["dims"] as JObject)?.Properties()
+                .Where(p => p.Value.Type == JTokenType.Integer || p.Value.Type == JTokenType.Float).ToList() ?? new List<JProperty>();
+            rig.DimNames = dims.Select(p => p.Name).ToArray();
+            rig.DimValues = dims.Select(p => (float)p.Value).ToArray();
             // The FBX carries the pivots flat (Blender's FBX export misplaces a third level of nesting); nest them here,
             // keeping their places, so turning a pivot carries everything under it.
             for (int i = 0; i < pivots.Count; i++)
