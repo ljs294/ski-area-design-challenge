@@ -1,0 +1,108 @@
+# Task 4.10, the style tile's winter week on the test mountain (the drawn resort): the season's own weather, face days
+# 33 (the eve) to 41 (the refreeze morning). Played by -winterweek after -simto 01-04 (face day 33's morning); see
+# MountainViewer.WinterWeekRun.cs for the commands. Positions: local metres, x east, z north; yaw 0 looks north.
+# The week as the game played it (hourly log, mid-mountain): 33 clear and mild; 34 a dusting before dawn, then clear
+# and cold; 35 light snow to noon; 36 snow showers in the morning; 37 the storm (1 to 1.7 in an hour all day), then a
+# night near -14 F; 38 clear and cold; 39 wind and light snow; 40 the thaw (39 F at 14:00, the powder goes by 15:00);
+# 41 the refrozen morning.
+
+# The movie's view: the whole resort from the south-east at 1.5 km, under the cloud deck that hides the 3.4 km
+# overview on most mornings (findings WF2). The strip is taken from both.
+view -500,-500,1500,320,22
+
+# Face day 33 at noon: the valley lake (2.9 km south) under the snow of the December storms, on a clear day.
+at 33 12:00
+caption The valley lake: snow on the ice
+shot lake-33 912,-2792,500,330,35
+
+# Face day 33, the eve: the base terminal from the south-east, up its lift line, with the runs coming in.
+at 33 16:00
+crowd 3000
+caption The eve: clear and mild
+shot eve-terminal -380,-1630,260,310,22
+
+# Face day 34: a dusting before dawn, then clear and cold; the night's grooming shows.
+at 34 09:30
+caption Clear and cold after a dusting
+shot strip-34 -500,-500,3400,320,32
+shot cond-34 -500,-500,3400,320,32 conditions
+shot low-34 -500,-500,1500,320,22
+at 34 10:00
+shot corduroy 130,-620,45,330,26 near=groomed
+shot corduroy-close 130,-620,18,330,40 near=groomed
+cut 6 130,-620,70,330,22
+
+# Face day 35: light snow until noon.
+at 35 09:30
+caption Light snow
+shot strip-35 -500,-500,3400,320,32
+shot cond-35 -500,-500,3400,320,32 conditions
+shot low-35 -500,-500,1500,320,22
+at 35 12:30
+shot powder-lanes -720,-1300,220,300,24 near=trail
+at 35 15:00
+shot moguls-35 875,125,70,300,24 near=moguls
+shot moguls-35-low 875,125,30,300,12 near=moguls
+
+# Face day 36: the groomers out before dawn, then snow showers.
+at 36 05:00
+crowd 0
+caption Before dawn: the groomers out
+shot night -500,-900,1600,330,30
+shot night-groomed 130,-620,120,330,30 near=groomed
+at 36 09:30
+crowd 300
+caption Snow showers
+shot strip-36 -500,-500,3400,320,32
+shot cond-36 -500,-500,3400,320,32 conditions
+shot low-36 -500,-500,1500,320,22
+
+# Face day 37: the storm, all day.
+at 37 09:30
+caption The storm
+shot strip-37 -500,-500,3400,320,32
+shot cond-37 -500,-500,3400,320,32 conditions
+shot low-37 -500,-500,1500,320,22
+at 37 12:00
+shot storm-line -380,-1630,260,310,22
+cut 6 -380,-1630,300,310,20
+
+# Face day 38: clear and cold after the storm; the lift line on the powder morning, and the painted whale.
+at 38 09:30
+crowd 3000
+caption Clear and cold after the storm
+shot strip-38 -500,-500,3400,320,32
+shot cond-38 -500,-500,3400,320,32 conditions
+shot low-38 -500,-500,1500,320,22
+at 38 10:30
+shot powder-terminal -380,-1630,160,310,22
+at 38 11:00
+shot whale whale,whale,70,270,14
+
+# Face day 39: wind and light snow.
+at 39 09:30
+caption Wind and light snow
+shot strip-39 -500,-500,3400,320,32
+shot cond-39 -500,-500,3400,320,32 conditions
+shot low-39 -500,-500,1500,320,22
+
+# Face day 40: a clear morning, then the thaw.
+at 40 09:30
+caption Clear, then the thaw
+shot strip-40 -500,-500,3400,320,32
+shot cond-40 -500,-500,3400,320,32 conditions
+shot low-40 -500,-500,1500,320,22
+at 40 14:30
+shot thaw 130,-620,120,330,24 near=trail
+
+# Face day 41, refrozen: the same view as the thaw at the same hour (near=trail finds the same trail point both times).
+at 41 09:00
+caption Refrozen
+shot strip-41 -500,-500,3400,320,32
+shot cond-41 -500,-500,3400,320,32 conditions
+shot low-41 -500,-500,1500,320,22
+at 41 13:00
+shot moguls-41 875,125,70,300,24 near=moguls
+shot moguls-41-low 875,125,30,300,12 near=moguls
+at 41 14:30
+shot refreeze 130,-620,120,330,24 near=trail
