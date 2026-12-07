@@ -1,0 +1,17 @@
+# Task 4.10, the lake freezing: the valley lake (28 acres, about 2.9 km south of the centre) on its own late-November and
+# December face days, before the week (-weekscan, the game's own seed: open on face day 21's thaw, 5 in of ice on 22
+# after the cold snap's night, 10 in on 24, snow on it from the storms of 25 and 26). Played by -winterweek after
+# -simto 11-28 (face day 20).
+view 912,-2792,500,330,35
+at 21 12:00
+caption The valley lake: open water on a thaw
+shot lake-21 912,-2792,500,330,35
+at 22 09:00
+caption The valley lake: frozen over in a cold snap
+shot lake-22 912,-2792,500,330,35
+at 24 12:00
+caption The valley lake: clear ice
+shot lake-24 912,-2792,500,330,35
+at 26 15:00
+caption The valley lake: snow on the ice
+shot lake-26 912,-2792,500,330,35

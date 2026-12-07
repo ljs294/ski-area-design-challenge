@@ -327,6 +327,8 @@ namespace MountainPlanner.App
                 StartWaterShots(args);     // -watershots <folder> (MountainViewer.WaterShots.cs, task 4.14)
                 StartSnowShots(args);      // -snowshots <folder> (MountainViewer.SnowShots.cs, task 4.15 PR B)
                 StartLakeReport(args);     // -lakereport <folder> (MountainViewer.Lakes.cs, task 4.09)
+                StartWeekScan(args);       // -weekscan <folder> (MountainViewer.WinterWeek.cs, task 4.10)
+                StartWinterWeek(args);     // -winterweek <script> <folder> [-weekmovie] with -simto (MountainViewer.WinterWeekRun.cs, task 4.10)
                 StartSnowLapse(args);      // -snowlapse <folder> [-snowdays N] (MountainViewer.SnowLapse.cs, task 4.07 PR A2)
                 StartWhaleReport(args);    // -gunwhale: what became of it, once the snow is in (MountainViewer.GunWhale.cs)
                 StartShellCheck(args);     // -shellcheck x,z[;x,z…] [-shellsteps] (MountainViewer.ShellCheck.cs, task 4.07 PR A3 repair)

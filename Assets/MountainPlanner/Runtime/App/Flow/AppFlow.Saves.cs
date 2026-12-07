@@ -148,6 +148,7 @@ namespace MountainPlanner.App.Flow
             "-snowlapse",   // task 4.07 PR A2: the time-lapse plays its own new game
             "-simto",   // task 4.07 PR A3: so does the run to mid-season
             "-lakereport",   // task 4.09
+            "-weekscan", "-winterweek",   // task 4.10
             "-watershots",   // task 4.14
             "-snowshots",    // task 4.15
             "-crowdshot", "-drawngondola", "-simridedown",   // task 4.24
