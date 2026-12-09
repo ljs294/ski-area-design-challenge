@@ -84,12 +84,14 @@ namespace MountainPlanner.Tests
                 for (int k = 0; k < lift.Length; k++)
                 {
                     float x = where[k].r, z = where[k].g;
-                    float cpu = SnowCursor.LiftAt(states, Ring, x, z);
+                    // The probe draws SnowLiftAt, the lift before 4.08 C-a's edge and smoothing (SnowEdge.hlsl, tested against its
+                    // C# twin in SnowEdgeTests), so it is checked against the cursor's lift before them.
+                    float cpu = SnowCursor.Undrawn(states, Ring, x, z, out _);
                     worst = Mathf.Max(worst, Mathf.Abs(lift[k].r - cpu) / (1 + cpu));
                     top = Mathf.Max(top, lift[k].r);
                     const float h = 0.05f;
-                    float sx = (SnowCursor.LiftAt(states, Ring, x + h, z) - SnowCursor.LiftAt(states, Ring, x - h, z)) / (2 * h);
-                    float sz = (SnowCursor.LiftAt(states, Ring, x, z + h) - SnowCursor.LiftAt(states, Ring, x, z - h)) / (2 * h);
+                    float sx = (SnowCursor.Undrawn(states, Ring, x + h, z, out _) - SnowCursor.Undrawn(states, Ring, x - h, z, out _)) / (2 * h);
+                    float sz = (SnowCursor.Undrawn(states, Ring, x, z + h, out _) - SnowCursor.Undrawn(states, Ring, x, z - h, out _)) / (2 * h);
                     worstSlope = Mathf.Max(worstSlope, Mathf.Max(Mathf.Abs(lift[k].g - sx), Mathf.Abs(lift[k].b - sz)));
                 }
                 Debug.Log($"[lift] the pile drawn to {top:F2} m; GPU against C#: {worst * 100:F2} cm per (1 m + lift), slope {worstSlope:F4}");
