@@ -729,6 +729,7 @@ namespace MountainPlanner.Simulation
             var sws = net.EdgeSwitch;
             byte sw = edge < sws.Length ? sws[edge] : (byte)0;
             if (sw == SwitchClosed) return false;
+            if (t < _trailPushNet.Length && _trailPushNet[t] != 0) return false;   // SN-20 v6: being pushed
             if (!TrailBoardLive || t >= _trailOpenNet.Length) return true;
             if (_trailLabelNet[t] == (byte)TrailSnowLabel.Bare) return false;
             return sw == SwitchOpen || _trailOpenNet[t] != 0;
@@ -738,6 +739,28 @@ namespace MountainPlanner.Simulation
 
         /// <summary>Whether the trail board is live: the trail snow is in, or a reopened save brought its board (2c).</summary>
         bool TrailBoardLive => _fine != null || _trailBoardRestored;
+
+        /// <summary>
+        /// SN-20 v6 (task 4.37, owner 2026-12-06): per trail of the design's network, 1 while the trail is in Push. It is
+        /// closed to skiers from the moment the owner chooses Push until the push is done, whatever its switch, so every
+        /// shift may work it. Filled from the grooming orders by <see cref="RefreshTrailRuns"/>.
+        /// </summary>
+        byte[] _trailPushNet = Array.Empty<byte>();
+
+        /// <summary>Whether a design-network trail is closed for its push (tests, the snapshot).</summary>
+        internal bool TrailPushed(int trail) => trail >= 0 && trail < _trailPushNet.Length && _trailPushNet[trail] != 0;
+
+        void MapPushed(int n)
+        {
+            if (_trailPushNet.Length != n) _trailPushNet = new byte[n]; else Array.Clear(_trailPushNet, 0, n);
+            var L = _trailLayout;
+            if (L == null || _gOrder.Length != L.Trails) return;
+            for (int t = 0; t < L.Trails && t < _trailNetOf.Length; t++)
+            {
+                int k = _trailNetOf[t];
+                if (k >= 0 && k < n && _gOrder[t] == (byte)GroomOrder.Push) _trailPushNet[k] = 1;
+            }
+        }
 
         /// <summary>Per trail of the design's network: open when any edge of it is (<see cref="EdgeReady"/>).</summary>
         byte[] _trailRunOpen = Array.Empty<byte>();
@@ -758,6 +781,7 @@ namespace MountainPlanner.Simulation
             }
             if (TrailBoardLive) MapBoard(net);
             int n = net.TrailIds.Length;
+            MapPushed(n);
             bool changed = false;
             if (_trailRunOpen.Length != n) { _trailRunOpen = new byte[n]; changed = true; }
             if (_runScratch.Length < n) _runScratch = new byte[n];

@@ -228,7 +228,23 @@ namespace MountainPlanner.App
         }
 
         /// <summary>Tonight's order for a player's trail: to each run it holds (as the worker grooms runs).</summary>
-        string ChooseGroomOrder(ulong id, GroomOrder order)
+        /// <summary>Task 4.37: the toast for <see cref="SimEventType.PushFinished"/> (the value's bit 0: snow was moved;
+        /// the rest, the minutes the push was told at).</summary>
+        internal string PushFinishedLine(int k, long value)
+        {
+            string name = "A trail";
+            if (k >= 0 && k < _groomRowOfK.Count && _groomRowOfK[k] >= 0 && _groomRowOfK[k] < _groomInfos.Count) name = _groomInfos[_groomRowOfK[k]].Name ?? name;
+            return PushFinishedWords(name, value);
+        }
+
+        internal static string PushFinishedWords(string name, long value)
+        {
+            int told = (int)(value >> 1);
+            return (value & 1) != 0 ? $"{name}: push finished{(told > 0 ? $" (told about {GroomingTabModel.Hs(told)} h)" : "")}. It is back in Groom"
+                                    : $"{name}: nothing left to push. It is back in Groom";
+        }
+
+        string ChooseGroomOrder(ulong id, GroomOrder order, PushLevel level)
         {
             if (_sim == null) return "The simulation isn't running.";
             var s = _simNow;
@@ -236,7 +252,7 @@ namespace MountainPlanner.App
             if (!_groomInfoAt.TryGetValue(id, out int at)) return "That trail isn't groomed by the simulation yet.";
             int sent = 0;
             for (int k = 0; k < count; k++)
-                if (_groomRowOfK[k] == at && SendGroomOrder(s.TrailIds[k], order)) sent++;
+                if (_groomRowOfK[k] == at && SendGroomOrder(s.TrailIds[k], order, level)) sent++;
             _groomForce = true;
             return sent > 0 ? null : "The order didn't reach the simulation: try again.";
         }
@@ -385,11 +401,17 @@ namespace MountainPlanner.App
 
         int? _groomCaptureView;
         GroomView _groomCaptureNight;
+        bool _groomCaptureStuck;
+
+        /// <summary>-uicapture with -drawnresort: the simulation does not know the drawn trails yet.</summary>
+        internal bool CaptureTrailsPending => DrawnResortWanted(Environment.GetCommandLineArgs())
+            && (_drawnResortBuilding || _simNow == null || !_simNow.TrailsKnown || _simNow.TrailCount == 0 || _groomRowOfK.Count == 0);
 
         /// <summary>-uicapture: a fixed night with that many groomers (null: the sim's own again).</summary>
-        internal void SetGroomingForCapture(int? groomers)
+        internal void SetGroomingForCapture(int? groomers, bool stuck = false)
         {
             _groomCaptureView = groomers;
+            _groomCaptureStuck = stuck;
             _groomCaptureNight = null;
             _groomToastNight = int.MinValue;   // a capture's night is not a morning
             _groomForce = true;
@@ -435,8 +457,85 @@ namespace MountainPlanner.App
                 if (v.State[k] == GroomRowState.Partial) v.EndMin[k] = -1;
             }
             v.WantMinutes = want; v.ShortMinutes = shortBy; v.CrewMinutes = groomers * 870; v.CostUsd = 1093 * groomers;
+            // Task 4.37: the push levels over the same night. Trail 1 has deep snow for all three levels; trail 5 is thin
+            // (High needs more snow); trail 3 is in Push at High; trail 7 at Medium, leaving a line down 60 % of the run.
+            void Offer(int k, int light, int medium, int high, int partLine, int highLine)
+            {
+                if (k >= count) return;
+                v.PushTime[k * 3 + (int)PushLevel.Light] = GroomView.PackPushMinutes(light); v.PushLine[k * 3 + (int)PushLevel.Light] = (byte)partLine;
+                v.PushTime[k * 3 + (int)PushLevel.Medium] = GroomView.PackPushMinutes(medium); v.PushLine[k * 3 + (int)PushLevel.Medium] = (byte)Math.Min(100, partLine + 10);
+                v.PushTime[k * 3 + (int)PushLevel.High] = GroomView.PackPushMinutes(high); v.PushLine[k * 3 + (int)PushLevel.High] = (byte)highLine;
+            }
+            if (groomers > 0)
+            {
+                Offer(1, 120, 270, 540, 100, 100);
+                Offer(5, 150, 240, 570, 45, 55);
+                Offer(3, 180, 390, 720, 100, 100);
+                Offer(7, 180, 450, 1140, 50, 60);
+                if (count > 3) v.Push[3] = GroomView.PackPush(true, PushLevel.High, false, _groomCaptureStuck);
+                if (count > 7) v.Push[7] = GroomView.PackPush(true, PushLevel.Medium, false, _groomCaptureStuck);
+                if (count > 7) v.Job[7] = GroomJob.Push;
+            }
             if (groomers > 0 && count > 2) { v.WarningCount = 1; v.WarningKind[0] = GroomWarningKind.PowderHeld; v.WarningTrail[0] = 2; v.State[2] = GroomRowState.PowderHeld; }
+            if (groomers > 0) CaptureNext24(v, groomers, count, day);
             return _groomCaptureNight = v;
+        }
+
+        /// <summary>
+        /// GO-14 v6 (task 4.37, R7): the same fixed night as the next 24 hours from 1 PM: the day shift's last hours (one
+        /// crew), the swing (every groomer), the night (one crew fewer) and tomorrow morning's day shift (none). The
+        /// trails in Push go first, as closed trails do by day: trail 7's finishes in the evening, trail 3's is on the
+        /// last groomer, which has a crew on the swing only, so it carries on; the tills take the hours left.
+        /// </summary>
+        static void CaptureNext24(GroomView v, int groomers, int count, int day)
+        {
+            v.OutOn = true; v.OutZeroAbsMin = day * 1440 + 13 * 60;
+            int night = Math.Max(1, groomers - 1);
+            uint all = groomers >= 32 ? uint.MaxValue : (1u << groomers) - 1, some = (1u << night) - 1;
+            (int shift, int from, int to, int crews, uint lanes)[] segs = { (2, 0, 180, 1, 1u), (0, 240, 540, groomers, all), (1, 540, 1110, night, some), (2, 1170, 1440, 0, 0u) };
+            v.OutSegCount = segs.Length;
+            for (int s = 0; s < segs.Length; s++)
+            {
+                v.OutSegShift[s] = (byte)segs[s].shift; v.OutSegFrom[s] = (short)segs[s].from; v.OutSegTo[s] = (short)segs[s].to;
+                v.OutSegCrews[s] = (byte)segs[s].crews; v.OutSegLanes[s] = segs[s].lanes;
+            }
+            int n = 0, fit = 0, tillShort = 0, carry = 0;
+            void Piece(int lane, int trail, int from, int to, bool push, int left)
+            {
+                if (n >= GroomView.MaxOut) return;
+                v.OutLane[n] = (byte)lane; v.OutTrail[n] = (short)trail; v.OutFrom[n] = (short)from; v.OutTo[n] = (short)to;
+                v.OutFlags[n] = (byte)(push ? 1 : 0); v.OutLeft[n] = (short)left; n++;
+                if (trail >= 0) fit += to - from;
+            }
+            var free = new int[groomers];
+            for (int g = 0; g < groomers; g++) free[g] = 240;
+            if (count > 7)
+            {
+                Piece(0, 7, 0, 180, true, 0); Piece(0, 7, 240, 510, true, 0);
+                free[0] = 516; Piece(0, -1, 510, 516, false, 0);
+            }
+            if (count > 3)
+            {
+                int last = groomers - 1, from = last == 0 ? free[0] : 240, to = last == 0 ? 1110 : 540, left = Math.Max(0, 720 - (to - from));
+                Piece(last, 3, from, to, true, left);
+                carry += left; free[last] = to;
+            }
+            for (int k = 0; k < count && n < GroomView.MaxOut - 4; k++)
+            {
+                if (k == 3 || k == 7 || v.State[k] == GroomRowState.Never || v.State[k] == GroomRowState.PowderHeld) continue;
+                int need = 60 + (k * 37) % 90, best = -1;
+                for (int g = 0; g < groomers; g++)
+                {
+                    int end = (some >> g & 1) != 0 ? 1110 : 540;
+                    if (free[g] + need <= end && (best < 0 || free[g] < free[best])) best = g;
+                }
+                if (best < 0) { Piece(255, k, 0, 0, false, need); tillShort += need; continue; }
+                Piece(best, k, free[best], free[best] + need, false, 0);
+                Piece(best, -1, free[best] + need, free[best] + need + 6, false, 0);
+                free[best] += need + 6;
+            }
+            v.OutCount = n; v.OutFitMin = fit; v.OutTillShortMin = tillShort; v.OutPushCarryMin = carry; v.OutWantMin = fit + tillShort + carry;
+            v.OutCostUsd = 1640 * groomers;
         }
 
         void DisposeGroomMap()

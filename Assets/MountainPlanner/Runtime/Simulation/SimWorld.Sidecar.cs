@@ -91,6 +91,7 @@ namespace MountainPlanner.Simulation
             WriteGroomState(o);   // v13 (task 4.25)
             WriteGrassState(o);   // v15 (task 4.29)
             WriteGunState(o);     // v17 (task 4.16)
+            WritePushState(o);    // v18 (task 4.37)
         }
 
         internal void ReadState(SidecarReader r, SimSidecar.Header header)
@@ -175,6 +176,8 @@ namespace MountainPlanner.Simulation
             if (header.SidecarVersion >= SimSidecar.GrassVersion) ReadGrassState(r);
             // v1–v16 → v17 (task 4.16): no gun block; every gun starts with no snow made and nothing waiting.
             if (header.SidecarVersion >= SimSidecar.GunsVersion) ReadGunState(r);
+            // v1–v17 → v18 (task 4.37, SN-23 v9): no push block; a trail that was in Push is in Groom again.
+            if (header.SidecarVersion >= SimSidecar.PushJobVersion) ReadPushState(r);
             RefreshTrailRuns();   // SN-20 v4: the switches' table, from the design and the board
         }
 

@@ -45,6 +45,8 @@ namespace MountainPlanner.Simulation
                     if (_wxTerrain != null && (t.Width != _wxTerrain.Width || t.Depth != _wxTerrain.Depth)) return false;
                     JoinSnow();
                     _snowTerrain = t;
+                    _gradeOf = Array.Empty<ushort>();
+                    ReadGrades(0, 0, t.Width, t.Depth);
                     if (!Snow.Live || Snow.Width != t.Width || Snow.Height != t.Depth)
                     {
                         LandSnowNow();
@@ -60,6 +62,7 @@ namespace MountainPlanner.Simulation
                     if (_snowTerrain == null) return false;
                     JoinSnow();
                     _snowTerrain.Apply(p);
+                    ReadGrades(p.X, p.Y, p.Width, p.Height);
                     return true;
                 default:
                     return false;

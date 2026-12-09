@@ -214,32 +214,32 @@
                 <ui:VisualElement class="sepl" picking-mode="Ignore" />
                 <ui:Label class="ghead" text="Info layers" picking-mode="Ignore" />
                 <ui:Button name="layer-slope" class="row lay">
-                    <ui:VisualElement class="rad" picking-mode="Ignore"><ui:VisualElement class="rad__dot" picking-mode="Ignore" /></ui:VisualElement>
+                    <hud:RadioMark class="rad" picking-mode="Ignore" />
                     <ui:Label class="row__label" text="Slope angle" picking-mode="Ignore" />
                     <ui:Label class="row__key mono" text="Shift 7" picking-mode="Ignore" />
                 </ui:Button>
                 <ui:Button name="layer-exposure" class="row lay">
-                    <ui:VisualElement class="rad" picking-mode="Ignore"><ui:VisualElement class="rad__dot" picking-mode="Ignore" /></ui:VisualElement>
+                    <hud:RadioMark class="rad" picking-mode="Ignore" />
                     <ui:Label class="row__label" text="Slope exposure" picking-mode="Ignore" />
                     <ui:Label class="row__key mono" text="Shift 8" picking-mode="Ignore" />
                 </ui:Button>
                 <ui:Button name="layer-depth" class="row lay">
-                    <ui:VisualElement class="rad" picking-mode="Ignore"><ui:VisualElement class="rad__dot" picking-mode="Ignore" /></ui:VisualElement>
+                    <hud:RadioMark class="rad" picking-mode="Ignore" />
                     <ui:Label class="row__label" text="Snow depth" picking-mode="Ignore" />
                     <ui:Label class="row__key mono" text="Shift 9" picking-mode="Ignore" />
                 </ui:Button>
                 <ui:Button name="layer-conditions" class="row lay">
-                    <ui:VisualElement class="rad" picking-mode="Ignore"><ui:VisualElement class="rad__dot" picking-mode="Ignore" /></ui:VisualElement>
+                    <hud:RadioMark class="rad" picking-mode="Ignore" />
                     <ui:Label class="row__label" text="Snow conditions" picking-mode="Ignore" />
                     <ui:Label class="row__key mono" text="Shift 0" picking-mode="Ignore" />
                 </ui:Button>
                 <ui:Button name="layer-traffic" class="row lay">
-                    <ui:VisualElement class="rad" picking-mode="Ignore"><ui:VisualElement class="rad__dot" picking-mode="Ignore" /></ui:VisualElement>
+                    <hud:RadioMark class="rad" picking-mode="Ignore" />
                     <ui:Label class="row__label" text="Traffic" picking-mode="Ignore" />
                     <ui:Label class="row__key mono" text="Shift 5" picking-mode="Ignore" />
                 </ui:Button>
                 <ui:Button name="layer-pressure" class="row lay">
-                    <ui:VisualElement class="rad" picking-mode="Ignore"><ui:VisualElement class="rad__dot" picking-mode="Ignore" /></ui:VisualElement>
+                    <hud:RadioMark class="rad" picking-mode="Ignore" />
                     <ui:Label class="row__label" text="Pipe pressure" picking-mode="Ignore" />
                 </ui:Button>
                 <ui:Button name="layer-contours" class="row lay">

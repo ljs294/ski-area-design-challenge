@@ -601,6 +601,10 @@ echo   4.16 making snow, commit 4: the Snowmaking dashboard and No target (rebui
 echo    139 The tests (.NET and editor), then the game: Analysis, Snowmaking with its Trails, Water and pumps and
 echo        Problems pages, a trail switched off from the list and undone, No target, and rows that light the
 echo        map and open cards (a scratch copy).
+echo   4.37 grooming overhaul: Groom or Push per trail, three push levels, the next 24 hours of the crews (rebuilds the game)
+echo    183 The push and grooming tests (.NET), then the game: the drawn resort in mid November with two groomers and a
+echo        row of gun whales on one run. Analysis, Grooming: the Next 24 h bar and strip, Groom or Push on each row,
+echo        a push level with its hours, the trail closed until the push is done (a scratch copy).
 echo.
 echo     Q  Quit
 echo.
@@ -804,6 +808,7 @@ if /i "%CHOICE%"=="136" goto reopenclock
 if /i "%CHOICE%"=="137" goto water416
 if /i "%CHOICE%"=="138" goto guns416
 if /i "%CHOICE%"=="139" goto snowtab416
+if /i "%CHOICE%"=="183" goto push437
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3400,6 +3405,38 @@ echo       across the run. Each gun's card and the Snow gun tool read the new th
 pause
 start "" "%GAME%" -simto 11-05 -gunline -data "%GN416%" -notitle
 goto done
+
+:push437
+rem Task 4.37 (GO-14 v5 and v6, SN-22 v7, SN-23 v9): Groom or Push, the push levels, the next 24 hours. A scratch data root.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): a push moves only the piles and keeps the floor, a High push on a thin run is
+echo   refused, a push saved part done carries on the same, the nightly groom evens pushed snow, and the next 24
+echo   hours of the crews change nothing in the game and allocate nothing.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~PushJobTests|FullyQualifiedName~GroomingTests" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "PU437=%LOCALAPPDATA%\SkiAreaDesignChallenge-push437"
+if exist "%PU437%" rmdir /s /q "%PU437%"
+mkdir "%PU437%"
+echo   The game opens on the drawn resort in mid November with two groomers and a row of 13 ft gun whales on the
+echo   upper half of one run. A scratch copy: your saves stay untouched. Then try:
+echo   1. Analysis (Tab), Grooming. The bar reads Next 24 h with the hours of work and the hours that fit; the strip
+echo      runs from Now through each shift with its crews, and says No crew where a groomer has none.
+echo   2. Needs you names the run with the whales. On its row click Push: the menu lists Light, Medium and High
+echo      with the hours each takes and what it leaves. Choose one.
+echo   3. The row reads Closed and its level; its trail card says the same. The bar now counts the push, and the
+echo      part the 24 hours leave over reads as pushing that carries on.
+echo   4. Run the clock: the groomers work the push shift after shift. When it is done the trail goes back to Groom
+echo      and opens by its usual rule. Click Groom on a pushed row to cancel a push.
+echo   5. Equipment: set a shift's crews to 0 and see No crew on the strip and fewer hours fitting.
+pause
+start "" "%GAME%" -data "%PU437%" -notitle -offline -drawnresort -groomers 2 -simopen -paintwhale 13 -whalerow 150 -whaleupper -simto 11-15
+pause
+goto menu
 
 :snowtab416
 rem Task 4.16 commit 4 (SM-08 v2, SM-02 v6): Analysis, Snowmaking and No target. A scratch data root.

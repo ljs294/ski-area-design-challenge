@@ -22,6 +22,8 @@ namespace MountainPlanner.UI.Tools
         VisualElement _menu;
         string[] _options = Array.Empty<string>();
         bool[] _disabled;
+        string[] _sides, _notes;
+        string _foot;
         int _chosen;
 
         internal ToolDropdown(string name, VisualElement host, bool quiet, Action<int> picked)
@@ -56,6 +58,10 @@ namespace MountainPlanner.UI.Tools
             if (_menu != null) { Close(); Toggle(); }
         }
 
+        /// <summary>Task 4.37 (the push levels): a word at each option's right ("~4.5 h"), a second line under it, and a
+        /// line under the whole menu. Set before the menu opens; null leaves the plain one-line menu.</summary>
+        public void SetDetail(string[] sides, string[] notes, string foot = null) { _sides = sides; _notes = notes; _foot = foot; }
+
         /// <summary>Opens the menu as a click on the button would (the keyboard's Enter, tests).</summary>
         public void Show() { if (_menu == null) Toggle(); }
 
@@ -79,16 +85,42 @@ namespace MountainPlanner.UI.Tools
                 item.Add(tick);
                 var text = new Label(_options[i]) { pickingMode = PickingMode.Ignore };
                 text.AddToClassList("tw-menu__label");
-                item.Add(text);
+                string side = _sides != null && i < _sides.Length ? _sides[i] : null, note = _notes != null && i < _notes.Length ? _notes[i] : null;
+                if (side == null && note == null) item.Add(text);
+                else
+                {
+                    // Two lines: the option and its figure, then what it does (the mockup's .mi with a <small>).
+                    item.AddToClassList("tw-menu__item--two");
+                    var body = new VisualElement { pickingMode = PickingMode.Ignore };
+                    body.AddToClassList("tw-menu__body");
+                    var top = new VisualElement { pickingMode = PickingMode.Ignore };
+                    top.AddToClassList("tw-menu__top");
+                    top.Add(text);
+                    var sideLabel = new Label(side ?? "") { name = $"toolwin-dd-{_name}-{i}-side", pickingMode = PickingMode.Ignore };
+                    sideLabel.AddToClassList("tw-menu__side");
+                    top.Add(sideLabel);
+                    body.Add(top);
+                    var noteLabel = new Label(note ?? "") { name = $"toolwin-dd-{_name}-{i}-note", pickingMode = PickingMode.Ignore };
+                    noteLabel.AddToClassList("tw-menu__note");
+                    body.Add(noteLabel);
+                    item.Add(body);
+                }
                 item.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Escape) { Close(); Button.Focus(); e.StopPropagation(); } });
                 _menu.Add(item);
                 if (!off && (first == null || i == _chosen)) first = item;
+            }
+            if (_foot != null)
+            {
+                var foot = new Label(_foot) { name = $"toolwin-dd-{_name}-foot", pickingMode = PickingMode.Ignore };
+                foot.AddToClassList("tw-menu__foot");
+                _menu.Add(foot);
             }
             // Over the window, just under the button, as wide as it (a quiet one as wide as it needs); placed once the
             // button has its layout (a menu opened the frame the window appears waits a frame, hidden).
             _menu.style.visibility = Visibility.Hidden;
             _host.Add(_menu);
             _menu.RegisterCallback<GeometryChangedEvent>(_ => Place());   // its own size, once laid out, settles which way it opens
+            _menu.schedule.Execute(Place).Every(100);   // and it follows its button when the window under it is laid out again
             Place();
             _host.panel?.visualTree.RegisterCallback<PointerDownEvent>(Outside, TrickleDown.TrickleDown);
             if (Button.focusController?.focusedElement == Button) first?.Focus();

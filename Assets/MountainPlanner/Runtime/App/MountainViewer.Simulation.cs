@@ -695,6 +695,13 @@ namespace MountainPlanner.App
                 case SimEventType.MountainClosed: Hud.Toast("The mountain is closed"); break;
                 // TM-06 v3 / TM-08 v2 / TM-14 v2: every skip works at any time, so the only refusal left is a skip already running.
                 case SimEventType.CommandRejected when e.Detail == (ushort)SimRefusal.SkipNotAllowed: Hud.Toast("A skip is already running"); break;
+                // Task 4.37 (SN-22 v7, GO-09 v3): a push the worker turned away, and a push that is done.
+                case SimEventType.CommandRejected when e.Detail == (ushort)SimRefusal.PushNeedsSnow:
+                    Hud.Toast("Not pushed: a High push needs more snow, enough for a line down the whole run"); break;
+                case SimEventType.CommandRejected when e.Detail == (ushort)SimRefusal.PushNothingToMove:
+                    Hud.Toast("Not pushed: there is no deep snow to move"); break;
+                case SimEventType.PushFinished:
+                    Hud.Toast(PushFinishedLine(e.Entity, e.Value)); _groomForce = true; break;
                 // Only the player's own skips toast: scripted runs (the lapse's stills) skip quietly.
                 case SimEventType.SkipStarted when _playerSkip: Hud.Toast($"Skipping to {SkipLabel(e.Value)}…"); break;
                 case SimEventType.SkipFinished when _playerSkip: _playerSkip = false; Hud.Toast($"Skipped to {SkipLabel(e.Value)}"); break;

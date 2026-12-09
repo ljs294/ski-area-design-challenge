@@ -47,7 +47,9 @@ namespace MountainPlanner.UI
         /// <summary>A trail's setting or priority (one undoable SetTrailGrooming); null or why not.</summary>
         public Func<ulong, GroomSetting?, GroomPriority?, string> GroomTrailChosen;
         /// <summary>Tonight's order for a trail (Till, Push, Skip): straight to the worker; null or why not.</summary>
-        public Func<ulong, GroomOrder, string> GroomOrderChosen;
+        /// <remarks>Task 4.37: a Push order carries its level; None puts the trail back in Groom.</remarks>
+        public Func<ulong, GroomOrder, PushLevel, string> GroomOrderChosen;
+        readonly Dictionary<ulong, ToolDropdown> _groomPushMenus = new Dictionary<ulong, ToolDropdown>();
         /// <summary>Buy, sell, fit the tiller, pin a shift's crews (a count, or −1 for Autopilot): undoable; null or why not.</summary>
         public Func<GroomerModel, GroomerDrive, string> GroomerBuyChosen;
         public Func<int, string> GroomerSellChosen;
@@ -276,6 +278,7 @@ namespace MountainPlanner.UI
             var m = _groomModel ?? GroomingTabModel.Build(null, 0, null, null, GroomCrews.AllAuto, null, _groomLast, 0);
             foreach (var d in _groomDropdowns) d.Close();
             _groomDropdowns.Clear();
+            _groomPushMenus.Clear();
             _groomSubLine.Clear();
             var sub = Seg("grooming-tabs", ("Trails", !_groomEquip, null, () => SetGroomEquip(false)), ("Equipment", _groomEquip, null, () => SetGroomEquip(true)));
             sub.RemoveFromClassList("lift-sched__seg");
@@ -303,7 +306,7 @@ namespace MountainPlanner.UI
         void FillGroomTrails(GroomingTabModel m)
         {
             _groomStripHead.Clear();
-            var view = Seg("grooming-view", ("Tonight", !_groomLast, null, () => SetGroomLast(false)), ("Last night", _groomLast, null, () => SetGroomLast(true)));
+            var view = Seg("grooming-view", (m.Outlook ? "Next 24 h" : "Tonight", !_groomLast, null, () => SetGroomLast(false)), ("Last night", _groomLast, null, () => SetGroomLast(true)));
             view.RemoveFromClassList("lift-sched__seg");
             view.AddToClassList("gr-seg");
             view.AddToClassList("gr-seg--mini");
@@ -326,7 +329,7 @@ namespace MountainPlanner.UI
             _groomTools.Clear();
             if (m.Empty && m.Rows.Count == 0) { _groomTable.Clear(); return; }
             (string, bool, string, Action) F(GroomFilter f, string word) => ($"{word}  {m.CountFor(f)}", _groomFilter == f, null, () => { _groomFilter = f; FillGrooming(); });
-            var filt = Seg("grooming-filter", F(GroomFilter.Tonight, _groomLast ? "Last night" : "Tonight"), F(GroomFilter.Needs, "Needs you"), F(GroomFilter.All, "All"), F(GroomFilter.Never, "Never"));
+            var filt = Seg("grooming-filter", F(GroomFilter.Tonight, _groomLast ? "Last night" : m.Outlook ? "Next 24 h" : "Tonight"), F(GroomFilter.Needs, "Needs you"), F(GroomFilter.All, "All"), F(GroomFilter.Never, "Never"));
             filt.RemoveFromClassList("lift-sched__seg");
             filt.AddToClassList("gr-seg");
             filt.AddToClassList("gr-seg--mini");
@@ -346,10 +349,11 @@ namespace MountainPlanner.UI
             }
             var head = GrRow(true);
             head.Add(Col(Cell("", "gr-head"), 0, 18));
-            head.Add(Col(Cell("Trail", "gr-head"), 1.3f));
-            head.Add(Col(Cell("Grooming", "gr-head"), 0.95f));
-            head.Add(Col(Cell("Priority", "gr-head"), 0.62f));
-            head.Add(Col(Cell(_groomLast ? "Last night" : "Tonight", "gr-head"), 1.2f));
+            head.Add(Col(Cell("Trail", "gr-head"), TrailCol));
+            head.Add(Col(Cell("Mode", "gr-head"), 0, ModeWidth));
+            head.Add(Col(Cell("Grooming", "gr-head"), SetCol));
+            head.Add(Col(Cell("Priority", "gr-head"), 0.55f));
+            head.Add(Col(Cell(_groomLast ? "Last night" : m.Outlook ? "Next 24 h" : "Tonight", "gr-head"), WhatCol));
             head.Add(Col(Cell("h", "gr-head", true), 0, 34));
             _groomTable.Add(head);
             var rows = new ScrollView(ScrollViewMode.Vertical);
@@ -376,8 +380,18 @@ namespace MountainPlanner.UI
         void RunGroomFix(GroomingTabModel.Need need)
         {
             if (need.Fix == GroomFix.Buy) { SetGroomEquip(true); OpenBuyCard(need.BuyModel); return; }
+            if (need.Fix == GroomFix.Equip) { SetGroomEquip(true); return; }
+            if (need.Fix == GroomFix.ChoosePush)
+            {
+                // The levels are the trail's own menu: show its row and open it there.
+                ulong row = need.Row;
+                _groomFilter = GroomFilter.All;
+                FillGrooming();
+                _root.schedule.Execute(() => { if (_groomPushMenus.TryGetValue(row, out var menu)) menu.Show(); });
+                return;
+            }
             if (need.Fix != GroomFix.Order) return;
-            string problem = GroomOrderChosen?.Invoke(need.Row, need.Order);
+            string problem = GroomOrderChosen?.Invoke(need.Row, need.Order, PushLevel.High);
             if (problem != null) { Toast(problem); return; }
             _groomDismissed.Add(need.Key);
             Toast($"{need.Name}: {(need.Order == GroomOrder.Push ? "a push" : "a till")} ordered for tonight; its setting stays yours");
@@ -394,25 +408,38 @@ namespace MountainPlanner.UI
             n.EnableInClassList("gr-n--bad", r.NeedSeverity == GroomSeverity.Bad);
             n.EnableInClassList("gr-n--warn", r.NeedSeverity == GroomSeverity.Warn);
             row.Add(Col(n, 0, 18));
-            row.Add(Col(Cell(r.Symbol.Length > 0 ? $"{r.Symbol}  {r.Name}" : r.Name, "gr-cell"), 1.3f));
+            row.Add(Col(Cell(r.Symbol.Length > 0 ? $"{r.Symbol}  {r.Name}" : r.Name, "gr-cell"), TrailCol));
             ulong id = r.Id;
-            var set = new ToolDropdown("grooming-set-" + id, _root.Q("hud"), true, i => ChooseGroomTrail(id, GroomingTabModel.SettingAt(i), null));
-            set.Set(GroomingTabModel.SettingNames, GroomingTabModel.SettingIndex(r.Setting));
-            set.Button.tooltip = GroomingTabModel.SettingTips[GroomingTabModel.SettingIndex(r.Setting)];
-            set.Button.EnableInClassList("gr-dd--set", r.Setting != GroomSetting.Autopilot && r.Setting != GroomSetting.Never);
-            _groomDropdowns.Add(set);
-            row.Add(Col(set.Button, 0.95f));
+            row.Add(Col(GroomModeCell(r, "grooming", _groomDropdowns, false), 0, ModeWidth));
+            if (r.InPush)
+            {
+                // GO-14 v5: its grooming setting waits while it is pushed.
+                var closed = Cell(r.PushCell, "gr-cell");
+                closed.name = "grooming-closed-" + id;
+                closed.AddToClassList("gr-cell--lead");
+                closed.tooltip = $"A trail in Push is closed to guests until the push is done; then it goes back to {r.SettingName}";
+                row.Add(Col(closed, SetCol));
+            }
+            else
+            {
+                var set = new ToolDropdown("grooming-set-" + id, _root.Q("hud"), true, i => ChooseGroomTrail(id, GroomingTabModel.SettingAt(i), null));
+                set.Set(GroomingTabModel.SettingNames, GroomingTabModel.SettingIndex(r.Setting));
+                set.Button.tooltip = GroomingTabModel.SettingTips[GroomingTabModel.SettingIndex(r.Setting)];
+                set.Button.EnableInClassList("gr-dd--set", r.Setting != GroomSetting.Autopilot && r.Setting != GroomSetting.Never);
+                _groomDropdowns.Add(set);
+                row.Add(Col(set.Button, SetCol));
+            }
             var pri = new ToolDropdown("grooming-prio-" + id, _root.Q("hud"), true, i => ChooseGroomTrail(id, null, GroomingTabModel.PriorityAt(i)));
             pri.Set(GroomingTabModel.PriorityNames, GroomingTabModel.PriorityIndex(r.Priority));
             pri.Button.tooltip = GroomingTabModel.PriorityTips[GroomingTabModel.PriorityIndex(r.Priority)];
             pri.Button.EnableInClassList("gr-dd--set", r.Priority != GroomPriority.Normal);
             _groomDropdowns.Add(pri);
-            row.Add(Col(pri.Button, 0.62f));
+            row.Add(Col(pri.Button, 0.55f));
             var what = Cell(r.What, "gr-cell");
             what.EnableInClassList("gr-cell--lead", r.WhatSeverity == GroomSeverity.Quiet);
             what.EnableInClassList("gr-warn", r.WhatSeverity == GroomSeverity.Warn);
             what.EnableInClassList("gr-bad", r.WhatSeverity == GroomSeverity.Bad);
-            row.Add(Col(what, 1.2f));
+            row.Add(Col(what, WhatCol));
             var h = Cell(r.Hours, "gr-cell", true);
             h.AddToClassList("mono");
             row.Add(Col(h, 0, 34));
@@ -424,6 +451,87 @@ namespace MountainPlanner.UI
                 if (_trailRows.ContainsKey(id)) OpenTrailCard(id);
             });
             return row;
+        }
+
+        const float ModeWidth = 110;
+
+        /// <summary>
+        /// Task 4.37 (GO-14 v5; the mockup's grModeSeg): Groom or Push, one or the other. Push opens the three levels, each
+        /// with its hours and what it leaves; High is greyed while the snow can't make a line down the whole run.
+        /// </summary>
+        VisualElement GroomModeCell(GroomingTabModel.Row r, string prefix, List<ToolDropdown> keep, bool card)
+        {
+            ulong id = r.Id;
+            string name = r.Name;
+            var cell = new VisualElement { name = $"{prefix}-mode-{id}" };
+            cell.AddToClassList("gr-mode");
+            cell.EnableInClassList("gr-mode--card", card);
+            var groom = new Button(() => { if (r.InPush) ChooseGroomMode(id, name); }) { name = $"{prefix}-mode-groom-{id}" };
+            groom.AddToClassList("gr-mode__opt");
+            groom.EnableInClassList("gr-mode__opt--on", !r.InPush);
+            groom.Add(RadioDot(!r.InPush));
+            var word = new Label("Groom") { pickingMode = PickingMode.Ignore };
+            word.AddToClassList("gr-mode__word");
+            groom.Add(word);
+            groom.tooltip = r.InPush ? "Back to Groom: the push stops where it is" : "Groomed by its setting";
+            cell.Add(groom);
+
+            var order = GroomingTabModel.PushOrder;
+            var names = new string[order.Length];
+            var sides = new string[order.Length];
+            var notes = new string[order.Length];
+            var off = new bool[order.Length];
+            int chosen = -1;
+            for (int i = 0; i < order.Length; i++)
+            {
+                names[i] = GroomingTabModel.PushNames[(int)order[i]];
+                bool mine = r.InPush && r.Level == order[i];
+                sides[i] = mine ? $"~{GroomingTabModel.Hs(r.PushMin[(int)order[i]])} h left" : r.PushSide(order[i]);
+                notes[i] = r.PushNote(order[i]);
+                off[i] = !mine && r.PushRefused(order[i]);
+                if (mine) chosen = i;
+            }
+            var push = new ToolDropdown($"{prefix}-push-{id}", _root.Q("hud"), true, i => ChoosePushLevel(id, name, order[i]));
+            if (card) _trailCardPushMenu = push;
+            push.Set(names, chosen, off, "Push");
+            push.SetDetail(sides, notes, GroomingTabModel.PushClosedNote);
+            push.Button.AddToClassList("gr-mode__opt");
+            push.Button.AddToClassList("gr-mode__push");
+            push.Button.EnableInClassList("gr-mode__opt--on", r.InPush);
+            push.Button.Insert(0, RadioDot(r.InPush));
+            bool can = r.InPush || r.CanPush;
+            push.Button.SetEnabled(can);
+            push.Button.tooltip = !can ? "Nothing to push: no deep snow to move"
+                : r.InPush ? "Being pushed: closed until it is done. Choose another level here."
+                : $"Choose a push: {r.PushRange()} by level. The trail is closed until it is done.";
+            keep.Add(push);
+            if (!card) _groomPushMenus[id] = push;
+            cell.Add(push.Button);
+            return cell;
+        }
+
+        static VisualElement RadioDot(bool on)
+        {
+            var dot = new RadioMark();   // ring and dot as one shape: they cannot sit off centre
+            dot.AddToClassList("gr-radio");
+            dot.EnableInClassList("gr-radio--on", on);
+            return dot;
+        }
+
+        void ChoosePushLevel(ulong id, string name, PushLevel level)
+        {
+            string problem = GroomOrderChosen?.Invoke(id, GroomOrder.Push, level);
+            Toast(problem ?? $"{name}: {GroomingTabModel.PushNames[(int)level]} push. Closed until the groomers finish it");
+            GroomingRefreshWanted?.Invoke();
+            if (_trailCardGroom != null) FillTrailCard();
+        }
+
+        void ChooseGroomMode(ulong id, string name)
+        {
+            string problem = GroomOrderChosen?.Invoke(id, GroomOrder.None, PushLevel.High);
+            Toast(problem ?? $"{name}: back in Groom");
+            GroomingRefreshWanted?.Invoke();
+            if (_trailCardGroom != null) FillTrailCard();
         }
 
         void ChooseGroomTrail(ulong id, GroomSetting? setting, GroomPriority? priority)
@@ -835,7 +943,7 @@ namespace MountainPlanner.UI
             _legendBody.Add(LegendRow(GroomMapBad, false, "Not reached", ""));
             _legendBody.Add(LegendRow(GroomMapIdle, false, _groomLast ? "Not groomed" : "Nothing tonight", ""));
             _legendBody.Add(LegendRow(GroomMapNever, false, "Never", ""));
-            _legendBody.Add(Note("Hover a block on the night strip to find its trail."));
+            _legendBody.Add(Note("Hover a block on the strip to find its trail."));
             ShowLegend();
         }
 
@@ -858,6 +966,7 @@ namespace MountainPlanner.UI
 
         VisualElement _trailCardGroom;
         readonly List<ToolDropdown> _trailCardGroomMenus = new List<ToolDropdown>();
+        ToolDropdown _trailCardPushMenu;   // the card's Push menu (captures open it)
 
         void FillTrailGrooming(TrailRow t)
         {
@@ -882,24 +991,39 @@ namespace MountainPlanner.UI
             k.AddToClassList("lift-sched__k");
             k.AddToClassList("gr-card__k");
             row2.Add(k);
-            var names = new string[GroomingTabModel.SettingNames.Length + 2];
-            Array.Copy(GroomingTabModel.SettingNames, names, GroomingTabModel.SettingNames.Length);
-            names[names.Length - 2] = "Skip tonight";
-            names[names.Length - 1] = "Push tonight";
-            var off = new bool[names.Length];
-            off[names.Length - 1] = row == null || !row.CanPush;
-            var set = new ToolDropdown("trail-card-grooming-set", _root.Q("hud"), false, i =>
+            // Task 4.37: Groom or Push on the card too (the mockup's grCardBlock2); "Push tonight" is gone.
+            if (row != null)
             {
-                if (i < GroomingTabModel.SettingNames.Length) { ChooseGroomTrail(id, GroomingTabModel.SettingAt(i), null); FillTrailCard(); return; }
-                var order = i == names.Length - 2 ? GroomOrder.Skip : GroomOrder.Push;
-                string problem = GroomOrderChosen?.Invoke(id, order);
-                Toast(problem ?? (order == GroomOrder.Skip ? "Skipped tonight; its setting stays" : "A push ordered for tonight; its setting stays"));
-                GroomingRefreshWanted?.Invoke();
-            });
-            set.Set(names, GroomingTabModel.SettingIndex(g.Value.Setting), off);
-            set.Button.AddToClassList("gr-card__dd");
-            _trailCardGroomMenus.Add(set);
-            row2.Add(set.Button);
+                row2.Add(GroomModeCell(row, "trail-card", _trailCardGroomMenus, true));
+                _trailCardGroom.Add(row2);
+                row2 = new VisualElement();
+                row2.AddToClassList("lift-sched__row");
+                row2.AddToClassList("gr-card__pair");
+            }
+            if (row != null && row.InPush)
+            {
+                var pushed = new Label($"Being pushed · {GroomingTabModel.PushNames[(int)row.Level]}") { name = "trail-card-grooming-pushed" };
+                pushed.AddToClassList("gr-card__dd");
+                pushed.AddToClassList("gr-card__pushed");
+                row2.Add(pushed);
+            }
+            else
+            {
+                var names = new string[GroomingTabModel.SettingNames.Length + 1];
+                Array.Copy(GroomingTabModel.SettingNames, names, GroomingTabModel.SettingNames.Length);
+                names[names.Length - 1] = "Skip tonight";
+                var set = new ToolDropdown("trail-card-grooming-set", _root.Q("hud"), false, i =>
+                {
+                    if (i < GroomingTabModel.SettingNames.Length) { ChooseGroomTrail(id, GroomingTabModel.SettingAt(i), null); FillTrailCard(); return; }
+                    string problem = GroomOrderChosen?.Invoke(id, GroomOrder.Skip, PushLevel.High);
+                    Toast(problem ?? "Skipped tonight; its setting stays");
+                    GroomingRefreshWanted?.Invoke();
+                });
+                set.Set(names, GroomingTabModel.SettingIndex(g.Value.Setting));
+                set.Button.AddToClassList("gr-card__dd");
+                _trailCardGroomMenus.Add(set);
+                row2.Add(set.Button);
+            }
             var pri = new ToolDropdown("trail-card-grooming-prio", _root.Q("hud"), false, i => { ChooseGroomTrail(id, null, GroomingTabModel.PriorityAt(i)); FillTrailCard(); });
             pri.Set(GroomingTabModel.PriorityNames, GroomingTabModel.PriorityIndex(g.Value.Priority));
             pri.Button.AddToClassList("gr-card__dd");
@@ -921,14 +1045,21 @@ namespace MountainPlanner.UI
             return r;
         }
 
+        /// <summary>The trail table's shares of its width: the Grooming column holds "Closed · Medium" whole (owner 2026-12-08).</summary>
+        const float TrailCol = 1.12f, SetCol = 0.95f, WhatCol = 1.45f;
+
         static VisualElement Col(VisualElement e, float grow, float width = 0)
         {
-            e.AddToClassList("gr-col");
-            e.style.flexGrow = grow;
-            e.style.flexShrink = grow > 0 ? 1 : 0;
-            e.style.flexBasis = width > 0 ? width : 0;
-            if (width > 0) e.style.width = width;
-            return e;
+            // The column is a plain box holding the cell, so every row's columns are the same width whatever is in
+            // them (a dropdown's padding made its column wider than a label's: owner 2026-12-08, rows not aligned).
+            var c = new VisualElement { pickingMode = PickingMode.Ignore };
+            c.AddToClassList("gr-col");
+            c.style.flexGrow = grow;
+            c.style.flexShrink = grow > 0 ? 1 : 0;
+            c.style.flexBasis = width > 0 ? width : 0;
+            if (width > 0) c.style.width = width;
+            c.Add(e);
+            return c;
         }
 
         static Label Cell(string text, string classes, bool numeric = false)
@@ -1032,6 +1163,35 @@ namespace MountainPlanner.UI
 
         /// <summary>Opens a groomer's card or a model's buy card (tests and captures).</summary>
         public void OpenGroomerCardFor(int number) => OpenGroomerCard(number);
+
+        /// <summary>-uicapture (task 4.37): opens the push levels of the first listed trail with deep snow: one that may
+        /// take all three levels, or (<paramref name="thin"/>) one whose High needs more snow.</summary>
+        public void OpenPushMenuForCapture(bool thin)
+        {
+            if (_groomModel == null) return;
+            foreach (var r in _groomModel.RowsFor(_groomFilter))
+            {
+                if (r.InPush || !r.CanPush || r.PushRefused(PushLevel.High) != thin) continue;
+                if (_groomPushMenus.TryGetValue(r.Id, out var menu)) _groom.schedule.Execute(() => menu.Show()).StartingIn(150);   // after the rows are laid out
+                return;
+            }
+        }
+
+        /// <summary>-uicapture (task 4.37): the trail card of the first listed trail that is in Push, or that has deep snow
+        /// to push (its level menu open).</summary>
+        public void OpenGroomTrailCardForCapture(bool inPush)
+        {
+            if (_groomModel == null) return;
+            foreach (var r in _groomModel.RowsFor(GroomFilter.All))
+            {
+                if (r.InPush != inPush || (!inPush && (!r.CanPush || r.PushRefused(PushLevel.High)))) continue;
+                OpenTrailCard(r.Id);
+                SetTrailCardMoreForTest(true);
+                if (!inPush)
+                    _groom.schedule.Execute(() => _trailCardPushMenu?.Show()).StartingIn(250);
+                return;
+            }
+        }
         public void OpenGroomerBuyCardFor(GroomerModel model) => OpenBuyCard(model);
     }
 }

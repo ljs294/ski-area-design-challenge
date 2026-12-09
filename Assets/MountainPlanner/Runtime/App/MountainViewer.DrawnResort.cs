@@ -27,6 +27,14 @@ namespace MountainPlanner.App
 
         static bool DrawnLegsWanted(string[] args) => Array.IndexOf(args, "-drawnresort") >= 0 || Array.IndexOf(args, "-drawnpathonly") >= 0;
 
+        /// <summary>Task 4.37, dev only: <c>-drawnonly &lt;run name&gt;</c> builds that run of the drawn resort alone (null: all of it).</summary>
+        static string DrawnOnly()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, "-drawnonly");
+            return i >= 0 && i + 1 < args.Length ? args[i + 1].Replace('_', ' ') : null;   // Elk_Ridge: no quoting through the launchers
+        }
+
         /// <summary>Builds the drawn resort into the session's design once its earthwork is primed; the benchmark and captures wait for it.</summary>
         IEnumerator BuildDrawnResort()
         {
@@ -36,7 +44,7 @@ namespace MountainPlanner.App
             var heights = _edits.Pipeline.Heights;
             var report = DrawnResort.Build(_edits.History, _edits.Earthwork, heights.Source, heights.Lattice, _resort.Frame,
                                            id => LiftTypes.Measured(LiftType.Of(id), Lifts),
-                                           gondola: Array.IndexOf(Environment.GetCommandLineArgs(), "-drawngondola") >= 0);   // task 4.24 PR B
+                                           gondola: Array.IndexOf(Environment.GetCommandLineArgs(), "-drawngondola") >= 0, only: DrawnOnly());   // task 4.24 PR B
             double buildMs = clock.Elapsed.TotalMilliseconds;
             while (!_edits.Applying.IsCompleted) yield return null;
             // The built models rebuild only once edits aren't busy (UpdateBuiltWork), so stop holding EditsBusy here; the

@@ -28,7 +28,8 @@ namespace MountainPlanner.UI.Hud
     public enum GroomBlockKind : byte { Push, Till, Warn, Bad, Transit }
 
     /// <summary>A needs-you row's one-click fix.</summary>
-    public enum GroomFix : byte { None, Order, Buy }
+    /// <remarks>Task 4.37: ChoosePush opens the trail's push levels; Equip goes to the Equipment page (the crews).</remarks>
+    public enum GroomFix : byte { None, Order, Buy, ChoosePush, Equip }
 
     /// <summary>
     /// Task 4.25 PR B (GO-08): Analysis › Grooming as words and figures, built from the snapshot's <see cref="GroomView"/>
@@ -85,8 +86,39 @@ namespace MountainPlanner.UI.Hud
             /// <summary>Whether it has work tonight (the Tonight filter), its setting is Never, and its place in the order of work.</summary>
             public bool Tonight, Never;
             public int Order;
-            /// <summary>Whether a push makes sense for it tonight (whales or a thin strip): the trail card's Push tonight.</summary>
-            public bool CanPush;
+            /// <summary>Task 4.37 (GO-14 v5): the trail is in Push (closed until its push is done), at which level, begun
+            /// before its snow cured, and whether nobody can work it as things stand.</summary>
+            public bool InPush, PushGreen, PushStuck;
+            public PushLevel Level;
+            /// <summary>Per <see cref="PushLevel"/>: the minutes a push would take (in Push: what is left of the one in hand)
+            /// and the share of the run's length it leaves with a line (−1: nothing to move).</summary>
+            public readonly int[] PushMin = new int[3];
+            public readonly int[] PushLine = { -1, -1, -1 };
+            /// <summary>What it goes back to when the push is done ("Autopilot").</summary>
+            public string SettingName = "";
+            /// <summary>Whether there is deep snow a push could move, at any level.</summary>
+            public bool CanPush => PushLine[0] >= 0 || PushLine[1] >= 0 || PushLine[2] >= 0;
+            /// <summary>SN-22 v7: High is refused while the snow can't make a line down the whole run; Light and Medium
+            /// only when there is nothing to move.</summary>
+            public bool PushRefused(PushLevel l) => PushLine[(int)l] < 0 || (l == PushLevel.High && PushLine[(int)l] < 100);
+            /// <summary>The level menu's right-hand word: "~4.5 h", "needs more snow" or "nothing to push".</summary>
+            public string PushSide(PushLevel l) => PushLine[(int)l] < 0 ? "nothing to push" : PushRefused(l) ? "needs more snow" : $"~{Hs(PushMin[(int)l])} h";
+            /// <summary>The level menu's second line: what the level does and what it leaves.</summary>
+            public string PushNote(PushLevel l) => PushRefused(l) ? PushWhat[(int)l] : $"{PushWhat[(int)l]}. Leaves {PushEnds(l)}.";
+            public string PushEnds(PushLevel l)
+            {
+                int line = PushLine[(int)l];
+                return line >= 100 ? (l == PushLevel.High ? "the whole run at an even depth" : "a line down the whole run") : $"a line down {Math.Max(0, line)} % of the run: the rest stays as it is";
+            }
+            /// <summary>"2 to 9 h": the shortest and the longest push it could take, over the levels it may have.</summary>
+            public string PushRange(string join = " to ")
+            {
+                int lo = int.MaxValue, hi = -1;
+                for (int l = 0; l < 3; l++) if (!PushRefused((PushLevel)l)) { lo = Math.Min(lo, PushMin[l]); hi = Math.Max(hi, PushMin[l]); }
+                return hi < 0 ? "" : lo == hi ? $"{Hs(lo)} h" : $"{Hs(lo)}{join}{Hs(hi)} h";
+            }
+            /// <summary>The Grooming cell of a trail in Push ("Closed · Medium").</summary>
+            public string PushCell => $"Closed · {PushNames[(int)Level]}";
             /// <summary>The trail card's line ("Groomed 3 AM · tonight on Groomer 2").</summary>
             public string CardLine;
         }
@@ -184,6 +216,19 @@ namespace MountainPlanner.UI.Hud
         /// <summary>The strip: its length, the swing's end, the night's end and the opening (minutes from its start).</summary>
         public int StripEnd = 900, SwingEnd = 480, NightEnd = 840, Opens = 870;
         public bool DayShift;
+        /// <summary>
+        /// GO-14 v6 (task 4.37, R7): the strip, the budget and the rows show the next 24 hours of the crews set, from
+        /// now: the shifts inside them are <see cref="Segs"/> (minutes from now), and <see cref="StripEnd"/> is 1,440.
+        /// </summary>
+        public bool Outlook;
+        public sealed class Seg
+        {
+            public int From, To, Shift;
+            public string Label;
+            /// <summary>Bit i: the strip's lane i has a crew in this shift.</summary>
+            public uint Lanes;
+        }
+        public readonly List<Seg> Segs = new List<Seg>();
         public string SwingLabel = "", NightLabel = "", OpensLabel = "", StripNote = "";
         public readonly List<(int Minute, string Label)> Ticks = new List<(int, string)>();
         public readonly List<Lane> Lanes = new List<Lane>();
@@ -201,6 +246,14 @@ namespace MountainPlanner.UI.Hud
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         public static string H(int minutes) => (minutes / 60.0).ToString("F1", Inv);
+        /// <summary>Hours as the push levels say them: "2", "4.5".</summary>
+        public static string Hs(int minutes) => (minutes / 60.0).ToString("0.#", Inv);
+
+        /// <summary>Task 4.37: the push levels in the order the menu lists them, and their words by <see cref="PushLevel"/>.</summary>
+        public static readonly PushLevel[] PushOrder = { PushLevel.Light, PushLevel.Medium, PushLevel.High };
+        public static readonly string[] PushNames = { "High", "Medium", "Light" };
+        public static readonly string[] PushWhat = { "Hauls snow the length of the run", "Spreads the piles into the run nearby", "Smooths the piles where they are" };
+        public const string PushClosedNote = "Closed to guests until the push is done.";
         public static string Usd(long v) => "$" + (Math.Round(v / 10.0) * 10).ToString("#,0", Inv);
 
         /// <summary>"5 PM", "4:30 PM" for a minute of the day (any minute; it wraps).</summary>
@@ -267,7 +320,15 @@ namespace MountainPlanner.UI.Hud
                     Mix((long)v.Job[k] | ((long)v.State[k] << 8) | ((long)v.LastState[k] << 16) | ((long)v.Groomer[k] << 24));
                     Mix(((long)v.StartMin[k] << 32) ^ ((long)(ushort)v.EndMin[k] << 16) ^ (ushort)v.NeedMin[k]);
                     Mix(v.Lane[k]);
+                    Mix(v.Push[k] | ((long)v.PushTime[k * 3] << 8) | ((long)v.PushTime[k * 3 + 1] << 16) | ((long)v.PushTime[k * 3 + 2] << 24)
+                        | ((long)v.PushLine[k * 3] << 32) | ((long)v.PushLine[k * 3 + 1] << 40) | ((long)v.PushLine[k * 3 + 2] << 48));
                 }
+                Mix(v.OutOn ? 1 : 0); Mix(v.OutMore ? 1 : 0); Mix(v.OutZeroAbsMin); Mix(v.OutSegCount); Mix(v.OutCount);
+                Mix(v.OutWantMin); Mix(v.OutFitMin); Mix(v.OutTillShortMin); Mix(v.OutPushCarryMin); Mix(v.OutCostUsd);
+                for (int s = 0; s < v.OutSegCount && s < GroomView.MaxOutSegs; s++)
+                    Mix(v.OutSegShift[s] | ((long)v.OutSegCrews[s] << 8) | ((long)(ushort)v.OutSegFrom[s] << 16) | ((long)(ushort)v.OutSegTo[s] << 32) ^ ((long)v.OutSegLanes[s] << 20));
+                for (int i = 0; i < GroomView.MaxOut && v.OutOn; i++)
+                    Mix(v.OutLane[i] | ((long)v.OutFlags[i] << 8) | ((long)(ushort)v.OutFrom[i] << 16) | ((long)(ushort)v.OutTo[i] << 32) | ((long)(ushort)v.OutTrail[i] << 48) ^ ((long)v.OutLeft[i] << 5));
                 Mix(v.GroomerCount);
                 for (int g = 0; g < v.GroomerCount && g < v.Number.Length; g++)
                 {
@@ -289,6 +350,10 @@ namespace MountainPlanner.UI.Hud
             public int Start = -1, End = -1, Need, Short, Since = -1, LastGot;
             public int Groomer, LastGroomer;
             public bool Task, Warned;
+            public bool InPush, PushGreen, PushStuck;
+            public PushLevel Level;
+            public readonly int[] PushMin = new int[3];
+            public readonly int[] PushLine = { -1, -1, -1 };
         }
 
         static int Rank(GroomRowState s) => s switch
@@ -387,6 +452,14 @@ namespace MountainPlanner.UI.Hud
                 if (Rank(v.LastState[k]) > Rank(a.LastState)) a.LastState = v.LastState[k];
                 if (v.Job[k] == GroomJob.Push || (v.Job[k] == GroomJob.Till && a.Job == GroomJob.None)) a.Job = v.Job[k];
                 if (v.Job[k] != GroomJob.None) a.Task = true;
+                if (v.InPush(k)) { a.InPush = true; a.Level = v.PushLevelOf(k); a.PushGreen |= v.PushGreen(k); a.PushStuck |= v.PushStuck(k); }
+                for (int l = 0; l < 3; l++)
+                {
+                    int line = v.PushLinePercent(k, (PushLevel)l);
+                    if (line < 0) continue;
+                    a.PushMin[l] += v.PushMinutes(k, (PushLevel)l);
+                    a.PushLine[l] = a.PushLine[l] < 0 ? line : Math.Min(a.PushLine[l], line);   // a trail of several runs: its shortest line
+                }
                 a.Need += v.NeedMin[k];
                 if (v.StartMin[k] >= 0 && (a.Start < 0 || v.StartMin[k] < a.Start)) { a.Start = v.StartMin[k]; a.Groomer = v.Groomer[k]; }
                 if (v.EndMin[k] >= 0) a.End = Math.Max(a.End, v.EndMin[k]);
@@ -536,6 +609,15 @@ namespace MountainPlanner.UI.Hud
                 m.Needs.Add(need);
                 needOf[r] = need;
             }
+            // Review round 2, R2-G2: a trail in Push that nobody can work stays closed, so it says so first.
+            for (int r = 0; r < agg.Length && !lastNight; r++)
+            {
+                if (!agg[r].InPush || !agg[r].PushStuck) continue;
+                string head = "In Push and closed, but nobody can work it: ";
+                if (fleet == 0) AddNeed(r, GroomSeverity.Bad, head + "you have no groomer.", "Buy a groomer", GroomFix.Buy, GroomOrder.None, GroomerModel.S800, false, "ps:" + trails[r].Id);
+                else if (agg[r].State == GroomRowState.NoRoute) AddNeed(r, GroomSeverity.Bad, head + "no trail leads a groomer there.", null, GroomFix.None, GroomOrder.None, 0, false, "ps:" + trails[r].Id);
+                else AddNeed(r, GroomSeverity.Bad, head + "no crew is set on any shift.", "Set the crews", GroomFix.Equip, GroomOrder.None, 0, false, "ps:" + trails[r].Id);
+            }
             if (!m.Empty)
             {
                 for (int r = 0; r < agg.Length; r++)
@@ -574,11 +656,12 @@ namespace MountainPlanner.UI.Hud
                     {
                         case GroomWarningKind.WhalesBlockOpening:
                             agg[r].Warned = true;
-                            AddNeed(r, GroomSeverity.Warn, "Whales keep it closed. A push clears them, tonight or on tomorrow's day shift.", "Order a push", GroomFix.Order, GroomOrder.Push, 0, true, key);
+                            AddNeed(r, GroomSeverity.Warn, $"Deep snow in piles keeps it closed. {PushTakes(agg[r])}", "Choose a push", GroomFix.ChoosePush, GroomOrder.Push, 0, true, key);
                             break;
                         case GroomWarningKind.TooBare:
                             agg[r].Warned = true;
-                            AddNeed(r, GroomSeverity.Warn, "Too thin to till. A push fills the thin strip.", "Push tonight", GroomFix.Order, GroomOrder.Push, 0, true, key);
+                            if (CanPushAny(agg[r])) AddNeed(r, GroomSeverity.Warn, $"Too thin to till. {PushTakes(agg[r])}", "Choose a push", GroomFix.ChoosePush, GroomOrder.Push, 0, true, key);
+                            else AddNeed(r, GroomSeverity.Warn, "Too thin to till, and no deep snow to push: it needs more snow.", null, GroomFix.None, GroomOrder.None, 0, true, key);
                             break;
                         case GroomWarningKind.PowderHeld:
                             AddNeed(r, GroomSeverity.Warn, "Left for new snow nights running; its moguls are growing.", "Groom it tonight", GroomFix.Order, GroomOrder.Till, 0, true, key);
@@ -602,12 +685,24 @@ namespace MountainPlanner.UI.Hud
                 var s = lastNight ? a.LastState : a.State;
                 row.Tonight = (!lastNight && a.Task) || s == GroomRowState.NotReached || s == GroomRowState.Partial || s == GroomRowState.PitchSkipped || s == GroomRowState.TooBare ||
                               s == GroomRowState.Planned || s == GroomRowState.Done;
-                row.CanPush = a.Warned || s == GroomRowState.TooBare || a.Job == GroomJob.Push;
+                row.InPush = a.InPush; row.PushGreen = a.PushGreen; row.PushStuck = a.PushStuck; row.Level = a.Level;
+                row.SettingName = SettingNames[SettingIndex(t.Setting)];
+                for (int l = 0; l < 3; l++) { row.PushMin[l] = a.PushMin[l]; row.PushLine[l] = a.PushLine[l]; }
+                if (a.InPush) row.Tonight = true;
                 (row.What, row.WhatSeverity) = lastNight ? LastWhat(a, fleet) : TonightWhat(a, fleet, m.SwingEnd, m.DayShift, v);
+                if (!lastNight && a.InPush && a.PushStuck)
+                    (row.What, row.WhatSeverity) = (fleet == 0 ? "No groomer" : a.State == GroomRowState.NoRoute ? "No way there" : "No crew", GroomSeverity.Bad);
+                else if (!lastNight && !a.InPush && !a.Task && a.State == GroomRowState.None && row.CanPush && row.PushRange().Length > 0)
+                    (row.What, row.WhatSeverity) = ($"Deep snow · {row.PushRange("–")}", GroomSeverity.Quiet);
                 row.Hours = !lastNight && a.Need > 0 ? H(a.Need) : lastNight && a.LastGot > 0 ? H(a.LastGot) : "";
                 row.Order = a.Start >= 0 ? a.Start : (row.Tonight ? 100_000 : 200_000) + r;
                 if (needOf.TryGetValue(r, out var need)) { row.Need = need.Number; row.NeedSeverity = need.Severity; }
                 row.CardLine = CardLineOf(a, v, secondOfDay, m.SwingEnd, m.DayShift);
+                if (!lastNight && a.InPush)
+                    row.CardLine = $"Closed to guests while it is pushed. {PushNames[(int)a.Level]} push: about {Hs(a.PushMin[(int)a.Level])} h left, leaves {row.PushEnds(a.Level)}. " +
+                                   (a.PushStuck ? "Nobody can work it yet. " : "") + $"Then it goes back to {row.SettingName}.";
+                else if (!lastNight && row.CanPush && row.PushRange().Length > 0)
+                    row.CardLine += $". It has deep snow in piles: a push takes {row.PushRange()} by level; the trail is closed until it is done.";
                 m.Rows.Add(row);
             }
             m.Rows.Sort((x, y) =>
@@ -719,7 +814,142 @@ namespace MountainPlanner.UI.Hud
             if (v != null && v.AnyClosed && fleet > 0) m.DayColumn = true;
             m.CrewsPinned = m.Shifts[0].Pinned || m.Shifts[1].Pinned || m.Shifts[2].Pinned;
             m.CrewsLine = m.CrewsPinned ? "Crews: set by you" : "Crews: Auto staffs just enough";
+            if (!lastNight && v != null && fleet > 0 && v.OutOn && !v.OutMore && v.OutSegCount > 0) ApplyOutlook(m, v, trails, rowOfK, n, p);
             return m;
+        }
+
+        static readonly string[] ShiftNames = { "Swing", "Night", "Day" };
+
+        /// <summary>
+        /// GO-14 v6 (task 4.37, R7; owner 2026-12-06: "the budget graphic should show the crews you have chosen over the
+        /// next 24 hours"): the strip, the budget line and the rows' plan column from the view's next 24 hours, in place
+        /// of tonight's. (The needs-you list, the Equipment page and the trail card keep the plan in hand.)
+        /// </summary>
+        static void ApplyOutlook(GroomingTabModel m, GroomView v, IReadOnlyList<GroomTrailInfo> trails, IReadOnlyList<int> rowOfK, int n, Pacing p)
+        {
+            int zero = v.OutZeroAbsMin, crewed = 0, crewedMin = 0;
+            m.Outlook = true; m.DayShift = false; m.Preview = false;
+            m.StripEnd = 1440; m.NightEnd = 1440; m.SwingEnd = 0; m.Opens = 0;
+            m.SwingLabel = ""; m.NightLabel = ""; m.OpensLabel = ""; m.HeaderShort = "";
+            m.Segs.Clear(); m.Ticks.Clear();
+            var open = new int[m.Lanes.Count];
+            for (int s = 0; s < v.OutSegCount && s < GroomView.MaxOutSegs; s++)
+            {
+                int a = Math.Max(0, (int)v.OutSegFrom[s]), b = Math.Min(1440, (int)v.OutSegTo[s]), shift = Math.Min(2, (int)v.OutSegShift[s]), c = v.OutSegCrews[s];
+                if (b <= a) continue;
+                string name = ShiftNames[shift];
+                m.Segs.Add(new Seg { From = a, To = b, Shift = shift, Lanes = v.OutSegLanes[s],
+                                     Label = b - a >= 240 ? $"{name} {c} crew{(c == 1 ? "" : "s")}" : b - a >= 100 ? name : "" });
+                crewed = Math.Max(crewed, c);
+                for (int g = 0; g < open.Length && g < 32; g++)
+                {
+                    if ((v.OutSegLanes[s] >> g & 1) == 0) continue;
+                    int len = g < v.Drive.Length && v.Drive[g] == GroomerDrive.Electric ? Math.Min(b - a, p.GroomElectricMinutes) : b - a;
+                    open[g] += len; crewedMin += len;
+                }
+                // the next opening: the first night shift that ends inside the 24 hours
+                if (shift == 1 && m.Opens == 0 && b + p.GroomNightEndsBeforeOpenMinutes < 1440) m.Opens = b + p.GroomNightEndsBeforeOpenMinutes;
+            }
+            if (m.Opens > 0) m.OpensLabel = "Opens";
+            m.Ticks.Add((0, "Now"));
+            for (int t = (zero / 60 + 1) * 60; t - zero < 1440 - 40; t += 60)
+                if ((t / 60) % 3 == 0 && t - zero > 70 && (m.Opens == 0 || t - zero < m.Opens - 110 || t - zero > m.Opens + 40)) m.Ticks.Add((t - zero, Hour(t)));
+
+            // the lanes' blocks and each trail's hours, from the pieces
+            foreach (var lane in m.Lanes) lane.Blocks.Clear();
+            int rows = trails.Count, drive = 0;
+            var got = new int[rows]; var left = new int[rows]; var first = new int[rows]; var done = new int[rows];
+            var has = new bool[rows]; var push = new bool[rows]; var who = new uint[rows];
+            for (int r = 0; r < rows; r++) first[r] = int.MaxValue;
+            for (int i = 0; i < v.OutCount && i < GroomView.MaxOut; i++)
+            {
+                int g = v.OutLane[i], k = v.OutTrail[i], a = Math.Max(0, (int)v.OutFrom[i]), b = Math.Min(1440, (int)v.OutTo[i]);
+                if (k < 0)
+                {
+                    if (g >= m.Lanes.Count || b <= a) continue;
+                    drive += b - a;
+                    m.Lanes[g].Blocks.Add(new Block { Name = "", Start = a, End = b, Kind = GroomBlockKind.Transit,
+                                                      Tip = $"Transit · {b - a} min · {Hour(zero + a)}–{Hour(zero + b)} · driving the trails" });
+                    continue;
+                }
+                int r = k < n ? rowOfK[k] : -1;
+                if (r < 0 || r >= rows) continue;
+                bool isPush = (v.OutFlags[i] & 1) != 0;
+                has[r] = true; push[r] |= isPush; left[r] += Math.Max(0, (int)v.OutLeft[i]);
+                if (g >= m.Lanes.Count || b <= a) continue;
+                got[r] += b - a; first[r] = Math.Min(first[r], a); done[r] = Math.Max(done[r], b); who[r] |= 1u << g;
+                string name = trails[r].Name ?? "Trail";
+                m.Lanes[g].Blocks.Add(new Block { Row = trails[r].Id, Name = name, Start = a, End = b, Kind = isPush ? GroomBlockKind.Push : GroomBlockKind.Till,
+                                                  Tip = $"{name} · {(isPush ? "Push" : "Till")} · {H(b - a)} h · {Hour(zero + a)}–{Hour(zero + b)}" });
+            }
+            for (int g = 0; g < m.Lanes.Count; g++)
+            {
+                int used = 0;
+                foreach (var b in m.Lanes[g].Blocks) used += b.End - b.Start;
+                m.Lanes[g].Hours = used == 0 && open[g] > 0 ? "Idle" : open[g] == 0 ? "No crew" : $"{H(used)} of {H(open[g])} h";
+            }
+
+            // the rows' plan column
+            var rowOf = new Dictionary<ulong, int>();
+            for (int r = 0; r < rows; r++) rowOf[trails[r].Id] = r;
+            foreach (var row in m.Rows)
+            {
+                if (!rowOf.TryGetValue(row.Id, out int r)) continue;
+                if (!has[r])
+                {
+                    if (row.What == "Nothing tonight") row.What = "Nothing planned";
+                    row.CardLine = row.CardLine.Replace(" · nothing tonight", " · nothing in the next 24 h");
+                    continue;
+                }
+                string names = "";
+                for (int g = 0; g < m.Lanes.Count && g < 32; g++) if ((who[r] >> g & 1) != 0) names += (names.Length > 0 ? ", " : "") + "G" + m.Lanes[g].Number;
+                row.Tonight = true;
+                row.Hours = H(got[r] + left[r]);
+                row.Order = got[r] > 0 ? first[r] : 100_000 + r;
+                if (row.InPush && row.PushStuck) continue;   // "No crew", "No groomer", "No way there" stand
+                if (push[r])
+                    (row.What, row.WhatSeverity) = got[r] == 0 ? ("No hours yet", GroomSeverity.Warn)
+                                                 : left[r] > 0 ? ($"{names} · {H(left[r])} h carries on", GroomSeverity.None)
+                                                 : ($"{names} · by {Hour(zero + done[r])}", GroomSeverity.None);
+                if (!row.InPush)
+                {
+                    // the trail card's line says the same 24 hours as the table (it said "tonight")
+                    int cut = row.CardLine.IndexOf(" · ", StringComparison.Ordinal), more = row.CardLine.IndexOf(". It has deep snow", StringComparison.Ordinal);
+                    string head = cut >= 0 ? row.CardLine.Substring(0, cut) : row.CardLine, tail = more >= 0 ? row.CardLine.Substring(more) : "";
+                    string plan = got[r] == 0 ? "no groomer has the hours" : left[r] > 0 ? $"{names}, short by {H(left[r])} h" : $"{names} by {Hour(zero + done[r])}";
+                    row.CardLine = $"{head} · next 24 h: {plan}{tail}";
+                }
+                if (push[r]) { }
+                else
+                    (row.What, row.WhatSeverity) = got[r] == 0 ? ("No equipment available", GroomSeverity.Bad)
+                                                 : left[r] > 0 ? ($"Short by {H(left[r])} h", GroomSeverity.Warn)
+                                                 : ($"{names} · by {Hour(zero + done[r])}", GroomSeverity.None);   // (short: the column holds it whole)
+            }
+            m.Rows.Sort((x, y) =>
+            {
+                if ((x.Need > 0) != (y.Need > 0)) return x.Need > 0 ? -1 : 1;
+                if (x.Need > 0) return x.Need.CompareTo(y.Need);
+                if (x.Never != y.Never) return x.Never ? 1 : -1;
+                return x.Order.CompareTo(y.Order);
+            });
+            m.TonightCount = 0;
+            foreach (var r in m.Rows) if (r.Need > 0 || r.Tonight) m.TonightCount++;
+
+            // the budget line and the strip's header
+            int carry = Math.Max(0, v.OutPushCarryMin), wont = Math.Max(0, v.OutTillShortMin);
+            m.GroomMin = Math.Max(0, v.OutFitMin); m.DriveMin = drive; m.UsedMin = m.GroomMin + drive; m.CrewedMin = crewedMin;
+            m.ShortMin = wont + carry; m.WorkMin = m.UsedMin + m.ShortMin;
+            m.Budget = $"Next 24 h · {H(m.WorkMin)} h of work · {H(m.UsedMin)} h fits";
+            m.BudgetWarn = wont > 0;
+            m.BudgetRest = (wont > 0 ? $"{H(wont)} h of tilling won't" : carry == 0 && m.WorkMin > 0 ? "all of it" : "") +
+                           (carry > 0 ? (wont > 0 ? " · " : "") + $"{H(carry)} h of pushing carries on" : "");
+            m.BudgetCost = $"≈ {Usd(v.OutCostUsd)}";
+            m.BudgetTip = $"The crews you have set, over the next 24 hours: {H(m.GroomMin)} h grooming and pushing and {H(m.DriveMin)} h driving between the runs" +
+                          (wont > 0 ? $", and {H(wont)} h of tilling that no groomer can fit in: crew another shift or buy a groomer" : "") +
+                          (carry > 0 ? $", and {H(carry)} h of pushing that carries on after them" : "") +
+                          $". The crews are out {H(m.CrewedMin)} h in all.";
+            m.BudgetShown = true;
+            m.Header = $"Next 24 h · from {Hour(zero)} · {crewed} groomer{(crewed == 1 ? "" : "s")} out";
         }
 
         static string Who(Agg a, GroomView v, int swingEnd, bool day)
@@ -736,6 +966,21 @@ namespace MountainPlanner.UI.Hud
         }
 
         /// <summary>About how many nights a push takes at tonight's hours (SN-23 v6: it carries over, with no nightly cap).</summary>
+        static bool CanPushAny(Agg a) => a.PushLine[0] >= 0 || a.PushLine[1] >= 0 || a.PushLine[2] >= 0;
+
+        /// <summary>"A push takes 2 to 9 h by level; the trail is closed until it is done."</summary>
+        static string PushTakes(Agg a)
+        {
+            int lo = int.MaxValue, hi = -1;
+            for (int l = 0; l < 3; l++)
+            {
+                if (a.PushLine[l] < 0 || (l == (int)PushLevel.High && a.PushLine[l] < 100)) continue;
+                lo = Math.Min(lo, a.PushMin[l]); hi = Math.Max(hi, a.PushMin[l]);
+            }
+            string takes = hi < 0 ? "A push spreads them" : lo == hi ? $"A push takes about {Hs(lo)} h" : $"A push takes {Hs(lo)} to {Hs(hi)} h by level";
+            return takes + "; the trail is closed until it is done.";
+        }
+
         static int PushNights(Agg a)
         {
             int tonight = Math.Max(1, a.Need - a.Short);

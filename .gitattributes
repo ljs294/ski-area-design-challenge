@@ -84,5 +84,6 @@ TestData/formats/v14-sim/** -text
 TestData/formats/v15-sim/** -text
 TestData/formats/v16-sim/** -text
 TestData/formats/v17-sim/** -text
+TestData/formats/v18-sim/** -text
 TestData/formats/v2-package/** -text
 TestData/formats/v3-package/** -text

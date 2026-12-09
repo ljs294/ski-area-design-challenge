@@ -36,6 +36,72 @@ namespace MountainPlanner.App
             return (feet, at);
         }
 
+        static float? _whaleRowWanted;
+
+        /// <summary>Task 4.37, <c>-whalerow &lt;feet apart&gt;</c> (with <c>-paintwhale</c>): a whale every so many feet down the whole
+        /// of the spot's trail, as a row of guns leaves an early-season run. The upper half of the run gets the height asked,
+        /// the lower half 60 % of it (a run is rarely made evenly). 0: one whale.</summary>
+        internal static float WhaleRowFeet => _whaleRowWanted ??= ReadWhaleRow();
+
+        static float ReadWhaleRow()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, "-whalerow");
+            if (i < 0) return 0;
+            return i + 1 < args.Length && float.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? Mathf.Clamp(f, 50, 1000) : 150;
+        }
+
+        System.Collections.Generic.List<(Vector2 At, float Feet)> _paintRow;
+        int _paintNext;
+
+        /// <summary>The row's spots: the trail under <paramref name="centre"/>, its centre line each <paramref name="apartFeet"/>.</summary>
+        System.Collections.Generic.List<(Vector2 At, float Feet)> WhaleRow(TrailSnowLayout layout, Vector2 centre, float feet, float apartFeet, out int middle)
+        {
+            var row = new System.Collections.Generic.List<(Vector2 At, float Feet)>();
+            middle = 0;
+            const float cell = SurfaceGrid.CellMetres;
+            int i = Mathf.FloorToInt((centre.x - layout.OriginXMm / 1000f) / cell), j = Mathf.FloorToInt((centre.y - layout.OriginYMm / 1000f) / cell);
+            int block = i < 0 || j < 0 || i >= layout.GridWidth || j >= layout.GridHeight ? -1 : layout.BlockOf(j * layout.GridWidth + i);
+            int t = -1;
+            for (int d = 0, per = layout.BlockCells; block >= 0 && d < per && t < 0; d++) t = layout.Owner[block * per + (per / 2 + d) % per];
+            if (t < 0) { row.Add((centre, feet)); return row; }
+            int lo = int.MaxValue, hi = int.MinValue;
+            for (int f = 0; f < layout.FineCells; f++)
+                if (layout.Owner[f] == t) { lo = Math.Min(lo, layout.AlongMm[f]); hi = Math.Max(hi, layout.AlongMm[f]); }
+            int apart = (int)(apartFeet * 304.8f), count = Math.Max(1, (hi - lo) / apart);
+            var best = new int[count];
+            var cost = new long[count];
+            for (int k = 0; k < count; k++) { best[k] = -1; cost[k] = long.MaxValue; }
+            for (int f = 0; f < layout.FineCells; f++)
+            {
+                if (layout.Owner[f] != t) continue;
+                int k = (layout.AlongMm[f] - lo) / apart;
+                if (k < 0 || k >= count) continue;
+                long c = Math.Abs(layout.AlongMm[f] - (lo + apart / 2 + (long)k * apart)) + Math.Abs(layout.LateralMm[f]);
+                if (c < cost[k]) { cost[k] = c; best[k] = f; }
+            }
+            var at = new System.Collections.Generic.List<Vector2>();
+            for (int k = 0; k < count; k++)
+            {
+                if (best[k] < 0) continue;
+                layout.CentreMm(best[k], out long xm, out long ym);
+                at.Add(new Vector2(xm / 1000f, ym / 1000f));
+            }
+            if (at.Count == 0) { row.Add((centre, feet)); return row; }
+            var s = _resort.Surface;
+            bool firstIsTop = s.HeightAt(at[0].x, at[0].y) >= s.HeightAt(at[at.Count - 1].x, at[at.Count - 1].y);
+            bool upperOnly = Array.IndexOf(Environment.GetCommandLineArgs(), "-whaleupper") >= 0;
+            for (int k = 0; k < at.Count; k++)
+            {
+                bool upper = firstIsTop ? k < (at.Count + 1) / 2 : k >= at.Count / 2;
+                // -whaleupper: whales on the upper half only, so a push has to carry snow down the run.
+                if (!upper && upperOnly) continue;
+                row.Add((at[k], upper ? feet : Mathf.Max(1, feet * 0.6f)));
+            }
+            middle = upperOnly ? (firstIsTop ? row.Count - 1 : 0) : at.Count / 2;
+            return row;
+        }
+
         bool _paintSent, _paintReported;
         float _paintModelledMetres;
 
@@ -56,6 +122,34 @@ namespace MountainPlanner.App
             {
                 _paintSent = _paintReported = true;
                 Debug.LogWarning("[PaintWhale] NOT painted: no trail square has trail all round it");
+                return;
+            }
+            if (WhaleRowFeet > 0)
+            {
+                // Task 4.37: the row, a paint a whale; a paint the worker's queue has no room for goes next frame.
+                int middle = 0;
+                _paintRow ??= WhaleRow(layout, centre, feet, WhaleRowFeet, out middle);
+                if (_paintNext == 0) { WhaleCentre = _paintRow[middle].At; WhaleAim = Downhill(_paintRow[middle].At); }
+                for (; _paintNext < _paintRow.Count; _paintNext++)
+                {
+                    var (spot, high) = _paintRow[_paintNext];
+                    var down = Downhill(spot);
+                    var set = GunWhale.Settings.Stick20;
+                    set.CapMetres = high * 0.3048;
+                    var from = spot - down * (float)(set.ThrowMetres / 2);
+                    GunWhale pile = null;
+                    for (int nights = 1; nights <= 30; nights++)
+                    {
+                        pile = GunWhale.Build(from.x, from.y, down.x, down.y, nights, Pacing.Default.SeedDensity, set);
+                        if (pile.PeakMetres >= set.CapMetres * 0.99) break;
+                    }
+                    if (!_sim.Send(SimCommand.Of(SimCommandKind.PaintSnow, 0, ToPaint(pile)))) return;
+                    _paintModelledMetres = Mathf.Max(_paintModelledMetres, (float)pile.PeakMetres);
+                    Debug.Log(FormattableString.Invariant($"[PaintWhale] row {_paintNext + 1} of {_paintRow.Count}: ({spot.x:F0}, {spot.y:F0}) at {s_height(spot):F0} m, cap {high:F1} ft, {pile.MadeCm3 / 1e6:F0} m³ of water"));
+                }
+                _paintSent = true;
+                Debug.Log(FormattableString.Invariant($"[PaintWhale] a row of {_paintRow.Count} whales every {WhaleRowFeet:F0} ft; the view's whale is at ({WhaleCentre.Value.x:F0}, {WhaleCentre.Value.y:F0})"));
+                StartCoroutine(PaintReport());
                 return;
             }
             var aim = Downhill(centre);
@@ -81,6 +175,8 @@ namespace MountainPlanner.App
                       "the drawn peak follows once its tiles are up");
             StartCoroutine(PaintReport());
         }
+
+        float s_height(Vector2 at) => _resort.Surface.HeightAt(at.x, at.y);
 
         /// <summary>The whale's 3 ft squares as a paint: water depth (µm) a square, its corner in design mm.</summary>
         static SimSnowPaint ToPaint(GunWhale whale)
