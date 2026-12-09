@@ -1,0 +1,71 @@
+# Task 4.37, the owner's review pictures of a High push in early season: one run of the drawn resort alone (-drawnonly
+# Lower_Timbers), mid November, bare ground, a row of gun whales down it (-paintwhale 13 -whalerow 150: 13 ft on the upper
+# half, 8 ft on the lower). Played by -winterweek after -simto 11-15; the run is put in Push the same morning.
+view -500,-500,1500,320,22
+
+at +0 10:00
+caption Whales only, before the push
+shot 0-before-side whale,whale,90,270,14
+shot 0-before-wide whale,whale,260,270,24
+shot 0-before-mid whale,whale,480,270,45
+shot 0-before-mid-depth whale,whale,480,270,45 depth
+shot 0-before-upper -1070,-1220,420,270,45
+shot 0-before-upper-depth -1070,-1220,420,270,45 depth
+shot 0-before-lower -540,-1510,420,270,45
+shot 0-before-lower-depth -540,-1510,420,270,45 depth
+push high
+
+at +1 12:00
+caption High push: day 1
+shot 1-side whale,whale,90,270,14
+shot 1-wide whale,whale,260,270,24
+shot 1-mid whale,whale,480,270,45
+shot 1-mid-depth whale,whale,480,270,45 depth
+shot 1-upper -1070,-1220,420,270,45
+shot 1-upper-depth -1070,-1220,420,270,45 depth
+shot 1-lower -540,-1510,420,270,45
+shot 1-lower-depth -540,-1510,420,270,45 depth
+
+at +2 12:00
+caption High push: day 2
+shot 2-side whale,whale,90,270,14
+shot 2-wide whale,whale,260,270,24
+shot 2-mid whale,whale,480,270,45
+shot 2-mid-depth whale,whale,480,270,45 depth
+shot 2-upper -1070,-1220,420,270,45
+shot 2-upper-depth -1070,-1220,420,270,45 depth
+shot 2-lower -540,-1510,420,270,45
+shot 2-lower-depth -540,-1510,420,270,45 depth
+
+at +3 12:00
+caption High push: day 3
+shot 3-side whale,whale,90,270,14
+shot 3-wide whale,whale,260,270,24
+shot 3-mid whale,whale,480,270,45
+shot 3-mid-depth whale,whale,480,270,45 depth
+shot 3-upper -1070,-1220,420,270,45
+shot 3-upper-depth -1070,-1220,420,270,45 depth
+shot 3-lower -540,-1510,420,270,45
+shot 3-lower-depth -540,-1510,420,270,45 depth
+
+at +4 12:00
+caption High push: day 4
+shot 4-side whale,whale,90,270,14
+shot 4-wide whale,whale,260,270,24
+shot 4-mid whale,whale,480,270,45
+shot 4-mid-depth whale,whale,480,270,45 depth
+shot 4-upper -1070,-1220,420,270,45
+shot 4-upper-depth -1070,-1220,420,270,45 depth
+shot 4-lower -540,-1510,420,270,45
+shot 4-lower-depth -540,-1510,420,270,45 depth
+
+at +6 12:00
+caption High push: day 6
+shot 6-side whale,whale,90,270,14
+shot 6-wide whale,whale,260,270,24
+shot 6-mid whale,whale,480,270,45
+shot 6-mid-depth whale,whale,480,270,45 depth
+shot 6-upper -1070,-1220,420,270,45
+shot 6-upper-depth -1070,-1220,420,270,45 depth
+shot 6-lower -540,-1510,420,270,45
+shot 6-lower-depth -540,-1510,420,270,45 depth

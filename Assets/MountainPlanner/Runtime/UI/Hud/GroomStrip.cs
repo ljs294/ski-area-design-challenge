@@ -68,8 +68,15 @@ namespace MountainPlanner.UI.Hud
             _top.Clear();
             style.height = Bottom + 15;
             if (m == null) { MarkDirtyRepaint(); return; }
-            if (m.SwingLabel.Length > 0) _top.Add((Text(m.SwingLabel, "gr-strip__shift"), m.SwingEnd / 2f));
-            _top.Add((Text(m.NightLabel, "gr-strip__shift"), (m.SwingEnd + m.NightEnd) / 2f));
+            if (m.Outlook)
+            {
+                foreach (var seg in m.Segs) if (seg.Label.Length > 0) _top.Add((Text(seg.Label, "gr-strip__shift"), (seg.From + seg.To) / 2f));
+            }
+            else
+            {
+                if (m.SwingLabel.Length > 0) _top.Add((Text(m.SwingLabel, "gr-strip__shift"), m.SwingEnd / 2f));
+                _top.Add((Text(m.NightLabel, "gr-strip__shift"), (m.SwingEnd + m.NightEnd) / 2f));
+            }
             for (int i = 0; i < m.Lanes.Count; i++)
             {
                 var lane = m.Lanes[i];
@@ -84,7 +91,13 @@ namespace MountainPlanner.UI.Hud
                 Add(name);
                 var hours = Text(lane.Hours, "gr-strip__hours");
                 _placed.Add((hours, -1, i, 1, true));
-                if (!m.LastNight && !m.DayShift)
+                if (m.Outlook)
+                {
+                    // GO-14 v6: a shift this groomer has no crew in says so (where the words fit)
+                    foreach (var seg in m.Segs)
+                        if ((seg.Lanes >> i & 1) == 0 && seg.To - seg.From >= 150) _placed.Add((Text("No crew", "gr-strip__nocrew"), (seg.From + seg.To) / 2, i, 2, false));
+                }
+                else if (!m.LastNight && !m.DayShift)
                 {
                     if (!lane.Swing && m.SwingEnd > 0) _placed.Add((Text("No crew", "gr-strip__nocrew"), m.SwingEnd / 2, i, 2, false));
                     if (!lane.Night && m.NightEnd > m.SwingEnd) _placed.Add((Text("No crew", "gr-strip__nocrew"), (m.SwingEnd + m.NightEnd) / 2, i, 2, false));
@@ -207,7 +220,8 @@ namespace MountainPlanner.UI.Hud
             {
                 var lane = _m.Lanes[i];
                 float y = Top + i * LaneH;
-                if (_m.DayShift) Window(0, _m.NightEnd, lane.Day || _m.LastNight);
+                if (_m.Outlook) { foreach (var seg in _m.Segs) Window(seg.From, seg.To, (seg.Lanes >> i & 1) != 0); }
+                else if (_m.DayShift) Window(0, _m.NightEnd, lane.Day || _m.LastNight);
                 else
                 {
                     if (_m.SwingEnd > 0) Window(0, _m.SwingEnd, lane.Swing);
@@ -233,6 +247,12 @@ namespace MountainPlanner.UI.Hud
                     c.a *= b.Kind == GroomBlockKind.Till ? 0.62f : 0.92f;
                     Rect(xa, y + 3.5f, rw, LaneH - 7, c);
                 }
+            }
+            if (_m.Outlook)
+            {
+                for (int s = 1; s < _m.Segs.Count; s++) Line(X(_m.Segs[s].From), Top - 3, X(_m.Segs[s].From), bottom + 2, _label, 0.8f);
+                if (_m.Opens > 0) Line(X(_m.Opens), Top - 3, X(_m.Opens), bottom + 2, _label, 0.8f, 2);
+                return;
             }
             if (!_m.DayShift && _m.SwingEnd > 0) Line(X(_m.SwingEnd), Top - 3, X(_m.SwingEnd), bottom + 2, _label, 0.8f);
             Line(xe, Top - 3, xe, bottom + 2, _label, 0.8f);

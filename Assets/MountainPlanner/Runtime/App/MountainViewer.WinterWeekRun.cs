@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Globalization;
 using System.IO;
+using MountainPlanner.Domain.Snow;
 using MountainPlanner.Presentation;
 using MountainPlanner.Simulation;
 using UnityEngine;
@@ -51,6 +52,7 @@ namespace MountainPlanner.App
             if (movie) Directory.CreateDirectory(frames);
             if (Camera != null) Camera.InputEnabled = false;
             Debug.Log($"[WinterWeek] the eve: {_simClock.Now}, face day {_simNow.FaceDay}, season {_simNow.SeasonNumber} seed {_simNow.SeasonSeed:X16}; {(movie ? "the movie" : "the pictures")} into {folder}");
+            int eveDay = _simNow.FaceDay;
             StartCoroutine(HoldWeekCrowd());
             var view = default(WinterWeek.Pose);
             bool haveView = false;
@@ -65,6 +67,11 @@ namespace MountainPlanner.App
                     case WinterWeek.Kind.Caption:
                         _weekCaption = step.Text.Length > 0 ? step.Text : null;
                         break;
+                    case WinterWeek.Kind.Push:
+                        WeekPush(step.Text);
+                        for (int f = 0; f < 30; f++) yield return null;
+                        LogWeekPush("after the order");
+                        break;
                     case WinterWeek.Kind.View:
                         view = step.Pose;
                         haveView = true;
@@ -72,7 +79,7 @@ namespace MountainPlanner.App
                         break;
                     case WinterWeek.Kind.At:
                     {
-                        long target = step.FaceDay * (long)SimWorld.DayMs + step.SecondOfDay * 1000L;
+                        long target = (step.Relative ? eveDay + step.FaceDay : step.FaceDay) * (long)SimWorld.DayMs + step.SecondOfDay * 1000L;
                         if (_simNow.FaceMs >= target) { Debug.LogWarning($"[WinterWeek] line {step.Line}: already past face day {step.FaceDay} {step.SecondOfDay / 3600:D2}:{step.SecondOfDay / 60 % 60:D2}"); break; }
                         SendSim(SimCommandKind.Resume);
                         SendSim(SimCommandKind.SetSpeed, 4);
@@ -92,6 +99,7 @@ namespace MountainPlanner.App
                         SendSim(SimCommandKind.Pause);
                         for (int f = 0; f < 30 || (_resort.States.TilesWaiting > 0 && f < 600); f++) yield return null;
                         var m = _simNow.WeatherMid;
+                        LogWeekPush("at the stop"); LogWeekTrailProfile();
                         Debug.Log(FormattableString.Invariant($"[WinterWeek] at {_simClock.Now} (face day {_simNow.FaceDay}): mid {m.Temp / 10.0:F1} °F, snow {m.SnowTenthsIn / 10.0:F1} in this hour, ") + FormattableString.Invariant($"gust {m.Gust / 10.0:F0} mph; trails {_simNow.TrailBlocksPowder} of {_simNow.TrailBlocks} squares powder, {_simNow.TrailBlocksGroomed} groomed, ") + FormattableString.Invariant($"{_simNow.TrailPackedPermille / 10}% packed, depth {_simNow.TrailDepthMm / 25.4:F0} in; skiers {_simNow.Guests?.SkierCount ?? 0}, {_skiers?.Drawn ?? 0} drawn"));
                         break;
                     }
@@ -108,6 +116,7 @@ namespace MountainPlanner.App
                         }
                         if (!PlaceWeekCamera(pose)) { Debug.LogError($"[WinterWeek] line {step.Line}: {step.Name} aims at the whale, but none was painted"); break; }
                         if (step.Conditions) SetLayerForCapture(MapLayers.SnowConditions, true);
+                        if (step.Depth) SetLayerForCapture(MapLayers.SnowDepth, true);
                         for (int f = 0; f < 90 || (_resort.States.TilesWaiting > 0 && f < 600); f++) yield return null;
                         LogSnowTypesOnScreen(step.Name);
                         LogCorduroyOnScreen(step.Name);
@@ -123,6 +132,7 @@ namespace MountainPlanner.App
                         yield return null;
                         Debug.Log(FormattableString.Invariant($"[WinterWeek] {step.Name}: {_simClock.Now}, camera {Camera.transform.position}, target {Camera.Target}, ") + FormattableString.Invariant($"skiers {_simNow.Guests?.SkierCount ?? 0}, {_skiers?.Drawn ?? 0} drawn, saved {path}"));
                         if (step.Conditions) SetLayerForCapture(MapLayers.SnowConditions, false);
+                        if (step.Depth) SetLayerForCapture(MapLayers.SnowDepth, false);
                         shots++;
                         break;
                     }
@@ -209,6 +219,102 @@ namespace MountainPlanner.App
             var line = new System.Text.StringBuilder($"[WinterWeek] {tag} trail snow on screen ({ground} ground points):");
             for (int t = 0; t < count.Length; t++)
                 if (count[t] > 0) line.Append(' ').Append((SnowType)t).Append(' ').Append(count[t]);
+            Debug.Log(line.ToString());
+        }
+
+        /// <summary>Task 4.37: the trail the painted whale lies on (its id; 0: none).</summary>
+        ulong WeekWhaleTrail()
+        {
+            var layout = _trailSnowSent;
+            if (layout == null || !WhaleCentre.HasValue) return 0;
+            const float cell = SurfaceGrid.CellMetres;
+            int i = Mathf.FloorToInt((WhaleCentre.Value.x - layout.OriginXMm / 1000f) / cell), j = Mathf.FloorToInt((WhaleCentre.Value.y - layout.OriginYMm / 1000f) / cell);
+            if (i < 0 || j < 0 || i >= layout.GridWidth || j >= layout.GridHeight) return 0;
+            int block = layout.BlockOf(j * layout.GridWidth + i);
+            if (block < 0) return 0;
+            int per = layout.BlockCells, mid = per / 2;
+            for (int d = 0; d < per; d++)
+            {
+                int owner = layout.Owner[block * per + (mid + d) % per];
+                if (owner >= 0) return layout.TrailId[owner];
+            }
+            return 0;
+        }
+
+        int WeekWhaleRow()
+        {
+            ulong id = WeekWhaleTrail();
+            var s = _simNow;
+            if (id == 0 || s == null || !s.TrailsKnown) return -1;
+            for (int k = 0; k < s.TrailCount; k++) if (s.TrailIds[k] == id) return k;
+            return -1;
+        }
+
+        /// <summary><c>push &lt;level&gt;</c>: the player's Push on the whale's trail (SN-22 v6), sent as the Grooming tab would.</summary>
+        void WeekPush(string word)
+        {
+            ulong id = WeekWhaleTrail();
+            if (id == 0 || _sim == null) { Debug.LogError("[WinterWeek] push: no trail under the painted whale"); return; }
+            var level = word == "light" ? PushLevel.Light : word == "medium" ? PushLevel.Medium : PushLevel.High;
+            LogWeekPush("before the order");
+            LogWeekTrailProfile();
+            bool sent = _sim.Send(SimCommand.Of(SimCommandKind.SetGrooming, 1, new SimGroomOrder(id, GroomOrder.Push, level)));
+            Debug.Log($"[WinterWeek] push {word} on {TrailNameAt(WeekWhaleRow())} ({id}): {(sent ? "sent" : "NOT sent")} at {_simClock.Now}");
+        }
+
+        /// <summary>The whale's trail as the Grooming view tells it, and the drawn snow's peak over the ground about the whale.</summary>
+        void LogWeekPush(string when)
+        {
+            int k = WeekWhaleRow();
+            var g = _simNow?.Grooming;
+            if (k < 0 || g == null || !WhaleCentre.HasValue) return;
+            var states = _resort?.States;
+            float peak = 0, sum = 0;
+            int n = 0;
+            var c = WhaleCentre.Value;
+            if (states != null)
+                for (float dz = -60; dz <= 60; dz += 2)
+                    for (float dx = -60; dx <= 60; dx += 2)
+                    {
+                        float h = states.LiftAt(c.x + dx, c.y + dz);
+                        if (h > peak) peak = h;
+                        sum += h; n++;
+                    }
+            string Level(PushLevel l) => FormattableString.Invariant($"{l} {g.PushMinutes(k, l) / 60.0:F1} h line {g.PushLinePercent(k, l)}% {g.PushRefusal(k, l)}");
+            Debug.Log(FormattableString.Invariant($"[WinterWeek] push {when}: {_simClock.Now}; snow {_simNow.TrailLabelAt(k)}, walk {_simNow.TrailWalkFtAt(k)} ft, cover {_simNow.TrailCoverPct[k]}%; in push {g.InPush(k)} (level {g.PushLevelOf(k)}, left {g.PushMinutes(k) / 60.0:F1} h, stuck {g.PushStuck(k)}); ")
+                      + $"{Level(PushLevel.Light)}; {Level(PushLevel.Medium)}; {Level(PushLevel.High)}; "
+                      + FormattableString.Invariant($"drawn snow within 60 m of the whale: peak {peak / 0.0254f:F0} in, mean {(n > 0 ? sum / n : 0) / 0.0254f:F0} in"));
+        }
+
+        /// <summary>Task 4.37: the drawn snow down the middle of the whale's trail, a line each 25 m along it: the mean and
+        /// the least depth of the cells within 3 m of the centre line, and how many of them are which snow type.</summary>
+        void LogWeekTrailProfile()
+        {
+            var layout = _trailSnowSent;
+            var states = _resort?.States;
+            ulong id = WeekWhaleTrail();
+            if (layout == null || states?.Fine == null || id == 0) return;
+            int t = Array.IndexOf(layout.TrailId, id);
+            if (t < 0) return;
+            const int step = 25_000;
+            var sum = new System.Collections.Generic.SortedDictionary<int, (float Sum, float Min, int N, int Powder, int Machine)>();
+            for (int f = 0; f < layout.FineCells; f++)
+            {
+                if (layout.Owner[f] != t || Math.Abs(layout.LateralMm[f]) > 3000) continue;
+                layout.CentreMm(f, out long xm, out long ym);
+                float x = xm / 1000f, z = ym / 1000f, d = states.LiftAt(x, z) / 0.0254f;
+                var st = states.Fine.StateAt(x, z);
+                int key = layout.AlongMm[f] / step;
+                sum.TryGetValue(key, out var a);
+                if (a.N == 0) a.Min = float.MaxValue;
+                a.Sum += d; a.Min = Mathf.Min(a.Min, d); a.N++;
+                if (st.Type == (int)SnowType.P) a.Powder++;
+                if (st.Type == (int)SnowType.MM) a.Machine++;
+                sum[key] = a;
+            }
+            var line = new System.Text.StringBuilder($"[WinterWeek] profile of {TrailNameAt(WeekWhaleRow())} (graded {layout.TrailGraded[t]}, width {layout.TrailWidthMm[t] / 1000} m), per 25 m along: mean in / least in / cells / powder / machine:");
+            foreach (var kv in sum)
+                line.Append(FormattableString.Invariant($" [{kv.Key * 25}m {kv.Value.Sum / kv.Value.N:F0}/{kv.Value.Min:F0}/{kv.Value.N}/{kv.Value.Powder}/{kv.Value.Machine}]"));
             Debug.Log(line.ToString());
         }
 

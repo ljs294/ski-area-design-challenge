@@ -162,6 +162,14 @@ body.solo .frame { border-radius: 0; }
 .hud .tbl.grt .nm svg { flex: none; }
 .hud .tbl.grt .lead { white-space: nowrap; }
 .hud .grmode.c { gap: 16px; font-size: 12.5px; margin: 2px 0 6px; }
+.hud .grmode > span.psh { position: relative; }
+.hud .grmode .car { font-style: normal; font-size: 9px; color: var(--faint); margin-left: -1px; }
+.hud .grmode .amenu { min-width: 268px; cursor: default; background: var(--knock); }
+.hud .grmode .amenu .mi { display: grid; grid-template-columns: 14px 1fr auto; gap: 1px 8px; white-space: normal; color: var(--text); font-weight: 600; }
+.hud .grmode .amenu .mi small { grid-column: 2 / 4; font: 500 11px 'DotFix', 'Overpass'; color: var(--soft); }
+.hud .grmode .amenu .mi.dis { color: var(--faint); }
+.hud .grmode .amenu .mi .lvh { font: 600 11.5px 'DotFix', 'Overpass'; color: var(--soft); }
+.hud .grmode .amenu .mnote { padding: 3px 10px 4px; font: 500 11px 'DotFix', 'Overpass'; color: var(--soft); white-space: normal; }
 .hud .grn.bad { color: var(--neg); }
 .hud .grn.warn { color: var(--warn); }
 .hud .grdd { position: relative; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; white-space: nowrap; color: var(--muted); font: 600 12px 'DotFix', 'Overpass'; cursor: pointer; }
@@ -808,7 +816,7 @@ body.solo .frame { border-radius: 0; }
     <li><b>Water for snowmaking</b> (task 4.14): Toolbox → Snowmaking holds the <b>Water</b> group, and with the tab open the streams and lakes are outlined. <b>Pond</b> (O): click around the water's edge at full pool (the berm goes outside it), Enter or a click on the first point closes the ring; the pool starts at the suggested height (PD-03: Page Up / Page Down move it 1 ft, Shift 10) and <b>Excavation</b> (0–50 ft, <b>[ ]</b>) digs the bowl deeper; the window counts water, depth, berm, cut, fill and balance as you change them, and refuses a ring that crosses itself or a stream, or a berm over 65 ft. <b>Dam</b> (B): click one bank (that height is full pool), then the far bank, which snaps to the same contour within 250 ft; the line must cross one stream; the review gives the stream's width (OpenStreetMap, the default or yours), the reservoir, the embankment, the inflow for the season and the time to fill, and the spillway's bank (PD-07). <b>Lake</b> (L): click a lake and switch it on as a water source; its depth is an estimate you can override. <b>Edit</b> (M) reshapes a pond (drag its points) or opens a dam or lake; <b>Remove</b> (X) takes a pond or dam out and its ground goes back exactly (Ctrl+Z brings it back). Each source's <b>Water now</b> shows its level, what it holds, what comes in and goes out, a <b>Test draw</b> until the guns come (task 4.16) and the days of making left. The <b>Snowmaking network</b> group is task 4.15 (below). States: <code>watertray</code>, <code>pondshore</code>, <code>pondpool</code>, <code>pondberm</code>, <code>damfirst</code>, <code>damreview</code>, <code>damedge</code>, <code>watersource</code>, <code>pondedit</code>, <code>damedit</code>, <code>waterremove</code>.</li>
     <li><b>Snowmaking network</b> (task 4.15): the tab's second group. <b>Pump house</b> (P): click a centre within 150 ft of a pond, dam or lake shore, then the bearing, then review the name, a flattened pad or a level slab, cut and fill, the 1,000 hp pump (85%, held at 600 psi) and the 5,000 cfm compressor. <b>Water line</b> (W): pick the diameter (4–24 in, <b>[ ]</b>), click along the route; it snaps to a pump house, a line (a junction), a hydrant or a pond, and the cursor reads the length, the climb, the pressure at the end, the guns past it that would be short and the velocity, all from Hazen–Williams (C 120) and 2.31 ft of head per psi. The review names it and sets valves (both ends, start, end, none) and hydrants by spacing or by count; spots too steep or taken are skipped and marked. A line that ends in a pond fills it. <b>Inline pump</b> (I): click inside a line; it faces away from the pump house and adds up to 300 psi (250 hp); its card has <b>Flip</b> and On/Off. <b>Snow gun</b> (G): pick 10, 20 or 30 ft stick or a fan gun; each click hooks to the nearest free hydrant within 50 ft by a hose, and a red ring means none is in reach; <b>Fill hydrants</b> puts one on every free hydrant of a line; <b>Select</b> lassoes guns and sets them Auto, On or Off. Guns need 200 psi; the stage (1–5) comes from the wet bulb. Hover any part for a quick card; click it for its full card (pipe with the flow, pressure, friction and velocity where you clicked; hydrant; gun with its shortfall and a fix; pump; pump house). <b>Check</b> (K) lists the problems by number with <b>Show me</b> and a one-click fix, and can run every gun at once; the <b>Pipe pressure</b> info layer colours the pipes on one scale (200 psi a gun's need, amber over 800, red over the 1,000 psi class). After an edit the figures grey out for a moment while the result updates. States: <code>snowtray</code>, <code>snowline</code>, <code>snowlinereview</code>, <code>snowpump</code>, <code>snowhouse</code>, <code>snowgun</code>, <code>snowlasso</code>, <code>snowgunshort</code>, <code>snowpipecard</code>, <code>snowdiag</code>, <code>snowpressure</code>, <code>snowcheck</code>, <code>snowfill</code>, <code>snowstale</code>.</li>
     <li><b>Snowmaking dashboard</b> (task 4.16 commit 4, mockup first; rule SM-08 v2): Analysis › Snowmaking. A summary line (guns making snow, water now, snow tonight, water this season), then three sub-tabs. <b>Trails</b>: a row per trail with guns: Make snow, priority and target set right in the list as on the trail card, how many guns run (or why not), the trail's average depth now, the share of it at its target depth (a target can be None: keep making snow), and the water and hill air its guns draw now. <b>Water and pumps</b>: each source's usable water (above its minimum pool), flow in and out and the runtime left; each pump's flow, the head it adds, its load and its status, and a pump house's compressor use. The summary gives the wet bulb at the base and the summit, the water flow, and the pumping and compressor use. <b>Problems</b>: the network's list, as Check network has it. A row click flies to it. Demo states: <code>sntab</code>, <code>sntabsupply</code>, <code>sntabissues</code>, <code>sntabbare</code>, <code>sntabpick</code>.</li>
-    <li><b>Grooming overhaul</b> (owner 2026-12-06, mockup first; not in the game yet): each trail is in <b>Groom</b> or <b>Push</b>, one or the other, on its row and its card. Only you start a push; the game shows the hours it would take first. A trail in Push is closed, and the swing, night and day crews work it by its priority until its whole width is at the floor depth (an even strip if the snow is short); then it goes back to Groom by itself. The budget bar and the strip show the next 24 hours of the crews you set. Demo states: <code>groom24</code>, <code>groom24needs</code>, <code>groom24card</code>, <code>groom24push</code>.</li>
+    <li><b>Grooming overhaul</b> (owner 2026-12-06, mockup first; not in the game yet): each trail is in <b>Groom</b> or <b>Push</b>, one or the other, on its row and its card. Only you start a push; the game shows the hours it would take first. A trail in Push is closed, and the swing, night and day crews work it by its priority until the push is done; then it goes back to Groom by itself. <b>Three push levels</b> (owner 2026-12-07): Light smooths the piles where they are, Medium spreads them into the run nearby, High evens the whole run; each shows its hours and what it leaves before you choose. High is refused while the snow cannot make a line down the whole run ("needs more snow"); Light and Medium are taken anyway and say how much of the run they leave with a line. No weather warning on a push (owner 2026-12-08). The budget bar and the strip show the next 24 hours of the crews you set. Demo states: <code>groom24</code>, <code>groom24needs</code>, <code>groom24card</code>, <code>groom24push</code>, <code>groom24levels</code>, <code>groom24thin</code>, <code>groom24cardlevels</code>, <code>groom24stuck</code>.</li>
     <li><b>Grooming</b> (task 4.25, mockup first; round 5 reworked the UI, the rules unchanged): Analysis › Grooming, next to Snowmaking, with two sub-tabs. <b>Trails</b>: the night strip runs from the lift stop to the opening, one lane per groomer, with <b>Swing</b> (from the sweep after the lifts stop, 8 h) and <b>Night</b> (to an hour before opening); each lane shows its work in order (solid: Push, by the pile, 800 yd³ a groomer-hour; lighter: Till, by area, 7 acres a groomer-hour), a dashed lane has no crew, and what doesn't fit hangs past 7:00 AM in amber (cut short) and red (not reached). Hover a block for its trail and times (and to find it on the map); click a groomer for its card. <b>Tonight | Last night</b> turns the strip and the list into what happened. The list's filters: <b>Tonight</b> (the trails that need you first, numbered worst first, then the work in order), <b>Needs you</b> (each one's reason and its one-click fix; Autopilot's suggestions, which never change a schedule, have ✕ to dismiss) and <b>Never</b>. Each row's <b>Grooming</b> (Autopilot, Every night, Unless it's snowing, When ordered, Never) and <b>Priority</b> (High, Normal, Low) are menus right there. With the tab open the drawn trails show tonight: amber under one that needs you, red under one not reached, faded with nothing on. <b>Equipment</b> (round 3: simpler): one row a groomer with a crew tick and its hours per shift and the night's total (driving counted), one All groomers row of used of available, and one crews line (Auto staffs just enough, or Set by you with Back to Auto); over both sub-tabs a budget line, tonight's plan in hours of the crews' with a bar, short or spare, and the cost (estimates: operators $32 an hour, swing +10 %, night +20 %, fuel and upkeep $45 a groomer-hour); then the Skogkatt catalogue: the 400 and the 800, each also as a W with a winch (the 800 tills and pushes faster; a W climbs to 100 %). A groomer opens its card (figures, its winch if a W, Fit a wider tiller, Sell); a model opens the buy card (drive, price, Buy; it arrives at once). A trail's card gets one Grooming row: the setting and the priority, its last groom and tonight's job; Skip tonight is in the setting's menu. States: <code>agrooming</code>, <code>groomsuggest</code>, <code>groomfleet</code>, <code>groombuy</code>, <code>groomlast</code>, <code>groomnone</code>, <code>groomcard</code>, <code>groommenu</code>, <code>groompin</code>; under <code>p2</code> add <code>groom</code>.</li>
     <li><b>The trail card, short and long</b> (owner 2026-11-23): the card opens short, its <b>Rating</b>, <b>Length</b>, <b>Vertical</b>, <b>Conditions</b> and the <b>Open</b> switch: what a player checks at a glance. <b>More details ▾</b> unfolds the rest (Average grade, Steepest, Surface, Cover, Snow rating, Snow, Grass, then the Grooming row) and <b>Fewer details ▴</b> folds it again; it stays as the player left it for the next trail they open. States: <code>trailcard</code> (short), <code>trailmore</code> (unfolded).</li>
     <li><b>A trail's grass</b> (task 4.29 PR B, SN-35 to SN-37): a built trail's card gets a <b>Grass</b> line under its snow, Short, Long or Brush and the snow it needs to be Covered (graded 6 in, natural 9 in, plus up to 6 in for tall grass). Mowing (Off or Every autumn) is not on the trail card (owner 2026-11-23); it saves, and a later task gives it a home. States: <code>trailgrass</code> (long), <code>trailgrassbrush</code>, <code>trailgrassmown</code> (short).</li>
@@ -5716,7 +5724,7 @@ body.solo .frame { border-radius: 0; }
   function grAct(a, v) {
     const gr = S.gr, m = (n) => gr.fleet.find((x) => x.n === +n), tr = (name) => (gr.trail[name] = gr.trail[name] || { ...grTr(name) });
     switch (a) {
-      case 'grmode': { const [name, m] = v.split(':'); tr(name).mode = m; log(m === 'push' ? `<span><b>${esc(name)}</b>: in Push. Closed until the groomers finish it</span>` : `<span><b>${esc(name)}</b>: back in Groom</span>`, '#6f675e', true); break; }
+      case 'grmode': { const [name, m, lv] = v.split(':'); tr(name).mode = m; if (lv) tr(name).level = lv; log(m === 'push' ? `<span><b>${esc(name)}</b>: ${GR_LEVELS[grLevel(name)][0]} push. Closed until the groomers finish it</span>` : `<span><b>${esc(name)}</b>: back in Groom</span>`, '#6f675e', true); break; }
       case 'grtab': gr.tab = v; break;
       case 'grview': gr.view = v; break;
       case 'grfilt': gr.filter = v; break;
@@ -5747,20 +5755,30 @@ body.solo .frame { border-radius: 0; }
   // closed, so the swing, night and day crews all work it. R5: by its priority. R6: the hours a push would take show
   // before you choose. R7: the bar and the strip are the next 24 hours of the crews you set.
   // A trail with piles (or too thin to till): the hours its push takes, and the share of its width the snow covers.
-  const GR_PUSH = { 'Lower Ridge': { h: 12, share: 100, d: 'blue' }, 'Moose Run': { h: 7.5, share: 60, d: 'green' }, Bighorn: { h: 4.5, share: 100, d: 'blue' }, 'Upper Cornice': { h: 6.5, share: 100, d: 'black' }, 'Sunrise Traverse': { h: 2.5, share: 45, d: 'green' } };
+  // Three levels (owner 2026-12-07): Light smooths the piles where they are, Medium spreads them into the run nearby,
+  // High evens the whole run. Each has its hours and the share of the run's length it leaves with a line to ski.
+  // High is refused while the snow cannot make a line down the whole run; Light and Medium are taken anyway (2026-12-08).
+  const GR_LEVELS = { light: ['Light', 'Smooths the piles where they are'], medium: ['Medium', 'Spreads them into the run nearby'], high: ['High', 'Hauls snow the length of the run'] };
+  const GR_PUSH = { 'Lower Ridge': { d: 'blue', lv: { light: [4.5, 100], medium: [8, 100], high: [12, 100] } }, 'Moose Run': { d: 'green', lv: { light: [3, 45], medium: [7.5, 60], high: [19, 60] } }, Bighorn: { d: 'blue', lv: { light: [2, 100], medium: [4.5, 100], high: [9, 100] } }, 'Upper Cornice': { d: 'black', lv: { light: [3, 100], medium: [6.5, 100], high: [11, 100] } }, 'Sunrise Traverse': { d: 'green', lv: { light: [2.5, 45], medium: [4, 55], high: [9.5, 55] } } };
+  const GR_LEVEL_DEF = { 'Lower Ridge': 'high', 'Moose Run': 'medium' };
+  const grLevel = (name) => (S.gr.trail[name] && S.gr.trail[name].level) || GR_LEVEL_DEF[name] || 'medium';
+  const grPushH = (name, lv) => GR_PUSH[name].lv[lv || grLevel(name)][0];
+  const grPushLine = (name, lv) => GR_PUSH[name].lv[lv || grLevel(name)][1];
+  const grPushNo = (name, lv) => lv === 'high' && grPushLine(name, lv) < 100;   // needs more snow
+  const grPushRange = (name) => `${grHs(grPushH(name, 'light'))} to ${grHs(grPushH(name, 'high'))} h`;
   const GR_MODE_DEF = { 'Lower Ridge': 'push', 'Moose Run': 'push' };
   const grMode = (name) => (S.gr.trail[name] && S.gr.trail[name].mode) || GR_MODE_DEF[name] || 'groom';
-  const grEnds = (name) => (GR_PUSH[name].share >= 100 ? 'the whole width' : `a strip ${GR_PUSH[name].share} % of its width: not enough snow yet for all of it`);
+  const grEnds = (name, lv) => (grPushLine(name, lv) >= 100 ? ((lv || grLevel(name)) === 'high' ? 'the whole run at an even depth' : 'a line down the whole run') : `a line down ${grPushLine(name, lv)} % of the run: the rest stays as it is`);
   const grHs = (h) => (h % 1 ? h.toFixed(1) : String(h));
   const grWhen = (h) => `${hhmm(h % 24)}${h >= 24 ? ' tomorrow' : ''}`;
   function grTasks2() {
     const rank = { high: 0, normal: 1, low: 2 }, out = [], seen = new Set();
     for (const t of GR_TASKS) {
       seen.add(t.name);
-      if (grMode(t.name) === 'push') out.push({ ...t, job: 'push', h: (GR_PUSH[t.name] || t).h });
+      if (grMode(t.name) === 'push') out.push({ ...t, job: 'push', h: GR_PUSH[t.name] ? grPushH(t.name) : t.h });
       else if (t.job === 'till') out.push(t);   // a trail with piles left in Groom gets no push: the game only says so (R1)
     }
-    for (const n of Object.keys(GR_PUSH)) if (!seen.has(n) && grMode(n) === 'push') out.push({ name: n, d: GR_PUSH[n].d, job: 'push', h: GR_PUSH[n].h });
+    for (const n of Object.keys(GR_PUSH)) if (!seen.has(n) && grMode(n) === 'push') out.push({ name: n, d: GR_PUSH[n].d, job: 'push', h: grPushH(n) });
     return out.map((t, i) => ({ ...t, i })).sort((a, b) => rank[grTr(a.name).prio] - rank[grTr(b.name).prio] || a.i - b.i);
   }
   // The next 24 hours: the crews of each shift (Autopilot's, or pinned), then the tasks in order of work, each piece to
@@ -5797,28 +5815,35 @@ body.solo .frame { border-radius: 0; }
   function grNeeds2(p) {
     if (!S.gr.fleet.length) return [];
     const out = [];
+    const noCrew = Object.values(p.crews).every((c) => !c);
+    for (const r of p.rows) if (r.job === 'push' && noCrew) out.push({ r, sev: 'bad', why: 'In Push and closed, but nobody can work it: no crew is set on any shift.', fix: ['Set the crews', 'grtab', 'equip'] });
     for (const r of p.rows) if (r.job === 'till' && r.state === 'none') out.push({ r, sev: 'bad', why: 'Out of hours: the crews are full for the next 24 h. A trail in Push at a lower priority would free some.', fix: ['Buy a groomer', 'grbuyopen', 'm800'] });
     for (const r of p.rows) if (r.job === 'till' && r.state === 'part') out.push({ r, sev: 'warn', why: `Out of hours after ${grH(r.got)} of ${grH(r.h)} h.` });
     for (const r of p.rows) if (r.state === 'winch' && !S.gr.gone.includes(r.name)) out.push({ r, sev: 'warn', why: 'Its 74 % pitch needs a W (winch) groomer; you have none, so the moguls there grow.', fix: ['Buy a 400 W · $650,000', 'grbuyopen', 'm400w'], x: true });
     for (const n of Object.keys(GR_PUSH)) if (grMode(n) === 'groom' && !S.gr.gone.includes(n)) {
       const id = (GR_TASKS.find((t) => t.name === n) || {}).id;
-      out.push({ r: { name: n, d: GR_PUSH[n].d, id, h: 0, state: 'idle' }, sev: 'warn', why: `Piles from the guns. A push takes about ${grH(GR_PUSH[n].h)} h and leaves ${grEnds(n)}. The trail is closed until it is done.`, fix: ['Switch to Push', 'grmode', `${n}:push`], x: true });
+      out.push({ r: { name: n, d: GR_PUSH[n].d, id, h: 0, state: 'idle' }, sev: 'warn', why: `Deep snow in piles. A push takes ${grPushRange(n)} by level; the trail is closed until it is done.`, fix: ['Choose a push', 'grmenu', `r:${n}:push`], x: true });
     }
     return out;
   }
   function grModeSeg(name, card) {
-    const m = grMode(name), can = !!GR_PUSH[name];
+    const m = grMode(name), can = !!GR_PUSH[name], key = `${card ? 'c' : 'r'}:${name}:push`;
+    let menu = '';
+    if (can && S.gr.menu === key) menu = `<div class="amenu${card ? ' rt' : ''}">${Object.entries(GR_LEVELS).map(([k, [l, what]]) => (grPushNo(name, k)
+      ? `<div class="mi dis" title="Not enough snow yet to make a line down the whole run"><span class="grradio"></span><span>${l}</span><span class="lvh">needs more snow</span><small>${what}</small></div>`
+      : `<div class="mi" data-act="grmode" data-v="${name}:push:${k}"><span class="grradio${m === 'push' && grLevel(name) === k ? ' on' : ''}"></span><span>${l}</span><span class="lvh">~${grHs(grPushH(name, k))} h</span><small>${what}. Leaves ${grEnds(name, k)}.</small></div>`)).join('')}<div class="sepl"></div><div class="mnote">Closed to guests until the push is done.</div></div>`;
     return `<span class="grmode${card ? ' c' : ''}"><span class="${m === 'groom' ? 'on' : ''}" data-act="grmode" data-v="${name}:groom"><i class="grradio${m === 'groom' ? ' on' : ''}"></i>Groom</span>`
-      + `<span class="${m === 'push' ? 'on' : can ? '' : 'dis'}"${can ? ` data-act="grmode" data-v="${name}:push" title="A push takes about ${grH(GR_PUSH[name].h)} h and leaves ${grEnds(name)}. The trail is closed until it is done."` : ' title="Nothing to push: no piles, and deep enough to till"'}><i class="grradio${m === 'push' ? ' on' : ''}"></i>Push</span></span>`;
+      + `<span class="psh ${m === 'push' ? 'on' : can ? '' : 'dis'}"${can ? ` data-act="grmenu" data-v="${key}" title="Choose a push: ${grPushRange(name)} by level. The trail is closed until it is done."` : ' title="Nothing to push: no deep snow to move"'}><i class="grradio${m === 'push' ? ' on' : ''}"></i>Push${menu}</span></span>`;
   }
   function grWhat2(r) {
     const who = () => [...new Set(r.parts.map((b) => b.n))].map((n) => `G${n}`).join(', ');
     if (r.job === 'push') {
+      if (Object.values(grPlan2().crews).every((c) => !c)) return `<span class="st">${lampHtml('#d4513f')}No crew</span>`;
       if (r.state === 'planned') return `<span class="st" title="Done about ${grWhen(r.done)}">${who()} <span class="lead">by ${hhmm(r.done % 24)}</span></span>`;
       if (r.state === 'part') return `<span class="st">${who()} <span class="lead">${grH(r.h - r.got)} h carries on</span></span>`;
       return `<span class="st">${lampHtml('#f0b43c')}No hours yet <span class="lead">waits its turn</span></span>`;
     }
-    if (r.state === 'idle') return `<span class="st"><span class="lead">${GR_PUSH[r.name] ? `Piles · push ~${grHs(GR_PUSH[r.name].h)} h` : 'Nothing planned'}</span></span>`;
+    if (r.state === 'idle') return `<span class="st"><span class="lead">${GR_PUSH[r.name] ? `Deep snow · ${grHs(grPushH(r.name, 'light'))}–${Math.round(grPushH(r.name, 'high'))} h` : 'Nothing planned'}</span></span>`;
     return grWhat(r, false);
   }
   // The strip: 24 hours from the lift stop, a lane per groomer, the three shifts along it.
@@ -5855,8 +5880,8 @@ body.solo .frame { border-radius: 0; }
     return `<svg width="${W}" height="${bot + 15}" class="grsvg">${s}</svg>`;
   }
   function grTrailTable2(p) {
-    const needs = grNeeds2(p), flt = S.gr.filter, cols = 'grid-template-columns:14px minmax(0,1.3fr) 102px minmax(0,0.85fr) minmax(0,0.5fr) minmax(0,1.3fr) 32px';
-    const setCell = (name) => (grMode(name) === 'push' ? `<span class="lead" title="A trail in Push is closed to guests until the push is done; then it goes back to ${GR_SETS[grTr(name).set][0]}">Closed · ~${grHs(GR_PUSH[name].h)} h</span>` : grDD('r', name, 'set'));
+    const needs = grNeeds2(p), flt = S.gr.filter, cols = 'grid-template-columns:14px minmax(0,1.3fr) 102px minmax(0,0.98fr) minmax(0,0.5fr) minmax(0,1.17fr) 32px';
+    const setCell = (name) => (grMode(name) === 'push' ? `<span class="lead" title="A trail in Push is closed to guests until the push is done; then it goes back to ${GR_SETS[grTr(name).set][0]}">Closed · ${GR_LEVELS[grLevel(name)][0]}</span>` : grDD('r', name, 'set'));
     const row = (r, num, sev) => `<div class="r${r.id ? ` arow${S.focus === r.id ? ' on' : ''}${S.rowHover === r.id ? ' hv' : ''}" data-row="${r.id}" data-act="afocus" data-v="${r.id}` : ''}" style="${cols}"><span class="grn ${sev || ''}">${num || ''}</span><span class="nm">${RATING[r.d]}${esc(r.name)}</span><span>${grModeSeg(r.name)}</span><span>${setCell(r.name)}</span><span>${grDD('r', r.name, 'prio')}</span>${grWhat2(r)}<span class="n">${r.h ? grH(r.h) : ''}</span></div>`;
     const why = (it) => `<div class="r why" style="${cols}"><span></span><span style="grid-column:2 / 6">${it.why}</span><span class="fx" style="grid-column:6 / 8">${it.fix ? `<span class="ghost fix" data-act="${it.fix[1]}" data-v="${it.fix[2]}">${it.fix[0]}</span>` : ''}${it.x ? `<span class="ghost" data-act="grgone" data-v="${it.r.name}" title="Dismiss">✕</span>` : ''}</span></div>`;
     const inNeeds = new Set(needs.map((it) => it.r.name));
@@ -5877,9 +5902,9 @@ body.solo .frame { border-radius: 0; }
   function grCardBlock2(name) {
     const row = grPlan2().rows.find((x) => x.name === name), push = grMode(name) === 'push', est = GR_PUSH[name];
     const who = row && row.parts.length ? `Groomer ${[...new Set(row.parts.map((b) => b.n))].join(' and ')}` : '';
-    const hint = push ? `Closed to guests while it is pushed. About ${grH(est.h)} h, to ${grEnds(name)}.${row && row.state === 'planned' ? ` ${who}; done about ${grWhen(row.done)}.` : row && row.state === 'part' ? ` ${who}; ${grH(row.h - row.got)} h carries on past the next 24 h.` : ' No crew hours for it yet.'} Then it goes back to ${GR_SETS[grTr(name).set][0]}.`
-      : `${row ? `Next 24 h: ${GR_JOB[row.job][0]} on ${who || 'no groomer yet'}.` : 'Nothing planned.'}${est ? ` It has piles: a push takes about ${grH(est.h)} h and leaves ${grEnds(name)}; the trail is closed until it is done.` : ''}`;
-    return `<div class="sched" data-ui="trail-card-grooming"><span>Grooming</span>${grModeSeg(name, true)}<div class="grpair">${push ? '<div class="grsel" style="cursor:default;color:var(--soft);white-space:nowrap">Being pushed</div>' : grDD('c', name, 'set')}${grDD('c', name, 'prio')}</div>
+    const hint = push ? `Closed to guests while it is pushed. ${GR_LEVELS[grLevel(name)][0]} push: about ${grH(grPushH(name))} h, leaves ${grEnds(name)}.${row && row.state === 'planned' ? ` ${who}; done about ${grWhen(row.done)}.` : row && row.state === 'part' ? ` ${who}; ${grH(row.h - row.got)} h carries on past the next 24 h.` : ' No crew hours for it yet.'} Then it goes back to ${GR_SETS[grTr(name).set][0]}.`
+      : `${row ? `Next 24 h: ${GR_JOB[row.job][0]} on ${who || 'no groomer yet'}.` : 'Nothing planned.'}${est ? ` It has deep snow in piles: a push takes ${grPushRange(name)} by level; the trail is closed until it is done.` : ''}`;
+    return `<div class="sched" data-ui="trail-card-grooming"><span>Grooming</span>${grModeSeg(name, true)}<div class="grpair">${push ? `<div class="grsel" style="cursor:default;color:var(--soft);white-space:nowrap">Being pushed · ${GR_LEVELS[grLevel(name)][0]}</div>` : grDD('c', name, 'set')}${grDD('c', name, 'prio')}</div>
       <div class="shint">${hint}</div></div>`;
   }
   function groomingTab() {
@@ -7344,13 +7369,19 @@ body.solo .frame { border-radius: 0; }
     if (d.includes('groom')) S.groom = true;
     // grooming overhaul (owner 2026-12-06), 4:45 PM: groom24 (Trails: Groom or Push, the next 24 hours), groom24needs
     // (Needs you), groom24card (Bighorn's card in Groom, with piles), groom24push (its card in Push).
-    if (['groom24', 'groom24needs', 'groom24card', 'groom24push'].some((x) => d.includes(x))) {
+    if (['groom24', 'groom24needs', 'groom24card', 'groom24push', 'groom24levels', 'groom24thin', 'groom24cardlevels', 'groom24stuck'].some((x) => d.includes(x))) {
       S.groom = true; S.gr.v2 = true; S.analysis = true; S.atab = 'grooming'; S.t = 16.75 * 3600;
       S.gr.trail['Moose Run'] = { set: 'auto', prio: 'low', mode: 'push' };
     }
     if (d.includes('groom24needs')) S.gr.filter = 'needs';
     if (d.includes('groom24card') || d.includes('groom24push')) { S.focus = 't1'; S.tmore = true; }
-    if (d.includes('groom24push')) S.gr.trail.Bighorn = { set: 'auto', prio: 'high', mode: 'push' };
+    if (d.includes('groom24push')) S.gr.trail.Bighorn = { set: 'auto', prio: 'normal', mode: 'push', level: 'light' };
+    // the push levels (owner 2026-12-07, 12-08): groom24levels (Bighorn's level menu on its row), groom24thin (Sunrise
+    // Traverse's: High needs more snow), groom24cardlevels (the menu on the card), groom24stuck (in Push, no crew set).
+    if (d.includes('groom24levels')) S.gr.menu = 'r:Bighorn:push';
+    if (d.includes('groom24thin')) S.gr.menu = 'r:Sunrise Traverse:push';
+    if (d.includes('groom24cardlevels')) { S.focus = 't1'; S.tmore = true; S.gr.menu = 'c:Bighorn:push'; }
+    if (d.includes('groom24stuck')) { S.gr.crews = { swing: 0, night: 0, day: 0 }; S.gr.filter = 'needs'; }
     // task 4.16 commit 4, Analysis > Snowmaking at 11:00 PM: sntab (Trails), sntabsupply (Water and pumps), sntabissues
     // (Problems), sntabbare (no network yet), sntabpick (a trail's target menu open); sntab shows the tab under p2.
     if (['sntab', 'sntabsupply', 'sntabissues', 'sntabbare', 'sntabpick'].some((x) => d.includes(x))) { S.sntab = true; S.analysis = true; S.atab = 'snow'; S.t = 23 * 3600; }

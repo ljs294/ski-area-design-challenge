@@ -380,7 +380,8 @@ namespace MountainPlanner.Simulation
         {
             fine.Type[f] = (byte)SnowType.MM;
             fine.Age[f] = 0; fine.Passes[f] = 0; fine.Moguls[f] = 0;
-            fine.Flags[f] = (byte)(fine.Flags[f] & ~(FineSnow.Packed | FineSnow.GroomMask | FineSnow.PushedGreen | FineSnow.RainWet));
+            // (New machine snow on a cell a push worked is a raw pile again: it needs a push, SN-23 v9.)
+            fine.Flags[f] = (byte)(fine.Flags[f] & ~(FineSnow.Packed | FineSnow.GroomMask | FineSnow.PushedGreen | FineSnow.RainWet | FineSnow.Pushed));
         }
 
         /// <summary>A fine cell's neighbour a step east/north/west/south, across blocks, or −1 where no block holds it.</summary>
@@ -501,7 +502,15 @@ namespace MountainPlanner.Simulation
                     fine.Swe[f] -= (int)swe;
                     fine.Swe[nb] = (int)target;
                     fine.Density[nb] = (ushort)Math.Max(1, Math.Min(917 * FineSnow.DensityOne, target * 1000 * FineSnow.DensityOne / Math.Max(1, dn + move)));
+                    // SN-23 v9: a push's own snow that slumps is still pushed snow: from snow a push has worked, onto bare
+                    // ground or other pushed snow; from a pile a push has in hand, onto snow that push has already worked.
+                    // (A pile slumping while its push went on wiped the mark from the worked cells beside it, and the
+                    // nightly groom then left a ridge at the pile's edges.) Raw snow that slumps in makes a raw pile.
+                    bool pushed = (fine.Flags[nb] & FineSnow.Pushed) != 0;
+                    bool keep = (fine.Flags[f] & FineSnow.Pushed) != 0 ? wasBare || pushed : (fine.Flags[f] & FineSnow.PushPile) != 0 && pushed;
                     if (wasBare || fine.Type[nb] != (byte)SnowType.MM) MakeMachine(fine, nb);
+                    if (keep) fine.Flags[nb] = (byte)(fine.Flags[nb] | FineSnow.Pushed);
+                    else if (pushed) fine.Flags[nb] = (byte)(fine.Flags[nb] & ~FineSnow.Pushed);
                     _blockTouched[b] = true;
                     int nbb = nb / bc;
                     _blockTouched[nbb] = true;

@@ -58,6 +58,84 @@ namespace MountainPlanner.Tests
         static GroomingTabModel Build(GroomView v, ICollection<string> dismissed = null, bool lastNight = false) =>
             GroomingTabModel.Build(v, 6, Trails(), RowOfK, GroomCrews.AllAuto, dismissed ?? new HashSet<string>(), lastNight, 18 * 3600);
 
+        static void Offer(GroomView v, int k, PushLevel level, int minutes, int line)
+        {
+            v.PushTime[k * 3 + (int)level] = GroomView.PackPushMinutes(minutes);
+            v.PushLine[k * 3 + (int)level] = (byte)line;
+        }
+
+        [Test]
+        public void ATrailWithDeepSnowOffersThreeLevelsAndHighWaitsForSnow()
+        {
+            // Task 4.37 (SN-22 v7): Light and Medium are taken on a thin run and say what they leave; High needs more snow.
+            var v = Night();
+            Set(v, 5, GroomRowState.None, GroomJob.None, 0, -1, -1, 0);
+            v.WarningCount = 1;   // Echo's "too bare" stays
+            foreach (int k in new[] { 4, 5 })
+            {
+                Offer(v, k, PushLevel.Light, 150, 45);
+                Offer(v, k, PushLevel.Medium, 240, 55);
+                Offer(v, k, PushLevel.High, 570, 55);
+            }
+            var m = Build(v);
+            var fox = m.RowOf(105);
+            Assert.That(fox.CanPush, Is.True);
+            Assert.That(fox.InPush, Is.False);
+            Assert.That(fox.PushRefused(PushLevel.Light), Is.False);
+            Assert.That(fox.PushRefused(PushLevel.High), Is.True);
+            Assert.That(fox.PushSide(PushLevel.Light), Is.EqualTo("~2.5 h"));
+            Assert.That(fox.PushSide(PushLevel.Medium), Is.EqualTo("~4 h"));
+            Assert.That(fox.PushSide(PushLevel.High), Is.EqualTo("needs more snow"));
+            Assert.That(fox.PushNote(PushLevel.Light), Is.EqualTo("Smooths the piles where they are. Leaves a line down 45 % of the run: the rest stays as it is."));
+            Assert.That(fox.PushNote(PushLevel.High), Is.EqualTo("Hauls snow the length of the run"));
+            Assert.That(fox.What, Is.EqualTo("Deep snow · 2.5–4 h"));
+            Assert.That(fox.CardLine, Does.EndWith("It has deep snow in piles: a push takes 2.5 to 4 h by level; the trail is closed until it is done."));
+            var need = m.Needs.Single(x => x.Row == 104);
+            Assert.That(need.Fix, Is.EqualTo(GroomFix.ChoosePush));
+            Assert.That(need.FixLabel, Is.EqualTo("Choose a push"));
+            Assert.That(need.Why, Is.EqualTo("Too thin to till. A push takes 2.5 to 4 h by level; the trail is closed until it is done."));
+            // With enough snow for a line down the whole run, High is offered and says so.
+            Offer(v, 5, PushLevel.High, 540, 100);
+            fox = Build(v).RowOf(105);
+            Assert.That(fox.PushSide(PushLevel.High), Is.EqualTo("~9 h"));
+            Assert.That(fox.PushNote(PushLevel.High), Is.EqualTo("Hauls snow the length of the run. Leaves the whole run at an even depth."));
+            Assert.That(fox.What, Is.EqualTo("Deep snow · 2.5–9 h"));
+        }
+
+        [Test]
+        public void ATrailInPushReadsClosedWithItsLevelAndWhatItLeaves()
+        {
+            var v = Night();
+            long before = GroomingTabModel.Signature(v, 6);
+            v.Push[0] = GroomView.PackPush(true, PushLevel.Medium, false);
+            Offer(v, 0, PushLevel.Medium, 270, 60);
+            Assert.That(GroomingTabModel.Signature(v, 6), Is.Not.EqualTo(before));   // the tab redraws when a push starts
+            var m = Build(v);
+            var alpha = m.RowOf(100);
+            Assert.That(alpha.InPush, Is.True);
+            Assert.That(alpha.Level, Is.EqualTo(PushLevel.Medium));
+            Assert.That(alpha.PushCell, Is.EqualTo("Closed · Medium"));
+            Assert.That(alpha.PushRefused(PushLevel.Medium), Is.False);
+            Assert.That(alpha.CardLine, Is.EqualTo("Closed to guests while it is pushed. Medium push: about 4.5 h left, leaves a line down 60 % of the run: the rest stays as it is. Then it goes back to Auto."));
+            Assert.That(m.Needs.Any(x => x.Row == 100), Is.False);
+        }
+
+        [Test]
+        public void APushNobodyCanWorkIsFirstInNeedsYou()
+        {
+            // Review round 2, R2-G2: closed and waiting with no crew must say so.
+            var v = Night();
+            v.Push[5] = GroomView.PackPush(true, PushLevel.High, false, true);
+            Offer(v, 5, PushLevel.High, 720, 100);
+            var m = Build(v);
+            Assert.That(m.Needs[0].Row, Is.EqualTo(105UL));
+            Assert.That(m.Needs[0].Severity, Is.EqualTo(GroomSeverity.Bad));
+            Assert.That(m.Needs[0].Why, Is.EqualTo("In Push and closed, but nobody can work it: no crew is set on any shift."));
+            Assert.That(m.Needs[0].Fix, Is.EqualTo(GroomFix.Equip));
+            Assert.That(m.RowOf(105).What, Is.EqualTo("No crew"));
+            Assert.That(m.RowOf(105).WhatSeverity, Is.EqualTo(GroomSeverity.Bad));
+        }
+
         [Test]
         public void LastNightListsWhatTheNightGroomedNotTonightsPlan()
         {
@@ -94,8 +172,8 @@ namespace MountainPlanner.Tests
             Assert.That(m.Needs[0].Severity, Is.EqualTo(GroomSeverity.Bad));
             Assert.That(m.Needs[0].Fix, Is.EqualTo(GroomFix.Buy));
             Assert.That(m.Needs[0].Dismissable, Is.False);
-            Assert.That(m.Needs[2].FixLabel, Is.EqualTo("Push tonight"));
-            Assert.That(m.Needs[2].Order, Is.EqualTo(GroomOrder.Push));
+            Assert.That(m.Needs[2].FixLabel, Is.Null);   // task 4.37: too thin and no deep snow to push: it needs more snow
+            Assert.That(m.Needs[2].Why, Is.EqualTo("Too thin to till, and no deep snow to push: it needs more snow."));
             Assert.That(m.Needs[3].FixLabel, Is.EqualTo("Groom it tonight"));
             Assert.That(m.Needs.Select(n => n.Number), Is.EqualTo(new[] { 1, 2, 3, 4 }));
             Assert.That(m.Lead, Is.EqualTo("4 need you"));
@@ -138,7 +216,7 @@ namespace MountainPlanner.Tests
             Assert.That(m.RowOf(101).WhatSeverity, Is.EqualTo(GroomSeverity.Bad));
             Assert.That(m.RowOf(102).What, Is.EqualTo("Short by 0.8 h"));
             Assert.That(m.RowOf(103).What, Is.EqualTo("Never groomed"));
-            Assert.That(m.RowOf(104).CanPush, Is.True);
+            Assert.That(m.RowOf(104).CanPush, Is.False);   // task 4.37: no deep snow read, so nothing to push
             Assert.That(m.EquipLead, Is.EqualTo("Maker: Skogkatt · 2 groomers"));
             Assert.That(m.Fleet[0].Model, Is.EqualTo("Skogkatt 800 W, diesel"));
             Assert.That(m.TotalCost, Is.EqualTo("$1,230"));
@@ -246,6 +324,87 @@ namespace MountainPlanner.Tests
             Assert.That(GroomingTabModel.GroomedText(6, 9 * 3600), Is.EqualTo("Groomed 3 AM"));
             Assert.That(GroomingTabModel.GroomedText(126, 0), Is.EqualTo("Groomed more than 5 days ago"));
             Assert.That(GroomingTabModel.Hour(16 * 60 + 30), Is.EqualTo("4:30 PM"));
+        }
+
+        /// <summary>The view's next 24 hours from 1 PM: the day shift's last 3 h, swing, night, and tomorrow's day shift.</summary>
+        static GroomView Next24()
+        {
+            var v = Night();
+            v.OutOn = true; v.OutZeroAbsMin = Day * 1440 + 13 * 60;
+            (int shift, int from, int to, int crews, uint lanes)[] segs = { (2, 0, 180, 1, 1u), (0, 210, 690, 2, 3u), (1, 690, 1170, 1, 1u), (2, 1170, 1440, 0, 0u) };
+            v.OutSegCount = segs.Length;
+            for (int s = 0; s < segs.Length; s++)
+            {
+                v.OutSegShift[s] = (byte)segs[s].shift; v.OutSegFrom[s] = (short)segs[s].from; v.OutSegTo[s] = (short)segs[s].to;
+                v.OutSegCrews[s] = (byte)segs[s].crews; v.OutSegLanes[s] = segs[s].lanes;
+            }
+            // Alpha: a push on Groomer 1 through day, swing and night, 300 min left over. Bravo: tilled by Groomer 2 on swing.
+            // Charlie: a till 60 min short. Echo: a push with no hours. One 6-minute drive.
+            (int lane, int trail, int from, int to, int flags, int left)[] pieces =
+            {
+                (0, 0, 0, 180, 1, 0), (0, 0, 210, 690, 1, 0), (0, 0, 690, 1170, 1, 300),
+                (1, 1, 216, 306, 0, 0), (1, 2, 306, 366, 0, 60), (255, 4, 0, 0, 1, 240), (1, -1, 210, 216, 0, 0),
+            };
+            v.OutCount = pieces.Length;
+            for (int i = 0; i < pieces.Length; i++)
+            {
+                v.OutLane[i] = (byte)pieces[i].lane; v.OutTrail[i] = (short)pieces[i].trail; v.OutFrom[i] = (short)pieces[i].from; v.OutTo[i] = (short)pieces[i].to;
+                v.OutFlags[i] = (byte)pieces[i].flags; v.OutLeft[i] = (short)pieces[i].left;
+            }
+            v.OutFitMin = 180 + 480 + 480 + 90 + 60; v.OutTillShortMin = 60; v.OutPushCarryMin = 540; v.OutWantMin = v.OutFitMin + 600; v.OutCostUsd = 2468;
+            return v;
+        }
+
+        [Test]
+        public void TheNext24HoursShowTheShiftsTheCrewsAndWhatCarriesOn()
+        {
+            // GO-14 v6 (R7; owner 2026-12-06: "the budget graphic should show the crews you have chosen over the next 24 hours")
+            var v = Next24();
+            long before = GroomingTabModel.Signature(v, 6);
+            var m = Build(v);
+            Assert.That(m.Outlook, Is.True);
+            Assert.That(m.StripEnd, Is.EqualTo(1440));
+            Assert.That(m.Segs.Select(s => s.Label), Is.EqualTo(new[] { "Day", "Swing 2 crews", "Night 1 crew", "Day 0 crews" }));
+            Assert.That(m.Ticks[0], Is.EqualTo((0, "Now")));
+            Assert.That(m.Opens, Is.EqualTo(1170 + Pacing.Default.GroomNightEndsBeforeOpenMinutes));
+            Assert.That(m.OpensLabel, Is.EqualTo("Opens"));
+            // 21.5 h of work fits and 0.1 h of driving; 1 h of tilling won't; 9 h of pushing carries on
+            Assert.That(m.Budget, Is.EqualTo("Next 24 h · 31.6 h of work · 21.6 h fits"));
+            Assert.That(m.BudgetRest, Is.EqualTo("1.0 h of tilling won't · 9.0 h of pushing carries on"));
+            Assert.That(m.BudgetWarn, Is.True);
+            Assert.That(m.BudgetCost, Is.EqualTo("≈ $2,470"));
+            Assert.That(m.Header, Is.EqualTo("Next 24 h · from 1 PM · 2 groomers out"));
+            // the lanes: Groomer 1 has a crew in the first three shifts, Groomer 2 on swing only
+            Assert.That(m.Lanes[0].Blocks.Count(b => b.Kind == GroomBlockKind.Push), Is.EqualTo(3));
+            Assert.That(m.Lanes[0].Hours, Is.EqualTo("19.0 of 19.0 h"));
+            Assert.That(m.Lanes[1].Hours, Is.EqualTo("2.6 of 8.0 h"));
+            Assert.That(m.Lanes[1].Blocks.Count(b => b.Kind == GroomBlockKind.Transit), Is.EqualTo(1));
+            Assert.That(m.Segs[2].Lanes & 2, Is.Zero, "Groomer 2: no crew on the night shift");
+            // the rows
+            Assert.That(m.RowOf(100).What, Is.EqualTo("G1 · 5.0 h carries on"));
+            Assert.That(m.RowOf(100).Hours, Is.EqualTo("24.0"));
+            Assert.That(m.RowOf(101).What, Is.EqualTo("G2 · by 6:06 PM"));
+            Assert.That(m.RowOf(102).What, Is.EqualTo("Short by 1.0 h"));
+            Assert.That(m.RowOf(101).CardLine, Does.EndWith(" · next 24 h: G2 by 6:06 PM"));
+            Assert.That(m.RowOf(102).CardLine, Does.EndWith(" · next 24 h: G2, short by 1.0 h"));
+            Assert.That(m.RowOf(101).CardLine, Does.Not.Contain("tonight"));
+            Assert.That(m.RowOf(102).WhatSeverity, Is.EqualTo(GroomSeverity.Warn));
+            Assert.That(m.RowOf(104).What, Is.EqualTo("No hours yet"));
+            Assert.That(m.RowOf(104).WhatSeverity, Is.EqualTo(GroomSeverity.Warn));
+            // the tab redraws when the 24 hours change
+            v.OutPushCarryMin = 500;
+            Assert.That(GroomingTabModel.Signature(v, 6), Is.Not.EqualTo(before));
+        }
+
+        [Test]
+        public void LastNightAndAViewWithoutThe24HoursKeepTheirOwnStrip()
+        {
+            var v = Next24();
+            Assert.That(Build(v, lastNight: true).Outlook, Is.False);
+            v.OutMore = true;   // more pieces than the view holds: tonight's plan, as before
+            var m = Build(v);
+            Assert.That(m.Outlook, Is.False);
+            Assert.That(m.Budget, Does.StartWith("Tonight's plan"));
         }
     }
 }

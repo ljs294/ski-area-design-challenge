@@ -17,12 +17,14 @@ namespace MountainPlanner.App
     /// it; <c>near=</c> aims at the trail snow within 400 m of x,z that shows it best (the most groomed, the strongest moguls,
     /// or the nearest trail snow), as drawn at that moment, so the picture shows what its name says.</item>
     /// <item><c>cut &lt;seconds&gt; &lt;x,z,distance,yaw,pitch&gt;</c>: a close cut in the movie at 1× (movie pass only).</item>
+    /// <item><c>push &lt;light|medium|high&gt;</c> (task 4.37): puts the painted whale's trail in Push at that level, as the
+    /// player's choice would. A <c>shot</c> may also say <c>depth</c> for the Snow depth layer.</item>
     /// </list>
     /// Positions are local metres from the area's centre (x east, z north); the camera aims at the ground there.
     /// </summary>
     public sealed class WinterWeek
     {
-        public enum Kind { At, Crowd, Caption, View, Shot, Cut }
+        public enum Kind { At, Crowd, Caption, View, Shot, Cut, Push }
 
         public struct Pose
         {
@@ -36,10 +38,14 @@ namespace MountainPlanner.App
             public Kind Kind;
             public int Line;
             public int FaceDay, SecondOfDay, Count;
+            /// <summary><c>at +N</c>: <see cref="FaceDay"/> counts from the eve's face day.</summary>
+            public bool Relative;
             public float Seconds;
             public string Name, Text;
             public Pose Pose;
             public bool Conditions;
+            /// <summary><c>depth</c>: the Snow depth layer on for the shot (task 4.37).</summary>
+            public bool Depth;
             /// <summary><c>near=</c>: groomed, moguls or trail (null: aim at the pose as given).</summary>
             public string Near;
         }
@@ -61,6 +67,8 @@ namespace MountainPlanner.App
                 switch (part[0])
                 {
                     case "at":
+                        // Task 4.37: "+N" counts face days from the eve the run arrived at, so a script fits any -simto date.
+                        step.Relative = part.Length == 3 && part[1].StartsWith("+");
                         if (part.Length != 3 || !int.TryParse(part[1], NumberStyles.Integer, inv, out step.FaceDay) || step.FaceDay < 0
                             || !TryTime(part[2], out step.SecondOfDay)) { error = Fail("at <face day> <HH:MM>"); return false; }
                         step.Kind = Kind.At;
@@ -80,10 +88,11 @@ namespace MountainPlanner.App
                         break;
                     case "shot":
                     {
-                        bool ok = part.Length >= 3 && part.Length <= 5 && TryPose(part[2], out step.Pose);
+                        bool ok = part.Length >= 3 && part.Length <= 6 && TryPose(part[2], out step.Pose);
                         for (int k = 3; ok && k < part.Length; k++)
                         {
                             if (part[k] == "conditions" && !step.Conditions) step.Conditions = true;
+                            else if (part[k] == "depth" && !step.Depth) step.Depth = true;
                             else if ((part[k] == "near=groomed" || part[k] == "near=moguls" || part[k] == "near=trail") && step.Near == null) step.Near = part[k].Substring(5);
                             else ok = false;
                         }
@@ -93,6 +102,11 @@ namespace MountainPlanner.App
                         step.Name = part[1];
                         break;
                     }
+                    case "push":
+                        if (part.Length != 2 || (part[1] != "light" && part[1] != "medium" && part[1] != "high")) { error = Fail("push <light|medium|high>"); return false; }
+                        step.Kind = Kind.Push;
+                        step.Text = part[1];
+                        break;
                     case "cut":
                         if (part.Length != 3 || !float.TryParse(part[1], NumberStyles.Float, inv, out step.Seconds) || step.Seconds <= 0
                             || !TryPose(part[2], out step.Pose)) { error = Fail("cut <seconds> <x,z,distance,yaw,pitch>"); return false; }

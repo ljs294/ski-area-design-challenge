@@ -38,6 +38,9 @@ namespace MountainPlanner.Simulation
         int[] _trailOrder = Array.Empty<int>(), _trailStart = Array.Empty<int>();
         long[] _groomPrefix = Array.Empty<long>();
         int[] _groomCount = Array.Empty<int>();
+        // SN-23 v9: what the nightly groom spreads from the snow a push has worked onto the cells about it (a running
+        // difference in along order, µm of water a cell).
+        long[] _groomSpread = Array.Empty<long>();
         int[] _groomTarget = Array.Empty<int>();
         bool[] _blockTouched = Array.Empty<bool>();
         /// <summary>The blocks the last night's pass worked (the readout's "groomed last night"), and how many trails.</summary>
@@ -123,6 +126,7 @@ namespace MountainPlanner.Simulation
             _groomPrefix = new long[_trailOrder.Length + 1];
             _groomTarget = new int[_trailOrder.Length];
             _groomCount = new int[_trailOrder.Length + 1];
+            _groomSpread = new long[_trailOrder.Length + 1];
             AllocReadiness(layout);
             if (saved != null)
             {
@@ -441,10 +445,28 @@ namespace MountainPlanner.Simulation
         /// <summary>The 8 m cell's grade (%), from the snow's terrain normals (0 without them).</summary>
         internal int GradeAt(int cell)
         {
+            var g = _gradeOf;
+            return cell < g.Length ? g[cell] : 0;
+        }
+
+        // Every 8 m cell's grade, worked out when the terrain arrives or an edit changes it (task 4.37, review round 1,
+        // P12: a square root a fine cell, at every groom and every push estimate).
+        ushort[] _gradeOf = Array.Empty<ushort>();
+
+        /// <summary>Reads the grades of the terrain's cells in a rectangle (the whole of it: a new terrain).</summary>
+        void ReadGrades(int x0, int y0, int width, int height)
+        {
             var t = _snowTerrain;
-            if (t == null || cell >= t.NormalX.Length) return 0;
-            long nx = SnowTerrain.Micro(t.NormalX[cell]), ny = SnowTerrain.Micro(t.NormalY[cell]), nz = Math.Max(1, t.NormalZMicro(cell));
-            return (int)Math.Min(1000, TrailSnowLayout.ISqrt(nx * nx + ny * ny) * 100 / nz);
+            if (t == null) { _gradeOf = Array.Empty<ushort>(); return; }
+            if (_gradeOf.Length != t.NormalX.Length) { _gradeOf = new ushort[t.NormalX.Length]; x0 = 0; y0 = 0; width = t.Width; height = t.Depth; }
+            int x1 = Math.Min(t.Width, x0 + width), y1 = Math.Min(t.Depth, y0 + height);
+            for (int j = Math.Max(0, y0); j < y1; j++)
+                for (int i = Math.Max(0, x0); i < x1; i++)
+                {
+                    int cell = j * t.Width + i;
+                    long nx = SnowTerrain.Micro(t.NormalX[cell]), ny = SnowTerrain.Micro(t.NormalY[cell]), nz = Math.Max(1, t.NormalZMicro(cell));
+                    _gradeOf[cell] = (ushort)Math.Min(1000, TrailSnowLayout.ISqrt(nx * nx + ny * ny) * 100 / nz);
+                }
         }
 
         /// <summary>
@@ -471,7 +493,12 @@ namespace MountainPlanner.Simulation
             // SN-23 v6 (task 4.16 round 3): the push's laying is PushRun's; here it evens the snow at or over the floor where
             // it stands (over thinner cells it would smear the ribbon it just laid back under the floor).
             long pushFloor = push ? PushFloorUm(t) : 0;
-            bool Can(int f) => (push ? fine.DepthUm(f) >= pushFloor : Workable(f)) && (maxGrade <= 0 || GradeAt(L.BlockCell[f / bc]) <= maxGrade);
+            // SN-23 v9 (task 4.37, owner 2026-12-07): snow a push has worked is groomed however deep it stands (a pushed
+            // rise over the till's 10 ft limit stood for good: review round 1, M2). Its wide spread is the night's last
+            // step, over the whole width at once (GroomPushedSpread).
+            bool Mark(int f) => !push && (fine.Flags[f] & FineSnow.Pushed) != 0;
+            bool Can(int f) => (push ? fine.DepthUm(f) >= pushFloor : Mark(f) ? fine.DepthUm(f) >= Pacing.GroomMinDepthMm * 1000L : Workable(f))
+                               && (maxGrade <= 0 || GradeAt(L.BlockCell[f / bc]) <= maxGrade);
             {
                 int a = _trailStart[t], z = _trailStart[t + 1];
                 if (from >= 0) { a = Math.Max(a, from); z = Math.Min(z, upTo); }
@@ -567,8 +594,10 @@ namespace MountainPlanner.Simulation
             _blockWorked[b] = true;
         }
 
-        /// <summary>A cell a push worked within this many hours is the same night's work (its grooming isn't counted again).</summary>
-        const int PushSameNightHours = 16;   // the two shifts' length at the default hours
+        /// <summary>A cell a push worked within this many hours is the same round's work (its grooming isn't counted again).
+        /// A day: a push ordered by day is worked by the day, swing and night crews in turn (GO-03 v3, GO-14 v4), so a cell
+        /// laid at noon and lowered before dawn is one grooming, as it was for the two night shifts.</summary>
+        const int PushSameNightHours = 24;
 
         /// <summary>The groomed finish on a worked cell (SN-14 v4, owner 2026-11-23): fresh and packed snow grooms to packed
         /// powder, its finish the corduroy; the third grooming in a row with no new snow, or old granular snow worked, is
@@ -590,6 +619,87 @@ namespace MountainPlanner.Simulation
             fine.Type[f] = (byte)type;
             fine.Flags[f] = (byte)((fine.Flags[f] & ~(FineSnow.GroomMask | FineSnow.RainWet | FineSnow.PushedGreen)) | FineSnow.Packed | (grooms << FineSnow.GroomShift));
             fine.Age[f] = 0; fine.Passes[f] = 0; fine.Moguls[f] = 0;
+        }
+
+        /// <summary>
+        /// SN-23 v9 (task 4.37, owner 2026-12-07: the nightly groom is wide only on snow a push has worked; "two weeks" of
+        /// real life, five game nights), the last step of a night's groom of trail <paramref name="t"/>: every cell a push
+        /// has worked gives <see cref="Pacing.GroomPushedBlend"/> ‰ of what it holds over the mean of the groomable snow
+        /// within <see cref="Pacing.GroomPushedReachMm"/> about it, evenly onto that snow, so the rise a Light push leaves
+        /// comes down over the nights. Over the trail's whole width at once (pass by pass each band evened only itself,
+        /// and where a run narrows the outer bands could not send snow on: review round 1, M8). Snow no push has worked
+        /// never gives this way; every µm of water stays. Returns whether any snow moved.
+        /// Review round 2: a cell gives only what it holds over the push's floor (R2-P1: laid snow beside lighter natural
+        /// snow was pulled under it), and a marked cell with nothing to give loses its mark (R2-P2: the mark never went,
+        /// so storm snow on a once-pushed run was spread wide all season; level snow is ordinary snow again). A cell the
+        /// spread brings snow to is marked, so a rise is worked as one until it is level.
+        /// </summary>
+        internal bool GroomPushedSpread(int t, int maxGrade)
+        {
+            var L = _trailLayout;
+            var fine = _fine;
+            if (fine == null || t < 0 || t >= L.Trails) return false;
+            int a = _trailStart[t], z = _trailStart[t + 1], bc = fine.BlockCells;
+            if (z <= a) return false;
+            long reach = Pacing.GroomPushedReachMm / 2, floorUm = Pacing.GroomMinDepthMm * 1000L, pushFloorUm = PushFloorUm(t);
+            int blend = Pacing.GroomPushedBlend;
+            // The cells the groomer works (as the groom's: a pushed cell at any depth over the floor), their running sums,
+            // and what each gives (0: none; −1: not worked).
+            bool anyMark = false;
+            _groomPrefix[a] = 0; _groomCount[a] = 0;
+            for (int k = a; k < z; k++)
+            {
+                int f = _trailOrder[k];
+                bool mark = (fine.Flags[f] & FineSnow.Pushed) != 0;
+                bool can = (mark ? fine.DepthUm(f) >= floorUm : Workable(f)) && (maxGrade <= 0 || GradeAt(L.BlockCell[f / bc]) <= maxGrade);
+                anyMark |= can && mark;
+                _groomTarget[k] = can ? 0 : -1;
+                _groomPrefix[k + 1] = _groomPrefix[k] + (can ? fine.Swe[f] : 0);
+                _groomCount[k + 1] = _groomCount[k] + (can ? 1 : 0);
+            }
+            if (!anyMark)
+            {
+                // (Marked snow too thin to work has melted to a skin: its mark goes with it.)
+                for (int k = a; k < z; k++) fine.Flags[_trailOrder[k]] = (byte)(fine.Flags[_trailOrder[k]] & ~FineSnow.Pushed);
+                return false;
+            }
+            Array.Clear(_groomSpread, a, z - a + 1);
+            bool moved = false;
+            for (int k = a, lo = a, hi = a; k < z; k++)
+            {
+                int f = _trailOrder[k];
+                if ((fine.Flags[f] & FineSnow.Pushed) == 0) continue;
+                if (_groomTarget[k] < 0) { if (fine.DepthUm(f) < floorUm) fine.Flags[f] = (byte)(fine.Flags[f] & ~FineSnow.Pushed); continue; }
+                long al = L.AlongMm[f];
+                while (L.AlongMm[_trailOrder[lo]] < al - reach) lo++;
+                if (hi < k) hi = k;
+                while (hi < z && L.AlongMm[_trailOrder[hi]] <= al + reach) hi++;
+                int wide = _groomCount[hi] - _groomCount[lo];
+                long over = fine.Swe[f] - (_groomPrefix[hi] - _groomPrefix[lo]) / wide;
+                // Never to under the push's floor: the water the cell holds over that depth at its own density.
+                long spare = fine.Swe[f] - pushFloorUm * fine.Density[f] / (1000L * FineSnow.DensityOne);
+                // Whole µm a cell of the reach, so what leaves this cell is exactly what the others get.
+                long each = over <= 0 || spare <= 0 ? 0 : Math.Min(over * blend / 1000, spare) / wide;
+                if (each <= 0) { fine.Flags[f] = (byte)(fine.Flags[f] & ~FineSnow.Pushed); continue; }
+                _groomTarget[k] = (int)(each * wide);
+                _groomSpread[lo] += each; _groomSpread[hi] -= each;
+                moved = true;
+            }
+            if (!moved) return false;
+            long run = 0;
+            for (int k = a; k < z; k++)
+            {
+                run += _groomSpread[k];
+                if (_groomTarget[k] < 0) continue;
+                long next = fine.Swe[_trailOrder[k]] - _groomTarget[k] + run;
+                if (next == fine.Swe[_trailOrder[k]]) continue;
+                GroomTouch(_trailOrder[k]);
+                fine.Swe[_trailOrder[k]] = (int)Math.Min(int.MaxValue, next);
+                // Snow the spread brings is a push's snow still on the move: its cell is marked (again), so the rise's
+                // shoulders go on giving until the whole of it is level, and then every mark goes.
+                if (run > 0) fine.Flags[_trailOrder[k]] = (byte)(fine.Flags[_trailOrder[k]] | FineSnow.Pushed);
+            }
+            return true;
         }
 
         /// <summary>The groomer's floor and push limit (owner 2026-11-18): it can't work thin snow, nor push a deep pile.</summary>

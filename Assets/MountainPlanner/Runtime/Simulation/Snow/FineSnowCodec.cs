@@ -122,7 +122,7 @@ namespace MountainPlanner.Simulation
             plane == 0 ? int.MaxValue
             : plane == 1 || plane == 2 ? ushort.MaxValue
             : plane == 4 ? 15
-            : plane == 6 ? 0x3F
+            : plane == 6 ? 0xFF   // (0x3F to sidecar v17; bits 6 and 7 are task 4.37's push marks, v18)
             : byte.MaxValue;
 
         static int VarLen(long v)

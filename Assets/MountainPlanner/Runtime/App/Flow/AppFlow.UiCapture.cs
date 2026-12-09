@@ -272,6 +272,14 @@ namespace MountainPlanner.App.Flow
                 yield return Wait(1);
                 yield return WaitForMountain(600);
                 yield return Wait(4);
+                // A drawn test resort (-drawnresort) reaches the simulation some seconds later: its lists wait for it.
+                if (_viewer != null)
+                {
+                    float give = Time.unscaledTime + 180;
+                    while (_viewer.CaptureTrailsPending && Time.unscaledTime < give) yield return null;
+                    if (_viewer.CaptureTrailsPending) Debug.LogWarning("[UiCapture] the drawn resort's trails never reached the simulation");
+                    else yield return Wait(2);
+                }
                 var hud = _viewer != null ? _viewer.Hud : null;
                 var units = MountainPlanner.Presentation.DisplayUnits.Current;
                 MountainPlanner.Presentation.DisplayUnits.Set(MountainPlanner.Domain.Measure.UnitSystem.Imperial, remember: false);   // as the mockup
@@ -381,6 +389,7 @@ namespace MountainPlanner.App.Flow
             _uiReport.Insert(0, $"UI capture: {_uiShots} pictures, {_uiProblems} layout problems.\n");
             File.WriteAllText(Path.Combine(folder, "report.txt"), _uiReport.ToString());
             Debug.Log($"[AppFlow] UI capture finished: {_uiShots} pictures, {_uiProblems} layout problems, {folder}");
+            _quitConfirmed = true;   // a capture never asks to save (a drawn test resort leaves the design changed)
             Quit();
         }
 
@@ -515,6 +524,8 @@ namespace MountainPlanner.App.Flow
             // Task 4.25 PR B: Analysis › Grooming over a fixed night (three groomers, or none), as the mockup's agrooming,
             // groomfleet, groombuy and groomnone.
             ("analysis-grooming", false, (h, v, on) => GroomState(h, v, on, 3, false)),
+            // Task 4.37, R7: the next 24 hours of the crews (the mockup's grooming tab, its second version).
+            ("grooming-24h", false, (h, v, on) => GroomState(h, v, on, 3, false)),
             ("grooming-equipment", false, (h, v, on) =>
             {
                 GroomState(h, v, on, 3, true);
@@ -526,6 +537,19 @@ namespace MountainPlanner.App.Flow
                 if (on) h.OpenGroomerBuyCardFor(MountainPlanner.Domain.Design.GroomerModel.S800W); else h.CloseGroomCardIfOpen();
             }),
             ("grooming-none", false, (h, v, on) => GroomState(h, v, on, 0, false)),
+            // Task 4.37: the push levels (the mockup's groom24levels, groom24thin, groom24stuck): a trail's level menu, a
+            // thin trail's (High needs more snow), and trails in Push that nobody can work, under Needs you.
+            ("grooming-push-levels", false, (h, v, on) => { GroomState(h, v, on, 3, false); if (on) h.OpenPushMenuForCapture(false); }),
+            ("grooming-push-thin", false, (h, v, on) => { GroomState(h, v, on, 3, false); if (on) h.OpenPushMenuForCapture(true); }),
+            ("grooming-push-card", false, (h, v, on) => { GroomState(h, v, on, 3, false); if (on) h.OpenGroomTrailCardForCapture(false); else h.CloseTrailCardForCapture(); }),
+            ("grooming-in-push-card", false, (h, v, on) => { GroomState(h, v, on, 3, false); if (on) h.OpenGroomTrailCardForCapture(true); else h.CloseTrailCardForCapture(); }),
+            ("grooming-push-stuck", false, (h, v, on) =>
+            {
+                v.SetGroomingForCapture(on ? 3 : (int?)null, on);
+                h.SetAnalysisTab(on ? "grooming" : "overview");
+                h.SetAnalysis(on);
+                if (on) h.ShowGroomingForCapture(false, false, MountainPlanner.UI.Hud.GroomFilter.Needs);
+            }),
             // Task 4.16 commit 4: Analysis › Snowmaking over the mockup's fixture (its SNT_* numbers), as the mockup's sntab,
             // sntabsupply, sntabissues and sntabbare.
             ("analysis-snowmaking", false, (h, v, on) => SnowTabState(h, v, on, 0, false)),

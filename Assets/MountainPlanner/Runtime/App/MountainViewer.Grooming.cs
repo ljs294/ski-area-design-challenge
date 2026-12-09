@@ -151,8 +151,8 @@ namespace MountainPlanner.App
         /// Task 4.25 PR B (GO-07): tonight's order for one trail (Till, Push, Skip, or None to clear), straight to the worker,
         /// which keeps it in the sidecar; not a design edit, so not in the undo history (it lasts one night).
         /// </summary>
-        internal bool SendGroomOrder(ulong trailId, GroomOrder order) =>
-            _sim != null && _sim.Send(SimCommand.Of(SimCommandKind.SetGrooming, 1, new SimGroomOrder(trailId, order)));
+        internal bool SendGroomOrder(ulong trailId, GroomOrder order, PushLevel level = PushLevel.High) =>
+            _sim != null && _sim.Send(SimCommand.Of(SimCommandKind.SetGrooming, 1, new SimGroomOrder(trailId, order, level)));
 
         /// <summary>Task 4.25 PR B: a grooming edit (setting, priority, buy, sell, tiller, crews) as one undoable step; null or why not.</summary>
         internal string SubmitGrooming(DesignCommand command)

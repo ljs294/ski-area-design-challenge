@@ -54,7 +54,22 @@ namespace MountainPlanner.Simulation
         byte[] _gSinceH = Array.Empty<byte>();
         long[] _gGroomedHour = Array.Empty<long>();   // the hour roll (+1) each trail was last groomed this session; 0 unknown
         int _gLastZeroAbs, _gLastEndAbs;
-        int[] _gCarryPpm = Array.Empty<int>();         // the share of an unfinished task already done (parts per million)
+        // The share of an unfinished till already done (parts per million; under 0: begun from the tail). For a trail in
+        // Push whose push has begun it is the push's work still to do, yd³ (GO-14 v4: the price is fixed when the work
+        // begins, so the hours told are the hours worked); 0, not begun.
+        int[] _gCarryPpm = Array.Empty<int>();
+        // SN-23 v9, GO-14 v5 (task 4.37): a trail in Push. Its level + 1 (0: not in Push); its job's price, yd³ × haul, fixed
+        // when Push was chosen (the share of it done is the trail's carried share, as a groom's is); the minutes told then;
+        // and bit 0 pushed green (decided then, SN-27), bit 1 snow moved.
+        byte[] _gPushLevel = Array.Empty<byte>(), _gPushFlags = Array.Empty<byte>();
+        /// <summary>Review round 2, R2-G3: the share of the run's length (percent) the push in hand was told to leave with a
+        /// line, kept from the order (SN-22 v7 takes a Light or Medium push that leaves less than the whole run).</summary>
+        byte[] _gPushLineKept = Array.Empty<byte>();
+        int[] _gPushPriceYd3 = Array.Empty<int>(), _gPushTold = Array.Empty<int>();
+        const byte PushGreenBit = 1, PushMovedBit = 2;
+        /// <summary>Why the last grooming order was refused (None: it was not).</summary>
+        SimRefusal _gRefusal;
+        internal SimRefusal GroomRefusal => _gRefusal;
         byte[] _gTonight = Array.Empty<byte>();        // 1: groomed since this shift's plan began (a replan leaves it)
         int[] _gWorkedPending;                         // a load's worked blocks (their 8 m cells), marked when the layout comes
         // static per trail: centi-acres by slope band (≤ full speed, ≤ winch, ≤ winch max, beyond), width, mean grade
@@ -71,6 +86,14 @@ namespace MountainPlanner.Simulation
         int _kCount, _pCount;
         int[] _kTrail = Array.Empty<int>(), _kDone = Array.Empty<int>(), _kNeed = Array.Empty<int>(), _kStart = Array.Empty<int>(), _kEnd = Array.Empty<int>();
         int[] _kPushYd3 = Array.Empty<int>();          // the task's pile, yd³ (taken at the plan)
+        // GO-14 v4 (task 4.37): per trail, what a push would take as the snow lies (read at each plan and preview): the
+        // minutes of the fleet's quickest groomer for it (0: nothing to push) and the share of the width it would fill
+        // (‰, −1: none). Told before the owner chooses Push, and while the push goes. Screen only: never saved.
+        // GO-14 v5: three figures a trail, one a level (High, Medium, Light): the minutes a push would take, and the share of
+        // the run's length it leaves with a line at the floor (percent; GroomView.NoPush, nothing to move). And a trail's
+        // bit: a push chosen now would take snow still curing (SN-27).
+        int[] _gPushMin = Array.Empty<int>();
+        byte[] _gPushLine = Array.Empty<byte>(), _gPushGreen = Array.Empty<byte>();
         // GO-16 v2, planning scratch (Schedule only, never saved): a task's minutes saved by passes groomed on the way there
         // (ppm of its need) and whether it has a piece yet
         int[] _kWay = Array.Empty<int>();
@@ -81,6 +104,8 @@ namespace MountainPlanner.Simulation
         const byte KLate = 1, KWinch = 2, KSkipPitch = 4, KGreen = 8, KDay = 16;
         // GO-16 (sidecar v14): the task starts at the trail's tail (its foot) and works up; something on it was groomed
         const byte KFromTail = 32, KAny = 64;
+        // GO-14 v4 (task 4.37): a push that began in an earlier plan; its yd³ is what is left of its price
+        const byte KBegun = 128;
         // A transit piece (GO-15, sidecar v14) has task -1; its share field packs the nodes it drives from and to.
         const int TransitTask = -1;
         // last night (GO-09)
@@ -160,9 +185,9 @@ namespace MountainPlanner.Simulation
         internal int GroomPieceCount => _pCount;
 
         /// <summary>Swaps the live plan with the preview's (twice is none).</summary>
-        void SwapPlan()
+        void SwapPlan(GroomPlanSet o = null)
         {
-            var o = _gPreview;
+            o ??= _gPreview;
             Swap(ref _kTrail, ref o.KTrail); Swap(ref _kDone, ref o.KDone); Swap(ref _kNeed, ref o.KNeed); Swap(ref _kStart, ref o.KStart);
             Swap(ref _kEnd, ref o.KEnd); Swap(ref _kPushYd3, ref o.KPushYd3); Swap(ref _kWay, ref o.KWay); Swap(ref _kLaid, ref o.KLaid);
             Swap(ref _kJob, ref o.KJob); Swap(ref _kState, ref o.KState); Swap(ref _kGroomer, ref o.KGroomer); Swap(ref _kFlags, ref o.KFlags);
@@ -189,7 +214,10 @@ namespace MountainPlanner.Simulation
         {
             _gPreviewDirty = false;
             _gPreviewOn = false;
-            if (GroomPreviewOff || _gNight >= 0 || _trailLayout == null || _fine == null || _gSetting.Length != _trailLayout.Trails || _gCount == 0) return;
+            if (_trailLayout == null || _fine == null || _gSetting.Length != _trailLayout.Trails || _gCount == 0) return;
+            // While a night is planned there is no preview, so the push estimates are kept current here (they were the
+            // last plan's: hours old with the guns running, and empty after a reload; review round 2, R2-G1).
+            if (GroomPreviewOff || _gNight >= 0) { RefreshPushEstimates(); return; }
             int now = (int)Math.Min(int.MaxValue, FaceMs / 60_000);
             int day = now / 1440;
             NightTimes(day, out int swingStart, out int nightStart, out int nightEnd);
@@ -226,16 +254,30 @@ namespace MountainPlanner.Simulation
             // preview at the next snapshot, so the hour in flight, which writes the fine cells on the snow crew's threads,
             // finishes first (it keeps its landing tick, as for PaintSnow and SetTrailSnow).
             JoinSnow();
+            _gRefusal = SimRefusal.None;
             if (c.A == 1)
             {
-                if (!(c.Payload is SimGroomOrder o) || o.Order > GroomOrder.Skip) return false;
+                if (!(c.Payload is SimGroomOrder o) || o.Order > GroomOrder.Skip || o.Level > PushLevel.Light) return false;
                 int t = GroomIndexOf(o.TrailId);
                 if (t < 0) return false;
+                bool inPush = _gOrder[t] == (byte)GroomOrder.Push;
+                if (o.Order == GroomOrder.Push)
+                {
+                    // The same push again changes nothing; another level is a new push, read from the snow as it lies now.
+                    if (inPush && _gPushLevel[t] == (byte)o.Level + 1) { _gRefusal = SimRefusal.NoChange; return false; }
+                    if (!StartPush(t, o.Level)) return false;
+                }
+                else if (inPush) EndPush(t);
                 _gOrder[t] = (byte)o.Order;
                 _gEver = true;
                 _gPreviewDirty = true;
-                // GO-14 v3: an order mid-night is planned at once from now (the tab's hours follow it)
-                if (_gNight >= 0 && _gLastAbs != long.MinValue) ReplanNow((int)Math.Min(int.MaxValue, _gLastAbs));
+                // SN-20 v6: Push closes the trail at once, and Groom (the order taken back) lets it open again by its rule.
+                // The lifts' board and the count of trails ready follow at once too (review round 1, G6), as for a switch.
+                RefreshBoard();
+                // GO-14 v3, GO-03 v3: an order is planned at once from now in whichever shift is out, night or day (the
+                // tab's hours follow it). (It replanned only while a night was on, so a trail put in Push by day was closed
+                // with nobody sent to it until the swing: review round 1, D2 and G4.)
+                if (_gLastAbs != long.MinValue) ReplanNow((int)Math.Min(int.MaxValue, _gLastAbs));
                 return true;
             }
             if (!(c.Payload is SimGrooming g) || g.Problem() != null) return false;
@@ -270,6 +312,7 @@ namespace MountainPlanner.Simulation
         void GroomLayoutChanged()
         {
             _gPreviewDirty = true;   // GO-14 v3: a preview made for the old layout is never swapped in
+            _oOn = false;            // nor the next 24 hours'
             _gPreviewOn = false;     // not even while the next one waits on the hour's snow (task 4.26 BB24)
             var L = _trailLayout;
             if (L == null) return;
@@ -285,6 +328,8 @@ namespace MountainPlanner.Simulation
                 _gOrder = Remap(_gOrder, map, n); _gPowderNights = Remap(_gPowderNights, map, n); _gWarned = Remap(_gWarned, map, n);
                 _gNewUm = Remap(_gNewUm, map, n); _gSwePrev = Remap(_gSwePrev, map, n); _gStormUm = Remap(_gStormUm, map, n);
                 _gLast = Remap(_gLast, map, n); _gCarryPpm = Remap(_gCarryPpm, map, n); _gTonight = Remap(_gTonight, map, n);
+                _gPushLevel = Remap(_gPushLevel, map, n); _gPushFlags = Remap(_gPushFlags, map, n); _gPushLineKept = Remap(_gPushLineKept, map, n);
+                _gPushPriceYd3 = Remap(_gPushPriceYd3, map, n); _gPushTold = Remap(_gPushTold, map, n);
                 _gGroomedHour = Remap(_gGroomedHour, map, n);
                 _gLastGroomer = RemapLane(_gLastGroomer, map, n); _gLastStart = RemapLane(_gLastStart, map, n); _gLastEnd = RemapLane(_gLastEnd, map, n);
                 // Tonight's tasks follow their trails; a task whose trail is gone goes with it.
@@ -389,6 +434,10 @@ namespace MountainPlanner.Simulation
                 Array.Resize(ref _gOrder, n); Array.Resize(ref _gPowderNights, n); Array.Resize(ref _gWarned, n);
                 Array.Resize(ref _gNewUm, n); Array.Resize(ref _gSwePrev, n); Array.Resize(ref _gStormUm, n);
                 Array.Resize(ref _gLast, n); Array.Resize(ref _gCarryPpm, n); Array.Resize(ref _gTonight, n);
+            }
+            if (_gPushLevel.Length != n)
+            {
+                Array.Resize(ref _gPushLevel, n); Array.Resize(ref _gPushFlags, n); Array.Resize(ref _gPushLineKept, n); Array.Resize(ref _gPushPriceYd3, n); Array.Resize(ref _gPushTold, n);
             }
         }
 
@@ -598,6 +647,134 @@ namespace MountainPlanner.Simulation
             }
         }
 
+        /// <summary>
+        /// SN-23 v9, GO-14 v5 (owner 2026-12-07: "The push should be set from the start"): Push is chosen for trail
+        /// <paramref name="t"/>. The job is read from the snow as it lies, kept in the trail's cells and priced, once; snow
+        /// that falls or is made afterwards is not part of it. Refused, with nothing changed, when there is nothing to move
+        /// or when a High push would not leave a groomable line down the run (owner 2026-12-07: "Don't allow pushing if it's
+        /// too thin. Alert the user it needs more snow."). Light and Medium work what they reach (SN-22 v7, owner
+        /// 2026-12-08: "allow light and medium passes to still work at upper portions of the run even if a lower portion
+        /// isn't ready yet"); the view tells the share of the run they leave with a line.
+        /// </summary>
+        bool StartPush(int t, PushLevel level)
+        {
+            if (_fine == null || _trailLayout == null || t >= _trailLayout.Trails || _pushRow0.Length <= t + 1) return false;
+            bool anyWinch = false;
+            for (int g = 0; g < _gCount; g++) anyWinch |= IsWinch(g);
+            int grade = anyWinch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade;
+            if (!PushPlan(t, grade, PushReachMm(level), out _, out bool uncured, out _)) { _gRefusal = SimRefusal.PushNothingToMove; return false; }
+            if (!PushLeavesLine && level == PushLevel.High) { _gRefusal = SimRefusal.PushNeedsSnow; return false; }
+            byte line = (byte)(PushLeavesLine ? 100 : Math.Min(99, PushLeavesLinePermille / 10));
+            PushWork(t, grade, long.MaxValue, false, out long ml);
+            PushStore(t, true);   // (a job already in hand is written over, figures and marks: a change of level)
+            _gPushLevel[t] = (byte)((int)level + 1);
+            _gPushPriceYd3[t] = (int)Math.Min(PushMaxYd3, Math.Max(1, ml / 1_000_000 * 1308 / 1000));   // mL → m³ → yd³
+            _gPushFlags[t] = uncured ? PushGreenBit : (byte)0;
+            _gPushTold[t] = PushMinutesOf(t, _gPushPriceYd3[t]);
+            _gPushLineKept[t] = line;
+            _gCarryPpm[t] = 0;
+            return true;
+        }
+
+        void PushNoEstimate(int t)
+        {
+            if (t * 3 + 2 >= _gPushMin.Length) return;
+            for (int l = 0; l < 3; l++) { _gPushMin[t * 3 + l] = 0; _gPushLine[t * 3 + l] = GroomView.NoPush; }
+            _gPushGreen[t] = 0;
+        }
+
+        /// <summary>The trail's mean water (µm) when its push estimates were last read (long.MinValue: never). Not state: the
+        /// estimates are told, never acted on (an order reads the snow itself, <see cref="StartPush"/>).</summary>
+        long[] _gPushEstSwe = Array.Empty<long>();
+        int _gPushRefreshFrom;
+        /// <summary>A trail's estimates are read again when its mean water has moved this much (µm) since they were read.</summary>
+        const int PushRefreshUm = 250;
+        /// <summary>The most trails whose estimates one refresh reads again (the rest wait for the next hour's): about 0.5 ms
+        /// a trail of 32,000 cells (TJ09's timing), so about 2 ms an hour at most.</summary>
+        const int PushRefreshMost = 4;
+
+        long TrailMeanSwe(int t)
+        {
+            int a = _trailStart[t], z = _trailStart[t + 1];
+            if (z <= a) return 0;
+            long swe = 0;
+            for (int i = a; i < z; i++) swe += _fine.Swe[_trailOrder[i]];
+            return swe / (z - a);
+        }
+
+        /// <summary>
+        /// Review round 2, R2-G1: between plans (a night under way) the push estimates of every trail not in Push whose
+        /// snow has changed since they were read are read again, and of every trail once after a reload, at the hour's
+        /// first snapshot. At most <see cref="PushRefreshMost"/> changed trails a time, in turn.
+        /// </summary>
+        void RefreshPushEstimates()
+        {
+            int n = _trailLayout.Trails;
+            if (_pushRow0.Length <= n || _trailStart.Length <= n) return;
+            GroomStatics();   // (after a reload the first snapshot comes before the first hour)
+            bool first = _gPushMin.Length != n * 3;
+            if (first) { _gPushMin = new int[n * 3]; _gPushLine = new byte[n * 3]; _gPushGreen = new byte[n]; for (int t = 0; t < n; t++) PushNoEstimate(t); }
+            if (_gPushEstSwe.Length != n) { _gPushEstSwe = new long[n]; for (int t = 0; t < n; t++) _gPushEstSwe[t] = long.MinValue; }
+            bool anyWinch = false;
+            for (int g = 0; g < _gCount; g++) anyWinch |= IsWinch(g);
+            int grade = anyWinch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade, left = PushRefreshMost;
+            for (int i = 0; i < n; i++)
+            {
+                int t = (_gPushRefreshFrom + i) % n;
+                if (t < _gOrder.Length && _gOrder[t] == (byte)GroomOrder.Push) continue;
+                long last = _gPushEstSwe[t];
+                if (last != long.MinValue)
+                {
+                    if (Math.Abs(TrailMeanSwe(t) - last) < PushRefreshUm) continue;
+                    if (left-- <= 0) { _gPushRefreshFrom = t; return; }
+                }
+                PushEstimates(t, grade);
+            }
+        }
+
+        /// <summary>
+        /// GO-14 v5 (owner 2026-12-07: the hours of all three levels before choosing): what a push of trail
+        /// <paramref name="t"/> at each level would take as the snow lies, nothing moved: its minutes for the fleet's
+        /// quickest groomer, and the share of the run's length it leaves with a line at the floor (under 100: the game
+        /// refuses a High push, "needs more snow"; a Light or Medium one is taken and leaves that share, SN-22 v7,
+        /// <see cref="StartPush"/>). The run's own snow level is read once for the
+        /// three, and nothing more is read when there is no pile to give (review round 1, P12).
+        /// </summary>
+        internal void PushEstimates(int t, int grade)
+        {
+            PushNoEstimate(t);
+            if (_fine == null || t * 3 + 2 >= _gPushMin.Length || t >= _trailLayout.Trails || _pushRow0.Length <= t + 1) return;
+            if (_gPushEstSwe.Length != _trailLayout.Trails) { _gPushEstSwe = new long[_trailLayout.Trails]; for (int i = 0; i < _gPushEstSwe.Length; i++) _gPushEstSwe[i] = long.MinValue; }
+            _gPushEstSwe[t] = TrailMeanSwe(t);
+            if (_pushRow0[t + 1] <= _pushRow0[t]) return;
+            PushNatural(t);
+            _pushNatHeld = true;
+            for (int l = 0; l < 3; l++)
+            {
+                if (!PushPlan(t, grade, PushReachMm((PushLevel)l), out _, out bool uncured, out _)) break;   // (no pile: no level moves any)
+                _gPushLine[t * 3 + l] = (byte)(PushLeavesLine ? 100 : Math.Min(99, PushLeavesLinePermille / 10));
+                PushWork(t, grade, long.MaxValue, false, out long ml);
+                _gPushMin[t * 3 + l] = PushMinutesOf(t, (int)Math.Min(PushMaxYd3, Math.Max(1, ml / 1_000_000 * 1308 / 1000)));   // mL → m³ → yd³
+                if (uncured) _gPushGreen[t] = 1;
+            }
+            _pushNatHeld = false;
+        }
+
+        /// <summary>The push on trail <paramref name="t"/> ends (done, or the order taken back): its job and its marks go;
+        /// what was moved stays.</summary>
+        void EndPush(int t)
+        {
+            PushClear(t);
+            _gPushLevel[t] = 0; _gPushPriceYd3[t] = 0; _gPushFlags[t] = 0; _gPushTold[t] = 0; _gPushLineKept[t] = 0;
+            _gCarryPpm[t] = 0;
+        }
+
+        bool AnyTrailInPush()
+        {
+            for (int t = 0; t < _gOrder.Length; t++) if (_gOrder[t] == (byte)GroomOrder.Push) return true;
+            return false;
+        }
+
         void ReplanNow(int now)
         {
             if (_trailLayout == null || _fine == null || _gSetting.Length != _trailLayout.Trails) return;
@@ -630,12 +807,23 @@ namespace MountainPlanner.Simulation
             bool anyWinch = false;
             for (int g = 0; g < _gCount; g++) anyWinch |= IsWinch(g);
             _kCount = 0; _pCount = 0;
+            if (_gPushMin.Length != n * 3) { _gPushMin = new int[n * 3]; _gPushLine = new byte[n * 3]; _gPushGreen = new byte[n]; }
             for (int t = 0; t < n; t++)
             {
                 _kStateFor(t, GroomRowState.None);
-                if (_gTonight[t] != 0) { _kStateFor(t, GroomRowState.Done); continue; }
+                if (!_gOutlooking) PushNoEstimate(t);   // (the outlook's plans leave the estimates as the last plan read them)
                 var setting = _gSetting[t];
                 var order = (GroomOrder)_gOrder[t];
+                // A trail groomed tonight is done, unless the owner has since put it in Push (review round 1, G7: the push
+                // was not planned until the next shift, and its hours read nothing).
+                if (_gTonight[t] != 0 && order != GroomOrder.Push)
+                {
+                    // Its push hours are still told (a run groomed overnight read "nothing to move" all the next day: found
+                    // in the game, task 4.37).
+                    if (!_gOutlooking) PushEstimates(t, anyWinch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
+                    _kStateFor(t, GroomRowState.Done);
+                    continue;
+                }
                 TrailSnapshot(t, out long passes, out int newUm, out bool icy, out long pileMm3, out bool uncured);
                 var label = TrailLabelOf(t);
                 int k = NetIndexOf(t);
@@ -645,17 +833,23 @@ namespace MountainPlanner.Simulation
                 bool pile = pileMm3 > 0;
                 bool high = _gPrio[t] == GroomPriority.High;
                 // SN-23 v6: what a push would move and how far (no snow moved), read for a trail with a pile or a push on it.
-                long pushMl = 0;
-                bool pushRibbon = false;
-                if (pile || order == GroomOrder.Push || order == GroomOrder.PushOn)
-                    PushRun(t, anyWinch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade, long.MaxValue, false, out pushMl, out pushRibbon, out _);
+                int pushYd3 = 0;
+                if (order == GroomOrder.Push)
+                {
+                    // GO-14 v5: a trail in Push has its job and its price from the moment Push was chosen; what is left of
+                    // it is told (the snow is not read again: what arrived since lies on top, SN-23 v9).
+                    pushYd3 = _gPushPriceYd3[t];
+                }
+                // What a push at each level would take, were it chosen now, for every trail it would move snow on (hours
+                // were told only with a pile 3 ft over the trail's mean: review round 1, D3).
+                else if (!_gOutlooking) PushEstimates(t, anyWinch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
                 if (order == GroomOrder.Skip) state = GroomRowState.Skipped;
                 else if (setting == GroomSetting.Never && order == GroomOrder.None)
                 {
                     state = GroomRowState.Never;
                     if (pile && !open) Warn(t, GroomWarningKind.WhalesBlockOpening);
                 }
-                else if (order == GroomOrder.Push || order == GroomOrder.PushOn) job = GroomJob.Push;
+                else if (order == GroomOrder.Push) job = GroomJob.Push;
                 else if (order == GroomOrder.Till) job = GroomJob.Till;
                 else if (setting == GroomSetting.WhenOrdered)
                 {
@@ -665,12 +859,11 @@ namespace MountainPlanner.Simulation
                 else
                 {
                     bool scheduled = setting == GroomSetting.EveryNight || setting == GroomSetting.UnlessSnowing;
-                    // SM-05 v2: a whale waits for its cure unless the trail is High; a push that would open a closed trail (it
-                    // would lay a ribbon the whole length, SN-20 v5) goes at once, cured or not (owner 2026-12-02, finding F6:
-                    // this branch asked for a cured pile too, so a whale under running guns was never pushed).
-                    if (pile && (!uncured || high)) job = GroomJob.Push;
-                    else if (pile && !open && pushRibbon) job = GroomJob.Push;
-                    else if (scheduled) job = GroomJob.Till;
+                    // SN-22 v5 (task 4.37, owner 2026-12-06): only the owner starts a push. Autopilot grooms a trail with
+                    // piles as any other; what a push would take is told (GO-14 v4), and piles that keep a trail closed are
+                    // a warning, as under the settings that never groom by themselves.
+                    if (pile && !open) Warn(t, GroomWarningKind.WhalesBlockOpening);
+                    if (scheduled) job = GroomJob.Till;
                     // GO-16 v2 (owner 2026-11-21): a job left part done is finished by a later shift
                     else if (passes > 0 || newUm >= Pacing.GroomNewSnowUm || icy || _gCarryPpm[t] != 0) job = GroomJob.Till;
                     // SN-22 v4: Autopilot keeps the powder on a steep trail.
@@ -699,19 +892,23 @@ namespace MountainPlanner.Simulation
                 if (steep && !anyWinch) { flags |= KSkipPitch; Warn(t, GroomWarningKind.PitchSkippedNoWinch); }
                 if (beyond) flags |= KSkipPitch;
                 if (_gSnowing && newUm > 0 && job == GroomJob.Till && !dayShift) flags |= KLate;
-                if (job == GroomJob.Push && uncured) flags |= KGreen;
+                if (job == GroomJob.Push && (_gPushFlags[t] & PushGreenBit) != 0) flags |= KGreen;   // SN-27: decided when Push was chosen
                 if (dayShift) flags |= KDay;
                 if (_gCarryPpm[t] < 0) flags |= KFromTail;   // a part-done trail goes on the way it started
                 int i = _kCount++;
                 _kTrail[i] = t; _kJob[i] = (byte)job; _kState[i] = (byte)GroomRowState.Planned; _kFlags[i] = flags;
-                // A push's share starts at 0 every plan: its work is read from the snow as it lies (SN-23 v6).
-                _kDone[i] = job == GroomJob.Push ? 0 : Math.Abs(_gCarryPpm[t]); _kNeed[i] = 0; _kGroomer[i] = 0; _kStart[i] = -1; _kEnd[i] = -1;
-                // The push's work, yd³: its piles (evened where they stand) or, when more, the snow it lays out × its haul.
-                _kPushYd3[i] = job == GroomJob.Push
-                    ? (int)Math.Min(int.MaxValue, Math.Max(pileMm3 / 1000 * 1308 / 1000, pushMl / 1_000_000 * 1308 / 1000))   // litres, mL → m³ → yd³
-                    : 0;
-                // GO-08's order: High; pushes that open; open by passes since the groom; closed; Low; then the trail id.
-                int cls = high ? 0 : _gPrio[t] == GroomPriority.Low ? 4 : job == GroomJob.Push && !open ? 1 : open ? 2 : 3;
+                // GO-14 v5: a push carries the share of its job done, set-up and finish included, as a groom does (a begun
+                // push was re-priced from its snow alone at every plan: review round 1, D18).
+                _kDone[i] = Math.Abs(_gCarryPpm[t]); _kNeed[i] = 0; _kGroomer[i] = 0; _kStart[i] = -1; _kEnd[i] = -1;
+                _kPushYd3[i] = job == GroomJob.Push ? pushYd3 : 0;
+                // GO-08 v3 (owner 2026-12-07: a trail gets a push or a groom, ranked together by priority): High, then
+                // Normal, then Low; within each, the open trails by passes since the groom (guests ski them in the morning),
+                // then the pushes, then the other closed trails; then the trail id. So a push never goes ahead of an open
+                // trail of its own priority by itself: the owner raises its priority to put it first. (Every Normal push
+                // went ahead of every open trail's groom: a trail in Push is always closed, so "pushes that open a closed
+                // trail" was every push. Review round 1, D10.) The day shift works closed trails only, so there the pushes
+                // come first.
+                int cls = (high ? 0 : _gPrio[t] == GroomPriority.Low ? 6 : 3) + (open ? 0 : job == GroomJob.Push ? 1 : 2);
                 _gKey[i] = ((long)cls << 40) - Math.Min(passes, (1L << 39) - 1);
                 _gSort[i] = i;
             }
@@ -789,23 +986,41 @@ namespace MountainPlanner.Simulation
         bool IsWinch(int g) => _gModel[g] == (byte)GroomerModel.S400W || _gModel[g] == (byte)GroomerModel.S800W;
 
         /// <summary>The minutes groomer <paramref name="g"/> needs for task <paramref name="k"/> in full (GO-04, GO-07).</summary>
-        int NeedOn(int k, int g)
+        int NeedOn(int k, int g) => NeedFor(_kTrail[k], _kJob[k] == (byte)GroomJob.Push, _kPushYd3[k], g);
+
+        /// <summary>GO-14 v4: the minutes a push of trail <paramref name="t"/> would take the fleet's quickest groomer for
+        /// it, its till counted (0 with no groomer).</summary>
+        int PushMinutesOf(int t, int pushYd3)
         {
-            int t = _kTrail[k], m = _gModel[g] - 1;
+            int best = 0;
+            for (int g = 0; g < _gCount; g++)
+            {
+                if (_gModel[g] == 0) continue;
+                int m = NeedFor(t, true, pushYd3, g);
+                if (best == 0 || m < best) best = m;
+            }
+            return best;
+        }
+
+        int NeedFor(int t, bool push, int pushYd3, int g)
+        {
+            int m = _gModel[g] - 1;
             if (m < 0) return int.MaxValue / 4;
             long till = Pacing.GroomTillCentiAcres[m];
             if (_gTiller[g] && _gWidthMm[t] >= Pacing.GroomTillerMinWidthMm) till = till * Pacing.GroomTillerPermille / 1000;
             // half speed past the full-speed grade, and past the winch grade only on a W (else that pitch is skipped)
             long acres = _gAcres[t * 4] + 2L * _gAcres[t * 4 + 1] + (IsWinch(g) ? 2L * _gAcres[t * 4 + 2] : 0);
             long minutes = Pacing.GroomTaskMinutes + acres * 60 / Math.Max(1, till);
-            if (_kJob[k] == (byte)GroomJob.Push) minutes += (long)_kPushYd3[k] * 60 / Math.Max(1, Pacing.GroomPushYd3[m]);
+            if (push) minutes += (long)pushYd3 * 60 / Math.Max(1, Pacing.GroomPushYd3[m]);
             // SN-23 v6 (owner 2026-12-02: "It is ok if a push takes many many hours"): a push has no day's cap; it carries
             // over the nights (the tab's figure is a short: about 500 h).
-            return (int)Math.Min(_kJob[k] == (byte)GroomJob.Push ? PushMaxMinutes : 24 * 60, Math.Max(1, minutes));
+            return (int)Math.Min(push ? PushMaxMinutes : 24 * 60, Math.Max(1, minutes));
         }
 
         /// <summary>The longest push the plan counts, minutes.</summary>
         const int PushMaxMinutes = 30_000;
+        /// <summary>The most work a push is priced at, yd³ (the saved field's range).</summary>
+        const int PushMaxYd3 = 1_000_000;
 
         /// <summary>GO-05: Autopilot crews just enough, night before swing (day only for the day's tasks); pins win.</summary>
         void DecideCrews(bool dayShift)
@@ -993,7 +1208,9 @@ namespace MountainPlanner.Simulation
                 // can drive to isn't short of hours (more groomers wouldn't reach it) and counts in neither
                 int need = NeedOn(k, wantOn >= 0 ? wantOn : 0);
                 var st = any ? GroomRowState.Partial : !routed && AnyLaneOn() ? GroomRowState.NoRoute : GroomRowState.NotReached;
-                if (st != GroomRowState.NoRoute)
+                // GO-09 v3: a push runs over several shifts by design, so what it leaves for the next one is not "short"
+                // (the shortfall event went out every morning of a long push: review round 1, D10).
+                if (st != GroomRowState.NoRoute && _kJob[k] != (byte)GroomJob.Push)
                 {
                     if (wantOn < 0) _gWant += (int)((long)need * remaining / 1_000_000);
                     _gShort += (int)((long)need * remaining / 1_000_000);
@@ -1343,7 +1560,7 @@ namespace MountainPlanner.Simulation
                     if (b == _pTo[p] && (_pPpm[p] & WayBit) != 0) GroomOnTheWay(p);
                     continue;
                 }
-                if (_kState[k] == (byte)GroomRowState.Done || _kState[k] == (byte)GroomRowState.PitchSkipped) continue;
+                if (Finished(k)) continue;
                 // GO-03 v3: the day shift never works an open trail. One that opens under it (Auto, once its ribbon is down)
                 // is left there; the night finishes it.
                 if ((_kFlags[k] & KDay) != 0 && GroomTrailOpen(_kTrail[k])) continue;
@@ -1368,19 +1585,21 @@ namespace MountainPlanner.Simulation
                 }
                 if (_kState[k] == (byte)GroomRowState.Planned) _kState[k] = (byte)GroomRowState.Partial;
                 GroomSlice(k, before, _kDone[k], _pLane[p]);
-                if (_kJob[k] == (byte)GroomJob.Push)
-                {
-                    // A push begun stays on the list until it is finished, whatever its pile looks like by then.
-                    if (_gOrder[_kTrail[k]] == (byte)GroomOrder.None) _gOrder[_kTrail[k]] = (byte)GroomOrder.PushOn;
-                }
-                else _gCarryPpm[_kTrail[k]] = (_kFlags[k] & KFromTail) != 0 ? -_kDone[k] : _kDone[k];
+                // GO-14 v5: the share done is carried, a push's as a groom's, so the next shift goes on from there.
+                _gCarryPpm[_kTrail[k]] = (_kFlags[k] & KFromTail) != 0 ? -_kDone[k] : _kDone[k];
             }
             for (int k = 0; k < _kCount; k++)
             {
-                if (_kDone[k] < 1_000_000 || _kState[k] == (byte)GroomRowState.Done || _kState[k] == (byte)GroomRowState.PitchSkipped) continue;
+                if (_kDone[k] < 1_000_000 || Finished(k)) continue;
                 FinishTask(k);
             }
         }
+
+        /// <summary>A task is finished once: Done, a pitch skipped, or too bare to work. (A task that ended too bare was
+        /// finished again at every hour while its plan stood, and each time cleared the trail's order: a Push chosen by day
+        /// on such a trail was gone within the hour with "push finished". Review round 1, M22.)</summary>
+        bool Finished(int k) =>
+            _kState[k] == (byte)GroomRowState.Done || _kState[k] == (byte)GroomRowState.PitchSkipped || _kState[k] == (byte)GroomRowState.TooBare;
 
         void FinishTask(int k)
         {
@@ -1390,20 +1609,40 @@ namespace MountainPlanner.Simulation
             bool winch = LaneOfTaskIsWinch(k);
             if (push)
             {
-                // SN-23 v6: what the slices' rounding left of the laying, then the snow over the floor evened where it stands.
+                // SN-23 v9: what the slices' rounding left of the job, and no more (the job was fixed when Push was chosen:
+                // the finish laid and levelled whatever snow was on the trail by then, free; review round 1, D1).
                 int grade = winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade;
-                bool any = PushRun(t, grade, long.MaxValue, true, out _, out _, out _);
-                any |= GroomTrail(t, GroomStrength.Heavy(Pacing).WithMaxGrade(grade));
-                if (any) _kFlags[k] = (byte)(_kFlags[k] | KAny);
+                if (PushLoad(t) && PushWork(t, grade, long.MaxValue, true, out _)) { _kFlags[k] = (byte)(_kFlags[k] | KAny); _gPushFlags[t] |= PushMovedBit; }
+                if ((_kFlags[k] & KGreen) != 0) MarkPushedGreen(t);
             }
-            bool ok = (_kFlags[k] & KAny) != 0;   // GO-16: the snow was groomed as the work went
-            if (ok && push && (_kFlags[k] & KGreen) != 0) MarkPushedGreen(t);
+            // SN-23 v9: a night's groom ends with the wide spread of the snow a push has worked, over the whole width.
+            if (!push && (_kFlags[k] & KAny) != 0) GroomPushedSpread(t, winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
+            // GO-16: the snow was groomed as the work went. A push that moved no snow in any of its shifts is not done: it
+            // is reported as such (it read Done when it had merely begun: review round 1, G9).
+            bool ok = push ? (_gPushFlags[t] & PushMovedBit) != 0 : (_kFlags[k] & KAny) != 0;
+            int told = push && t < _gPushTold.Length ? _gPushTold[t] : 0;
+            if (push) EndPush(t);
             long skipped = _gAcres[t * 4 + 3] + (winch ? 0 : _gAcres[t * 4 + 2]);
             _kState[k] = (byte)(!ok ? GroomRowState.TooBare : skipped > 0 ? GroomRowState.PitchSkipped : GroomRowState.Done);
             _gCarryPpm[t] = 0;
             _gTonight[t] = 1;
-            _gOrder[t] = 0;
+            // A task ends its own order: a groom's end leaves a Push the owner has since chosen standing (review round 1,
+            // G2: any task's end cleared it and announced "push finished" with nothing pushed).
+            bool wasPush = push && _gOrder[t] == (byte)GroomOrder.Push;
+            if (push || _gOrder[t] != (byte)GroomOrder.Push) _gOrder[t] = 0;
             _gPowderNights[t] = 0;
+            if (wasPush)
+            {
+                // SN-22 v5: the push is done, so the trail is in Groom again and opens by its usual rule (SN-20), now.
+                // Its value: bit 0, snow was moved (0: the push moved nothing); the rest, the minutes it was told at.
+                Events.Add(Tick, SimEventType.PushFinished, NetIndexOf(t), (ok ? 1 : 0) | told << 1);
+                if (RefreshTrailRuns()) GuestBoardChanged();
+                // What a push would take now (snow that arrived since lies on top: a push of its own), not the last plan's
+                // "hours left".
+                bool anyWinch = false;
+                for (int g = 0; g < _gCount; g++) anyWinch |= IsWinch(g);
+                PushEstimates(t, anyWinch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
+            }
             if (ok) _gNewUm[t] = 0;
             if (ok)
             {
@@ -1429,14 +1668,22 @@ namespace MountainPlanner.Simulation
             bool winch = IsWinch(lane / 3);
             if (push)
             {
-                // SN-23 v6: the slice's share of the push's work (the plan's yd³ back to mL), laid from the piles outward.
+                // SN-23 v9: the slice's share of the job's price (yd³ back to mL) of the job in the trail's cells, from the
+                // piles outward: the laying and the last pass alike, so every hour of a push shows on the snow (the last
+                // pass came all at once at the finish: review round 1, D5).
                 long budget = (long)_kPushYd3[k] * 1_000_000 / 1308 * (d1 - d0) / 1000;
+                if (budget <= 0) return;
                 int grade = winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade;
-                bool any = PushRun(t, grade, budget, true, out long spent, out _, out _);
-                // What the laying didn't use lowers the piles where they stand (every hour of a push shows on the snow).
-                if (budget > spent) any |= EvenPiles(t, grade, budget - spent);
+                bool loaded = PushLoad(t);
+                bool any = loaded && PushWork(t, grade, budget, true, out _);
+                if (any) PushStore(t, false);
+                // The job is done before its price is spent (the price is its ceiling): the task ends now. So does a job
+                // with no figures in its cells (PushLeft would be another trail's, or an estimate's: review round 2, R2-G7).
+                if (!loaded || !PushLeft) _kDone[k] = 1_000_000;
                 if (!any) return;
                 _kFlags[k] = (byte)(_kFlags[k] | KAny);
+                _gPushFlags[t] |= PushMovedBit;
+                if ((_kFlags[k] & KGreen) != 0) MarkPushedGreen(t);   // SN-27: the cells worked this hour
                 if (t < _gGroomedHour.Length) _gGroomedHour[t] = HourIndex + 1;
                 return;
             }
@@ -1483,7 +1730,9 @@ namespace MountainPlanner.Simulation
             {
                 var st = (GroomRowState)_kState[k];
                 if (st == GroomRowState.Planned || st == GroomRowState.Partial) st = _kDone[k] > 0 ? GroomRowState.Partial : GroomRowState.NotReached;
-                if (st == GroomRowState.NotReached || st == GroomRowState.Partial) notReached++;
+                // GO-09 v3: a push carries on shift after shift, so one still going in the morning is not a trail the
+                // night failed to reach (its row says Partial all the same). Review round 1, D10.
+                if ((st == GroomRowState.NotReached || st == GroomRowState.Partial) && _kJob[k] != (byte)GroomJob.Push) notReached++;
                 _gLast[_kTrail[k]] = st;
             }
             for (int p = 0; p < _pCount; p++) if (_pTask[p] != TransitTask) work += _pTo[p] - _pFrom[p];
@@ -1553,7 +1802,8 @@ namespace MountainPlanner.Simulation
             // After a reopen (the sidecar keeps no hours-since) the first snapshot fills them, not the next hour.
             if (_gSinceH.Length == 0 && _gSetting.Length > 0 && !_snowRunning) GroomSince();
             // GO-14 v3: while no night is planned the tab shows tonight's preview (swapped in for the writing, then back)
-            if (_gPreviewDirty && !_snowRunning) PreviewTonight();
+            if (_gPreviewDirty && !_snowRunning) { PreviewTonight(); BuildOutlook(); }
+            WriteOutlook(v);
             // only a preview made for this layout (its per-trail arrays are this long); while the next one waits on the
             // hour's snow the last one stays on show (a new layout dropped it, GroomLayoutChanged)
             // GO-03 v3: while the day shift is out with work, the tab shows today's plan, not tonight's preview.
@@ -1581,7 +1831,8 @@ namespace MountainPlanner.Simulation
                 {
                     v.Job[k] = GroomJob.None; v.State[k] = GroomRowState.None; v.LastState[k] = GroomRowState.None;
                     v.Groomer[k] = 0; v.StartMin[k] = -1; v.EndMin[k] = -1; v.NeedMin[k] = 0;
-                    v.Lane[k] = 127;
+                    v.Lane[k] = 127; v.Push[k] = 0;
+                    for (int l = 0; l < 3; l++) { v.PushTime[k * 3 + l] = 0; v.PushLine[k * 3 + l] = GroomView.NoPush; }
                 }
                 int zero = _gShiftStart[0] != 0 ? _gShiftStart[0] : _gShiftStart[2];
                 for (int t = 0; t < _gSetting.Length; t++)
@@ -1592,6 +1843,36 @@ namespace MountainPlanner.Simulation
                     v.LastState[k] = t < _gLast.Length ? _gLast[t] : GroomRowState.None;
                     int since = t < _gSinceH.Length && _gSinceH[t] != 255 ? _gSinceH[t] : -1;
                     v.Lane[k] = GroomView.PackLane(t < _gLastGroomer.Length ? _gLastGroomer[t] : -1, t < _gLastStart.Length ? _gLastStart[t] : -1, t < _gLastEnd.Length ? _gLastEnd[t] : -1, since);
+                    // GO-14 v5: in Push (its level, and what is left of its job) or not (what each level would take).
+                    bool inPush = t < _gOrder.Length && _gOrder[t] == (byte)GroomOrder.Push && t < _gPushLevel.Length && _gPushLevel[t] != 0;
+                    if (inPush)
+                    {
+                        // What is left of the job, from the share done, so the figure comes down every hour and is there
+                        // at once after a reload (it was the last plan's: review round 1, G10).
+                        int level = _gPushLevel[t] - 1;
+                        // Priced at the groomer the plan gave it to, the fleet's quickest while it has none (G14).
+                        int whole = 0, task = TaskOf(t);
+                        if (task >= 0 && _kGroomer[task] != 0)
+                            for (int g = 0; g < _gCount; g++) if ((byte)_gNumber[g] == _kGroomer[task] && _gModel[g] != 0) { whole = NeedFor(t, true, _gPushPriceYd3[t], g); break; }
+                        if (whole == 0) whole = PushMinutesOf(t, _gPushPriceYd3[t]);
+                        int left = (int)((long)whole * (1_000_000 - Math.Abs(_gCarryPpm[t])) / 1_000_000);
+                        // Review round 2, R2-G2: nobody can work it as things stand: no groomer, no way to it, or every
+                        // shift's crew pinned to none (a shift on Auto crews itself for a push, so it is not stuck).
+                        bool stuck = _gCount == 0 || v.State[k] == GroomRowState.NoGroomer || v.State[k] == GroomRowState.NoRoute
+                                     || (_gPlan.SwingPin == 0 && _gPlan.NightPin == 0 && _gPlan.DayPin == 0);
+                        v.Push[k] = GroomView.PackPush(true, (PushLevel)level, (_gPushFlags[t] & PushGreenBit) != 0, stuck);
+                        v.PushTime[k * 3 + level] = GroomView.PackPushMinutes(left);
+                        v.PushLine[k * 3 + level] = t < _gPushLineKept.Length ? _gPushLineKept[t] : (byte)100;
+                    }
+                    else if (t * 3 + 2 < _gPushMin.Length)
+                    {
+                        v.Push[k] = GroomView.PackPush(false, PushLevel.High, _gPushGreen[t] != 0);
+                        for (int l = 0; l < 3; l++)
+                        {
+                            v.PushTime[k * 3 + l] = GroomView.PackPushMinutes(_gPushMin[t * 3 + l]);
+                            v.PushLine[k * 3 + l] = _gPushLine[t * 3 + l];
+                        }
+                    }
                 }
                 for (int i = 0; i < _kCount; i++)
                 {
@@ -1728,6 +2009,32 @@ namespace MountainPlanner.Simulation
             to = (int)Math.Min(1_000_000, start + _pPpm[p]);
         }
 
+        /// <summary>Sidecar v18 (task 4.37, SN-23 v9), after the older blocks so their bytes stay where they were: each
+        /// trail's push in hand (level + 1, marks, price in yd³, minutes told), in the grooming block's trail order. The
+        /// job's figures are the trail snow's (the fine cells' machine bytes and flag bits 6 and 7).</summary>
+        void WritePushState(SidecarWriter o)
+        {
+            // The grooming block's own trails: none while no groomer or order has ever been (it writes none then).
+            int n = _gEver ? _gIds.Length : 0;
+            o.I32(n);
+            for (int t = 0; t < n; t++) { o.U8(_gPushLevel[t]); o.U8(_gPushFlags[t]); o.I32(_gPushPriceYd3[t]); o.I32(_gPushTold[t]); o.U8(_gPushLineKept[t]); }
+        }
+
+        void ReadPushState(SidecarReader r)
+        {
+            int n = r.Count(1 << 16);
+            if (n != (_gEver ? _gOrder.Length : 0)) throw new System.IO.InvalidDataException("The pushes and the grooming's trails disagree.");
+            if (n > 0 && _gPushLevel.Length != n) { _gPushLevel = new byte[n]; _gPushFlags = new byte[n]; _gPushPriceYd3 = new int[n]; _gPushTold = new int[n]; }
+            if (_gPushLineKept.Length != _gPushLevel.Length) _gPushLineKept = new byte[_gPushLevel.Length];
+            for (int t = 0; t < n; t++)
+            {
+                _gPushLevel[t] = r.Enum(0, (int)PushLevel.Light + 1, "a trail's push level"); _gPushFlags[t] = r.Enum(0, PushGreenBit | PushMovedBit, "a trail's push marks");
+                _gPushPriceYd3[t] = r.Ranged(0, PushMaxYd3, "a trail's push price"); _gPushTold[t] = r.Ranged(0, int.MaxValue, "a trail's push hours");
+                _gPushLineKept[t] = r.Enum(0, 100, "a trail's push line");
+                if ((_gOrder[t] == (byte)GroomOrder.Push) != (_gPushLevel[t] != 0)) throw new System.IO.InvalidDataException("A trail's push and its order disagree.");
+            }
+        }
+
         void HashGrooming(ref StateHasher h)
         {
             if (!_gEver) return;   // a world never given a fleet hashes as before (the goldens)
@@ -1739,7 +2046,7 @@ namespace MountainPlanner.Simulation
             h.Add(_gIds.Length);
             for (int t = 0; t < _gIds.Length; t++)
             {
-                h.Add(_gIds[t]); h.Add(_gOrder[t]); h.Add(_gPowderNights[t]); h.Add(_gWarned[t]); h.Add((int)_gLast[t]); h.Add(_gCarryPpm[t]); h.Add(_gTonight[t]);
+                h.Add(_gIds[t]); h.Add(_gOrder[t]); h.Add(_gPowderNights[t]); h.Add(_gWarned[t]); h.Add((int)_gLast[t]); h.Add(_gCarryPpm[t]); h.Add(_gPushLevel[t]); h.Add(_gPushFlags[t]); h.Add(_gPushPriceYd3[t]); h.Add(_gPushTold[t]); h.Add(_gPushLineKept[t]); h.Add(_gTonight[t]);
                 h.Add(_gNewUm[t]); h.Add(_gSwePrev[t]); h.Add(_gStormUm[t]);
             }
             h.Add(_gNight); h.Add(_gDayPlanned); h.Add(_gMorningDone); h.Add(_gLastAbs);
@@ -1837,6 +2144,8 @@ namespace MountainPlanner.Simulation
             int n = r.Count(1 << 16);
             _gIds = new ulong[n];
             _gOrder = new byte[n]; _gPowderNights = new byte[n]; _gWarned = new byte[n]; _gLast = new GroomRowState[n]; _gCarryPpm = new int[n]; _gTonight = new byte[n];
+            _gPushLevel = new byte[n]; _gPushFlags = new byte[n]; _gPushPriceYd3 = new int[n]; _gPushTold = new int[n]; _gPushLineKept = new byte[n];
+            bool v18 = version >= SimSidecar.PushJobVersion;   // SN-23 v9: a push is a job kept with its trail
             // GO-14's screen-only state isn't saved: a reopen starts it empty (no lanes until the next morning).
             _gLastGroomer = Array.Empty<short>(); _gLastStart = Array.Empty<short>(); _gLastEnd = Array.Empty<short>();
             _gSinceH = Array.Empty<byte>(); _gGroomedHour = new long[n]; _gLastZeroAbs = 0; _gLastEndAbs = 0;
@@ -1844,8 +2153,14 @@ namespace MountainPlanner.Simulation
             for (int t = 0; t < n; t++)
             {
                 _gIds[t] = r.U64(); _gOrder[t] = r.U8(); _gPowderNights[t] = r.U8(); _gWarned[t] = r.U8();
+                // SN-22 v5: an older state's hidden "push on" (a push Autopilot had begun) is dropped: only the owner starts one.
+                if (_gOrder[t] == (byte)GroomOrder.PushOn) _gOrder[t] = (byte)GroomOrder.None;
                 _gLast[t] = (GroomRowState)r.Enum(0, (int)maxState, "a trail's grooming row"); _gCarryPpm[t] = r.Ranged(v14 ? -1_000_000 : 0, 1_000_000, "a trail's grooming share"); _gTonight[t] = r.U8();
                 _gNewUm[t] = r.Ranged(0, int.MaxValue, "a trail's snow since its groom"); _gSwePrev[t] = r.I64(); _gStormUm[t] = r.Ranged(0, int.MaxValue, "a trail's snow since the morning");
+                // An older state's push had no job kept with it (it was read from the snow again at every plan): the trail is
+                // in Groom again, its piles as they stand (owner 2026-12-07: older saves need no care). v18's follow in
+                // their own block (ReadPushState).
+                if (!v18 && _gOrder[t] == (byte)GroomOrder.Push) { _gOrder[t] = (byte)GroomOrder.None; _gCarryPpm[t] = 0; }
             }
             SizeGroomTasks(n);
             _gNight = r.I32(); _gDayPlanned = r.I32(); _gMorningDone = r.I32(); _gLastAbs = r.I64();

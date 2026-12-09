@@ -105,6 +105,10 @@ namespace MountainPlanner.Simulation
         GroomerBought = 46,
         /// <summary>GO-01: a groomer left the fleet (the entity its number, the value its model).</summary>
         GroomerSold = 47,
+        /// <summary>Task 4.37 (SN-22 v5, GO-09 v3): a trail's push is done and it is in Groom again. Entity: the network
+        /// trail. Value: bit 0, 1 when snow was moved (0: there was none to push); the rest, the minutes the push was told
+        /// at, shifted left by one. Detail: 0.</summary>
+        PushFinished = 48,
     }
 
     /// <summary>Why a command was turned away (an event's Detail). Stable numbers.</summary>
@@ -123,6 +127,11 @@ namespace MountainPlanner.Simulation
         NoChange = 5,
         /// <summary>A command the worker doesn't know.</summary>
         Unknown = 6,
+        /// <summary>SN-23 v9 (task 4.37, owner 2026-12-07: "Don't allow pushing if it's too thin. Alert the user it needs more
+        /// snow."): that push would not leave a groomable line down the run.</summary>
+        PushNeedsSnow = 7,
+        /// <summary>SN-23 v9: no pile on that trail for a push to move.</summary>
+        PushNothingToMove = 8,
     }
 
     /// <summary>SI-18: one event, 24 bytes: the tick, a value, the entity and the type.</summary>

@@ -272,7 +272,9 @@ namespace MountainPlanner.Tests
                 water = w.SnowToday.End;
                 return bytes;
             }
-            long with = Bytes(true, out long water), without = Bytes(false, out _);
+            // Measured twice, the lower kept: the counter is the whole process's, and work left over from the tests before
+            // this one (38 KB in CI on PR #227, 208 bytes alone) only ever adds to it. The snow's own garbage would be in both.
+            long with = Math.Min(Bytes(true, out long water), Bytes(true, out _)), without = Bytes(false, out _);
             Say($"[alloc] a snowy face day on {W} × {D} cells: {with:N0} bytes allocated with the snow, {without:N0} without it " +
                 $"({(with - without) / 24.0:N0} a face hour for the snow); {water / 1e6 / (W * D) * 1000:F0} mm of water a cell");
             Assert.That(water, Is.GreaterThan(0), "snow to work on");

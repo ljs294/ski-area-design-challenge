@@ -89,7 +89,13 @@ namespace MountainPlanner.Simulation
         internal const byte AutoIdle = 0, AutoRunning = 1, AutoMet = 2;
 
         /// <summary>Why an Auto gun isn't running (the gun card; beside its solve state).</summary>
-        public enum AutoWhy : byte { None = 0, TargetMet = 3, TooWarm = 4 }
+        public enum AutoWhy : byte
+        {
+            None = 0, TargetMet = 3, TooWarm = 4,
+            /// <summary>SM-02 v7 (task 4.37, review round 1, D7): the snow for the target is made and stands in piles: the
+            /// trail needs a push, not more snow.</summary>
+            TargetMade = 5,
+        }
 
         SimSnowPlan _snowPlan = SimSnowPlan.None;
         /// <summary>Per gun (graph order): its latch, the layout trail it belongs to (−1: none) and why it waits.</summary>
@@ -102,6 +108,10 @@ namespace MountainPlanner.Simulation
         /// cells and their depths' sum (µm).</summary>
         int[] _spAllCells = Array.Empty<int>();
         long[] _spDepthUm = Array.Empty<long>();
+        // SM-02 v7: per layout trail, the water its cells at target hold over the target's (the piles) and the water its
+        // other cells lack of it, µm summed, and how many those are.
+        long[] _spOver = Array.Empty<long>(), _spLack = Array.Empty<long>();
+        int[] _spUnder = Array.Empty<int>();
         long[] _spWeight = Array.Empty<long>();
         TrailSnowmaking[] _spPlan = Array.Empty<TrailSnowmaking>();
         bool[] _spNeed = Array.Empty<bool>();
@@ -143,6 +153,7 @@ namespace MountainPlanner.Simulation
                 _spPlan = new TrailSnowmaking[trails];
                 _spCells = new int[trails]; _spAtTarget = new int[trails]; _spGuns = new int[trails]; _spRunning = new int[trails];
                 _spAllCells = new int[trails]; _spDepthUm = new long[trails];
+                _spOver = new long[trails]; _spLack = new long[trails]; _spUnder = new int[trails];
                 _spWeight = new long[trails]; _spNeed = new bool[trails];
             }
             for (int t = 0; t < trails; t++) _spPlan[t] = _snowPlan.For(L.TrailId[t]);
@@ -245,6 +256,7 @@ namespace MountainPlanner.Simulation
             Array.Clear(_spNeed, 0, trails); Array.Clear(_spCells, 0, trails); Array.Clear(_spAtTarget, 0, trails);
             Array.Clear(_spGuns, 0, trails); Array.Clear(_spRunning, 0, trails);
             Array.Clear(_spAllCells, 0, trails); Array.Clear(_spDepthUm, 0, trails);
+            Array.Clear(_spOver, 0, trails); Array.Clear(_spLack, 0, trails); Array.Clear(_spUnder, 0, trails);
             bool anyGun = false;
             for (int i = 0; i < n; i++)
             {
@@ -267,7 +279,11 @@ namespace MountainPlanner.Simulation
                     _spCells[o]++;
                     // SM-02 v6: a trail with no target is never at it, so its guns never stop for depth.
                     int target = _spPlan[o].TargetIn;
-                    if (target != Domain.Design.TrailSnowmaking.NoTarget && depth >= (long)target * 25_400) _spAtTarget[o]++;
+                    if (target == Domain.Design.TrailSnowmaking.NoTarget) continue;
+                    // SM-02 v7: the target depth's water once groomed, and what this cell holds over it or lacks of it.
+                    long want = (long)target * 25_400 * Pacing.GroomedDensity / 1000, has = _fine.Swe[f];
+                    if (depth >= (long)target * 25_400) { _spAtTarget[o]++; if (has > want) _spOver[o] += has - want; }
+                    else { _spUnder[o]++; if (has < want) _spLack[o] += want - has; }
                 }
             }
             for (int i = 0; i < n; i++)
@@ -281,8 +297,15 @@ namespace MountainPlanner.Simulation
                 {
                     // On no trail: no target (the share stays 0), so it runs by the weather alone.
                     int share = t >= 0 && _spCells[t] > 0 ? (int)((long)_spAtTarget[t] * 1000 / _spCells[t]) : 0;
-                    latch = NextLatch(latch, asks[i].WetBulbTenthsF + WetBulbJitter(gun), GunCatalog.Spec(gun.Model).StartTenthsF, share, Pacing);
-                    why = latch == AutoMet ? AutoWhy.TargetMet : latch == AutoIdle ? AutoWhy.TooWarm : AutoWhy.None;
+                    // SM-02 v7 (task 4.37, review round 1, D7: with only the owner starting pushes, an Auto gun ran every
+                    // cold hour until 75 % of the trail's cells stood at target, which piles never reach: several times
+                    // the snow needed). The snow already made counts: the piles' water over the target fills the cells
+                    // under it, and the share is the cells that would then be at target. A push spreads it.
+                    int made = share;
+                    if (t >= 0 && _spCells[t] > 0 && _spLack[t] > 0)
+                        made = (int)((_spAtTarget[t] + _spUnder[t] * Math.Min(_spOver[t], _spLack[t]) / _spLack[t]) * 1000 / _spCells[t]);
+                    latch = NextLatch(latch, asks[i].WetBulbTenthsF + WetBulbJitter(gun), GunCatalog.Spec(gun.Model).StartTenthsF, Math.Max(share, made), Pacing);
+                    why = latch == AutoMet ? (share >= Pacing.TargetRestartPermille ? AutoWhy.TargetMet : AutoWhy.TargetMade) : latch == AutoIdle ? AutoWhy.TooWarm : AutoWhy.None;
                 }
                 _gunAuto[i] = latch;
                 _gunAutoWhy[i] = (byte)why;

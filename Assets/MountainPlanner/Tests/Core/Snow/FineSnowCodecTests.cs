@@ -130,11 +130,12 @@ namespace MountainPlanner.Tests
             size[1] = 3;
             Assert.Throws<InvalidDataException>(() => Decode(size), "a fine size that isn't 1, 2 or 4 m");
 
-            // A type past 15 and a flag past bit 5 are refused, however the block is stored.
+            // A type past 15 is refused, however the block is stored (every flag bit is in use since sidecar v18: bits 6
+            // and 7 are a push's marks, task 4.37).
             var badType = Sample(2, blocks: 4); badType.Type[5] = 16;
             Assert.Throws<InvalidDataException>(() => Decode(Encode(badType)));
-            var badFlags = Sample(2, blocks: 4); badFlags.Flags[5] = 0x40;
-            Assert.Throws<InvalidDataException>(() => Decode(Encode(badFlags)));
+            var pushMarks = Sample(2, blocks: 4); pushMarks.Flags[5] = 0xC0;
+            Assert.That(Decode(Encode(pushMarks)).Flags[5], Is.EqualTo(0xC0));
             var negative = Sample(2, blocks: 4); negative.Swe[5] = -1;
             Assert.Throws<InvalidDataException>(() => Decode(Encode(negative)));
             // Blocks out of order.
