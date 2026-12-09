@@ -8,6 +8,8 @@ NEW IN 0.3.5
 
 - Snow guns make snow: switch on a trail's Make snow and its guns cover it from your pump houses' water.
   Gun status pins, Snow guns and Snow pipes map layers, and a Snowmaking dashboard in Analysis.
+- Grooming overhaul: put a trail in Push and the groomers work it until it's done, at Light, Medium or High.
+  The Grooming tab plans your crews 24 hours ahead.
 - Snow looks its type: powder, groomed, hard pack, ice and spring snow each have their own colour and shine, and
   corduroy reads from far away. Each trail's snow is drawn metre by metre.
 - Moguls grow on steep runs that aren't groomed; groomers flatten them and fresh snow fills them.
@@ -25,7 +27,7 @@ NEW IN 0.3.5
   press F1 and click Start the season.
 - Fixed: reopened saves keep their trail snow; saves made during a groomers' night plan reopen; no false crash
   notice; typing and renames in every form; tooltips; towers lean and line up by default; Ctrl+wheel brush size;
-  terminals clear of snow; fewer stutters.
+  terminals clear of snow; fewer stutters; radio buttons centred.
 - Saves from 0.3.4 open. Saves made in 0.3.5 don't open in 0.3.4.
 
 
