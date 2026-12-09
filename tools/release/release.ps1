@@ -9,7 +9,8 @@
        `git lfs checkout`, local only, when some are pointers; it never runs `git lfs pull`).
     2. The version: a commit tagged vX.Y.Z is release X.Y.Z; anything else is a preview, "0.2.0+dev.7.abc1234".
     3. EditMode tests in batch mode, which also compiles every assembly (CI's dotnet build doesn't); fresh results only,
-       and exit 198 means the Unity licence lapsed. -SkipTests runs only the compile check.
+       and exit 198 means the Unity licence lapsed. -SkipTests runs only the compile check. [Category("Heavy")] tests are
+       left out: CI's .NET jobs run them, and some take 20+ minutes in Unity's editor.
     4. The release build (ViewerSetup.BuildRelease) into <Out>\Player. Without the demo it fails: the demo comes from
        -DemoPackage, else the newest Jackson Hole 5 km in this PC's library (demo.bat 12 downloads it).
     5. The smoke test, in the GPU render lane: the exe starts as a fresh install (empty library, offline), the title comes
@@ -88,7 +89,9 @@ if ($SkipTests) {
     $xml = Join-Path $results 'editmode.xml'
     $log = Join-Path $results 'editmode.log'
     $started = Get-Date
-    $code = Invoke-Unity $Unity @('-batchmode', '-projectPath', $root, '-runTests', '-testPlatform', 'EditMode', '-testResults', $xml, '-logFile', $log)
+    # Everything but [Category("Heavy")]: CI's .NET jobs (dotnet-weather) run those, and Unity's editor took 22 min on
+    # one of them (v0.3.5, PushLoopTests.TP11).
+    $code = Invoke-Unity $Unity @('-batchmode', '-projectPath', $root, '-runTests', '-testPlatform', 'EditMode', '-testCategory', '!Heavy', '-testResults', $xml, '-logFile', $log)
     $t = Read-TestResult $xml $started $code
     if (-not $t.Ok) {
         $compile = Read-CompileResult $log $started $code
