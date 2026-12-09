@@ -55,6 +55,14 @@ export const STATES = [
   { name: 'grooming-equipment', mockup: 'groom,groomfleet' },
   { name: 'grooming-buy', mockup: 'groom,groombuy' },
   { name: 'grooming-none', mockup: 'groom,groomnone' },
+  // Task 4.37: the grooming overhaul: Groom or Push, the three push levels, the next 24 hours.
+  { name: 'grooming-24h', mockup: 'groom24' },
+  { name: 'grooming-24h-needs', mockup: 'groom24needs' },
+  { name: 'grooming-push-levels', mockup: 'groom24levels' },
+  { name: 'grooming-push-thin', mockup: 'groom24thin' },
+  { name: 'grooming-push-card', mockup: 'groom24cardlevels', p3: true },
+  { name: 'grooming-in-push-card', mockup: 'groom24push', p3: true },
+  { name: 'grooming-push-stuck', mockup: 'groom24stuck' },
   // Task 4.16 commit 4: Analysis › Snowmaking: Trails, Water and pumps, Problems, and no network yet.
   { name: 'analysis-snowmaking', mockup: 'sntab' },
   { name: 'snowmaking-water', mockup: 'sntabsupply' },

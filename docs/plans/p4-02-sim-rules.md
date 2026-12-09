@@ -643,6 +643,11 @@ density, so water and snow balance (SI-10).
 - **SN-19 v1 (retired (task 4.07 PR B1, owner 2026-11-17)), footprints on cells.** SN-03 v3 gives every fine cell to one trail, so no area
   shares are kept. The old text: each trail's area share per 8 m cell is precomputed from its 250 mm mask when
   built (and per segment, NW-08); coverage, quality and wear use these shares.
+- **SN-20 v6, a trail in Push is closed (task 4.37, owner 2026-12-06: "closed until the push is done").** v5's labels
+  and v4's switch, with one more reason to be closed: a trail whose grooming order is Push (SN-22 v5) is closed to
+  guests from the moment the owner chooses it, whatever its switch and its label, until the push is finished or the
+  owner chooses Groom again. Then it opens by its usual rule at once (no wait for the morning). Lists and the card
+  read "Closed · being pushed". So all three shifts may work it (GO-03 v3). `GP01`, `GE01`. No new Pacing row.
 - **SN-20 v5, a line one groomer pass wide opens a trail (task 4.16 round 3, owner 2026-12-02, finding F4: "Auto
   opening should not require perfect wall to wall coverage").** v3's labels, with one more way to be **Covered**: no
   walk, and the skiable line at least one groomer pass wide (`GroomPassMm`, 18 ft, or the trail's own widest unbroken
@@ -718,6 +723,60 @@ density, so water and snow balance (SI-10).
 - **SN-21 v1 (the summary kept; the rating is v2's), the trail's conditions summary** (for the trail window and the rating 4.07 designs): the share of
   each type over the footprint, mean quality, ice share, mogul mean, coverage; **SC** when no type reaches 50 %.
   Per segment for the network (NW-08).
+- **SN-22 v6, a push has a level, and the game may refuse it (task 4.37, owner 2026-12-07).** v5 stands. The Push order
+  carries its level (Light, Medium or High, SN-23 v8). The game turns a push away, with nothing changed, when:
+  - it would move nothing (`SimRefusal.PushNothingToMove`, 8): no pile on the trail or beside it;
+  - it is **too thin**: the job would not leave a line a groomer pass wide at the floor down the whole run
+    (`PushNeedsSnow`, 7; owner: "Don't allow pushing if it's too thin. Alert the user it needs more snow."). This is
+    judged per level, so a Light push of one pile on a bare run is refused where a High push of the same snow, which
+    reaches the whole run, may be taken;
+  - it is the push the trail is already in (`NoChange`). Another level writes over the job in hand: what was moved
+    stays, the rest is read again from the snow as it lies.
+  One job a trail a night: a push or a groom, never both (owner: "Trails either get a push or a grooming. Not both
+  please."). `TJ03`.
+- **SN-22 v7, only a High push is refused as too thin (task 4.37, owner 2026-12-08).** v6 stands but for the too-thin
+  rule: found in the game on a bare run with whales on its upper half only, where Light and Medium were refused and
+  only an 81-hour High push was allowed. Owner: "we should allow light and medium passes to still work at upper
+  portions of the run even if a lower portion isn't ready yet." A Light or Medium push is taken whenever it has snow
+  to move; the game tells, before the choice, the share of the run's length it leaves with a line. A High push, which
+  reaches the whole run, is still refused when it would not leave a line down it (`PushNeedsSnow`). `TJ03`, `TJ09`.
+  - **No weather in a push's promise, and no weather warning (owner 2026-12-08).** The hours and the line a push is
+    told at are read from the snow as it lies; melt while the push is under way is not allowed for and the game does
+    not warn of it. Found in the game: a High push in a 40 °F thaw laid 13.4 in and lost about 5 in a game day. Owner:
+    "Provide no warnings to weather, that's on the user to determine and why we have a weather tool! This is a great
+    example of a decision point for the user: plowing the whales down may get your trail open, but also risks the
+    trail melting out way faster than waiting a few days."
+  - **Two faults found in the game and fixed (task 4.37).** A run groomed overnight still has its push hours told the
+    next day (it read "nothing to move"). The too-thin test judges each cell as the push's finish leaves it, against
+    the depth the game calls covered (SN-36); judged fully packed against the floor it refused every push on a run
+    under 4 ft of powder.
+  - **Review round 2's six Medium findings, fixed (task 4.37, 2026-12-08).**
+    - The wide nightly groom on pushed snow (SN-23 v9) never takes a cell under the push's floor: a cell gives only
+      what it holds over it (R2-P1; 540 cells fell under it in five nights beside lighter natural snow). `TJ12`.
+    - The Pushed mark wears off: a marked cell the wide groom finds with nothing to give loses its mark, and a cell
+      the spread brings snow to is marked, so a rise is worked as one until it is level and then is ordinary snow with
+      the local groom (R2-P2; the mark never went, so storm snow on a once-pushed run was spread wide). `TJ13`.
+    - Gun snow no groomer or push has worked is never "the run's own level": a long unbroken bank was read as the
+      level and only its ends gave (R2-P3; a 78 in bank over a bare run's upper half stayed 78 in, now 36 in). `TJ17`.
+    - The push hours are kept current between plans: while a night is under way, each hour's first snapshot reads
+      again the estimates of trails not in Push whose mean water moved 0.25 mm or more (four trails a time at most,
+      about 2 ms), and every trail's once after a reload (R2-G1). `TJ16`.
+    - A push nobody can work is told on its row (`GroomView.PushStuck`, a bit of `Push`): no groomer, no way to it, or
+      every shift's crew pinned to none; a shift on Auto crews itself, so it is not stuck (R2-G2). The words on the
+      screens come with them. `TJ15` (no test of the no-route case).
+    - A push keeps the share of the run it was told to leave with a line (`PushLine` in Push; one byte a trail in the
+      v18 push block, in the hash), so a partial Light or Medium push says so while it is worked and after a reload
+      (R2-G3). `TJ14`. Also: a push task with no figures in its cells ends at once (R2-G7).
+- **SN-22 v5, Groom or Push, and only the owner starts a push (task 4.37, owner 2026-12-06).** v4's settings and
+  priority stand. Beside them each trail is in **Groom** (the default: its setting decides when it is tilled) or in
+  **Push** (the groomers push it, by its priority, in every shift, until the push is done; its setting is kept and not
+  used meanwhile, "Unless it's snowing" included). Push is the grooming order `Push` (a simulation order: not a design
+  change, no undo step, saved with the simulation); choosing Groom takes it back. When the push is done the trail is
+  in Groom again by itself (event `PushFinished`). **Autopilot never starts a push**: it tills a trail with piles as
+  any other, says what a push would take (GO-14 v4) and warns when piles keep a trail closed (GO-10's
+  `WhalesBlockOpening`, now under every setting). v4's "pushes a whale once cured, or at once on a High trail or when
+  the push would open a closed one" is gone, and so is the hidden carry-over order: an older saved state's is dropped
+  on reading (owner 2026-12-07: older saves need no care).
 - **SN-22 v4, the grooming setting (task 4.25, owner rounds 1–4, 2026-11-19).** Per trail and shaped trail: *Autopilot*
   (a run's default), *Every night*, *Unless it's snowing tonight*, *Only when I order*, *Never* (a glade's and zone's
   default), with a priority *High*, *Normal* or *Low*. Saved as *Default* until the player picks (save v17), so a run
@@ -778,6 +837,73 @@ density, so water and snow balance (SI-10).
   its blend `GroomBlend = 100 %`, so every cell takes the mean of the trail's full width within 100 ft each way. The
   snow a push brings into a cell comes at the groomed density. A 15 ft whale 40 ft long across a 2 ft run falls to
   4.2 ft, the snow beside it rises from 2 to 4.2 ft, and each station is one depth across (`TS31`).
+- **SN-23 v9, a push is a job fixed when it is chosen, and the nightly groom evens what it leaves (task 4.37, review
+  round 1; owner 2026-12-07; Pacing v20).** v8's levels and reach stand; what gives, when it is read and the last pass
+  change.
+  - **Fixed at the order.** "The push should be set from the start. Any snow that falls or snow that is made after the
+    push in that area should be added on top of the original pushes finished product." When Push is chosen the snow is
+    read once (`PushPlan`) into a figure a fine cell: the water it gives or gets. The crews work those figures hour by
+    hour (`PushWork`); snow that arrives later is not moved and is offered as a push of its own when this one is done.
+    The same push worked in one go or in slices ends the same, cell for cell.
+  - **Only piles give.** A pile is snow standing more than 1 ft (`PushPileRiseMm`) over the run's own snow at its row
+    and over the push depth; it gives down to that level. The run's own level is the lower quartile of the depths
+    across each 8 rows and then along the run two heavy reaches each way (`PushNatural`), so the natural trend, more
+    snow higher up, stays where it is (owner: High "keeps the natural trend"). The run's own snow never gives, and the
+    snow a push has just laid is never taken back under the floor (it was: review round 1, D4 and P6).
+  - **Each row takes from the piles nearest it**, every row and cell of that pile giving its share, so a pile comes
+    down evenly; the haul priced is that pile's mean distance.
+  - **The last pass** spreads what is then left of the piles as an even layer on top of the snow that is there: over
+    the whole run with High; under a reach, over the reach and then half of it, so a Light push leaves "a gentle rise".
+  - **The nightly groom on pushed snow** (owner: wide only on snow a push has worked; "two weeks" of real life = five
+    game nights, TM-07). A push marks the cells it worked (`FineSnow.Pushed`). The light groom works a marked cell
+    however deep it stands (a pushed rise over the 10 ft limit stood for good: review round 1, M2). When a night's
+    groom of the trail is done, every marked cell gives `GroomPushedBlend = 800` ‰ of what it holds over the mean of
+    the groomable snow within `GroomPushedReachMm = 182880` (600 ft: 300 ft each way), evenly onto that snow, over the
+    trail's whole width at once (`GroomPushedSpread`; not pass by pass, where a band evened only itself: M8). Snow no
+    push has worked keeps v2's local groom (15 ft, 30 %) and never gives this way. New gun snow that lands or slumps
+    onto a marked cell takes the mark away: it is a raw pile again and needs its push. A push's own snow that slumps
+    stays pushed snow (from worked snow onto bare ground or worked snow; from a pile in hand onto snow that push has
+    worked), so a pile settling during its push leaves no ridge the groom cannot touch. Measured in the game's own
+    nights (`TJ06`, `TJ08`, `TJ07`): the rise a Light push leaves of a 13 ft whale, 85 in, is 43 in after the first
+    groom and 24 in on the fifth morning; of a 26 ft whale, 165 in to 47 in; a raw 6.5 ft pile nobody pushed stays
+    (78 in to 76 in).
+  - **Kept:** the figures in the fine cells' three machine bytes, the giving cells marked (`FineSnow.PushPile`, flag bit
+    7; `Pushed` is bit 6), and each trail's level, price, minutes told and marks in a block of their own after the
+    gun block: **sidecar v18** (fixture `TestData/formats/v18-sim`). An older state's push order is dropped.
+  - **The numbers** are Pacing rows since v20: `PushMediumReaches = 3`, `PushReachTopPermille = 1500`,
+    `PushFeatherMm = 2000`, `PushPileRiseMm = 305`. A split row's ribbon is its unbroken stretch at the centre line
+    (`RibbonStretch`: review round 1, P13). An estimate reads the run's own level once for the three levels, by
+    selection, and every 8 m cell's grade is kept (review round 1, P12: three levels in 0.2 to 0.5 ms for a run of
+    31,744 fine cells; it was 1.4 to 4.2 ms a level).
+  `TJ01` to `TJ10`, `TP07`, `TP09`, `TP10`, `TP11`.
+- **SN-23 v8, a push has a level: Light, Medium or High (task 4.37, owner 2026-12-07: "more of a moving average approach
+  to make it smoother ... users should be able to choose how aggressive their push is (and how much time and resources
+  to put into it)"; approved 2026-12-07: "Looks correct.").** The level is the push's **reach** along the run:
+  Light 200 ft (`GroomReachMm`), Medium three times that (600 ft, `PushMediumReaches`), High the whole run. v7's
+  floor, push depth, givers and strip stand, and High is v7's rule. Under a reach:
+  - a row takes snow only from piles within twice the reach, and only rows within the reach of snow to give are laid;
+  - a row's strip is a share of its own width that falls with its distance from the nearest snow: the whole width out
+    to half the reach, narrowing evenly to a groomer pass at the reach's end (the share at the snow is the largest the
+    snow fills, 150 % at most: `PushReachTopPermille`); rows that share snow (no gap wider than the reach) share it;
+  - the strip's edge eases off across the run over about 6 ft (`PushFeatherMm`: steps down from the push depth), under
+    every level;
+  - a pile gives row by row and cell by cell in proportion, so it comes down evenly as the work goes;
+  - the last pass (`PushEven`) evens what stands at the floor or over by a moving average over the reach and then half
+    of it (a pile left by a Light push is a rounded rise, which the owner allows: "nightly grooming will slowly even
+    this out"); with High, over the whole run ("a uniform depth throughout");
+  - the price counts the last pass too: the snow that leaves its row and how far it goes (`PushEvenMl`).
+  Autopilot never pushes (SN-22 v5). Snow is taken from the trail and the pass beside it only, as v6. `TP07`, `TP08`,
+  `TP09` (a push worked in slices ends where the same push in one go ends); pictures `PushPictureDump`. No new Pacing
+  row (v9 makes them Pacing rows). The level in the order: SN-22 v6; the three estimates: GO-14 v5.
+- **SN-23 v7, short of snow a push lays the same share of every station's width (task 4.37, owner 2026-12-06: "spread
+  what is there into a width of acceptable depth ... a function of overall trail width at a given station").** v6's
+  floor, push depth, givers and evening stand. The laying's target changes: one **strip**, the same share of each
+  row's own width, centred, and that share is the largest (in thousandths) the snow to give can fill; 1000 is the
+  whole width. Never narrower than v6's ribbon (one groomer pass), which is still laid first, the whole length, so
+  the trail has a line early; with too little even for that, the ribbon goes as far from the biggest pile as the snow
+  reaches (as v6). A 200 ft stretch so gets a wider strip than a 60 ft one, where v6 filled rows whole near the pile
+  and left a bare ribbon far from it. The pile's own rows keep the push depth where they stand. `TP01`, `TP05`, `TP06`;
+  pictures `PushPictureDump`. The finishing heavy till evens what stands over the floor, as v6. No new Pacing row.
 - **SN-23 v6, a push lays the snow at the groomer's floor, a ribbon first (task 4.16 round 3, owner 2026-12-02,
   finding F6: "A push should flatten snow across a trail as wide as possible down to a minimum viable depth for snow
   grooming. It is ok if a push takes many many hours ... If pushing only gets a single groomer pass at an acceptable
@@ -929,7 +1055,7 @@ density, so water and snow balance (SI-10).
   `-groomers N[:model]` adds N free groomers to what the game sends (numbered from 9001, not saved).
 - **GO-02, two jobs.** *Till* is the light pass (SN-23 v4, 15 ft reach), worked by acres: `GroomTillCentiAcres` per
   model (7.0 / 6.7 / 8.5 / 8.1 acres an hour), the wider tiller ×1.12 on a trail at least 30 ft wide. *Push* is the
-  heavy pass (50 ft), worked by the piles' volume above `WhaleRiseMm = 3 ft` at `GroomPushYd3` per hour
+  heavy pass (200 ft since SN-23 v5, `GroomReachMm = 60960`; first 50 ft), worked by the piles' volume above `WhaleRiseMm = 3 ft` at `GroomPushYd3` per hour
   (800 / 760 / 1,100 / 1,050 yd³), then tilled. Each task adds `GroomTaskMinutes = 10` at the trail; each shift spends
   `GroomTravelMinutes = 30` getting out and back.
 - **GO-03, the shifts.** *Swing* from `GroomSweepMinutes = 30` after the lift stop to `GroomSwingEndHour = 1 AM`;
@@ -962,8 +1088,19 @@ density, so water and snow balance (SI-10).
 - **GO-06, labour (in kind, priced).** A crew is paid its whole shift at `GroomPayUsdHour = $32` × `GroomShiftPayPermille`
   (swing 1.1, night 1.2, day 1.0); fuel and upkeep `GroomFuelUsd` per groomer-hour worked (45 / 47 / 55 / 58). An
   estimate until the economy task: no bank.
+- **GO-07 v2, the list (task 4.37).** As GO-07, with the orders now Till, Push and Skip, where Push is the trail's
+  mode (SN-22 v5) and lasts until its push is done. (GO-07 said orders are "cleared in the morning"; the code has
+  kept an order until its job is done since task 4.25, and that is the rule.)
 - **GO-07, tonight's list.** At each shift's start every trail gets its job from its setting and the player's order for
   tonight (Till, Push or Skip, A = 1, cleared in the morning). *Unless it's snowing* is decided once, at the swing's start.
+- **GO-08 v3, a push and a groom are ranked together (task 4.37, owner 2026-12-07).** v2 with the order of work changed:
+  High, then Normal, then Low; within each, the open trails by skier passes since their groom, then the pushes, then
+  the other closed trails; then the trail id. A push so never goes ahead of an open trail of its own priority by
+  itself: the owner raises its priority to put it first (under v2 every push counted as one "that opens a closed
+  trail" and went ahead of every Normal groom: review round 1, D10). The day shift works closed trails only, so there
+  the pushes come first ("The game should try to optimize pushes on closed trails during daytime shifts if available,
+  but should otherwise follow priority."). Any Groom or Push order replans at once, in whatever shift is out, and a
+  task ends only its own order. `GQ01` to `GQ05`.
 - **GO-08 v2, the schedule.** Tasks in order: High; pushes that open a closed trail; open trails by skier passes since their
   groom; closed trails; Low; then the trail id. Each goes to the lane (groomer × shift) free soonest, lowest groomer on a
   tie, up to six pieces, so a long task may span groomers and shifts; a W-only pitch waits for a W lane. **B2a-3
@@ -974,6 +1111,10 @@ density, so water and snow balance (SI-10).
   every lane's window is its whole shift (a swing groomer may leave the depot during the open hours, GO-15); a task goes
   to the lane that can reach it soonest, drive included, and is worked from its nearer end (GO-16 v2); the planned
   minutes and the drive minutes per lane are in the view, and the strip's drives (up to 64).
+- **GO-09 v3, a push still going is not "short" (task 4.37).** v2, except that a push carries on shift after shift by
+  design: the hours it leaves for the next shift are not counted in the minutes short, and a trail whose push is
+  still going in the morning is not a trail "not reached". The push's end is told by its own event (`PushFinished`,
+  48: the trail; its value's bit 0, snow was moved; the rest, the minutes it was told at).
 - **GO-09 v2, the morning (owner 2026-11-21: report at the opening).** At the night's end the night closes: the trails not
   reached, the minutes short, the minutes worked and the estimate. The report, last night's rows and a `GroomShortfall`
   event (44) when any trail wasn't reached, comes at the opening (`DayHours.OpenSecond`, 8:30 AM by default; the player
@@ -1038,6 +1179,38 @@ density, so water and snow balance (SI-10).
     available" per shift and in all. The Day column shows only when a day shift is crewed or has work. One crews line
     says "Auto staffs just enough", or "Set by you" with Back to Auto (every shift, one undo step); a tick still sets that
     shift's crews. The season's hours are on the groomer's card.
+- **GO-14 v6, the next 24 hours of the crews (task 4.37, R7; owner 2026-12-06: "the budget graphic should show the
+  crews you have chosen over the next 24 hours").** Screen only: nothing here is hashed or saved, and a world that
+  never makes it ends the same (test GO24_01). With tonight's preview the worker makes a look-ahead from now over
+  every shift inside the next 1,440 minutes, in time order: the shift in hand from its live plan, each coming one
+  planned on a copy with the crews set (Auto or pinned), a push going on from the share the shift before reaches
+  and a trail finished earlier not planned again. The view holds up to 4 shifts (their crews, and which groomers
+  have one) and up to 64 pieces (groomer, from, to, trail or drive, push or till), and on a trail's last piece the
+  minutes the 24 hours leave over. The budget line reads "Next 24 h · N h of work · M h fits", then "X h of tilling
+  won't" (amber) and "Y h of pushing carries on" (a push that goes on is not short); the strip runs from "Now" with
+  a part for each shift ("Swing 2 crews"), "No crew" where a groomer has none, and a dashed line at the next
+  opening; the table's plan column is "Next 24 h" ("G1 · by 3 AM", "G1 · 5.0 h carries on", "No hours yet"). Last night keeps its own strip. Limits: with more than 64 pieces the tab shows tonight's plan as
+  before; a trail whose push finishes inside the 24 hours is not shown tilled afterwards; needs-you, the Equipment
+  page and the trail card still read the plan in hand.
+- **GO-14 v5, three levels' hours before choosing, and one price (task 4.37, owner 2026-12-07).** For every trail a push
+  would move snow on (v4 told hours only with a pile 3 ft over the trail's mean: review round 1, D3) each plan reads
+  the three levels' pushes as the snow lies, nothing moved: the minutes each would take the fleet's quickest groomer,
+  and the share of the run's length it would leave with a line at the floor (100 %: the run can open on it; under
+  that the game refuses a High push, and a Light or Medium one is taken and leaves that share, SN-22 v7; the share is
+  kept with the job and told while the trail is in Push, review round 2, R2-G3, `TJ14`). The view carries both a level a trail (`GroomView.PushTime`,
+  `PushLine`), the level of the push in hand and the "pushed green" warning (`Push`); 6 bytes a trail more than v4, in
+  0.0's 24 KB ring. **The price is fixed at the order** (SN-23 v9): the job's yd³ once, the share of it done carried
+  from shift to shift, and the hours left told from that share, so they come down every hour and are right after a
+  reload. When a push finishes the estimates are read again from the snow as it then lies. `GE01`, `TJ03`, `TJ04`,
+  `TJ05`.
+- **GO-14 v4, what a push would take, told before choosing (task 4.37, owner 2026-12-06: "the game should tell you how
+  many hours a push would take").** For every trail with piles, or in Push, each plan and preview reads the push as
+  the snow lies (`PushRun`, nothing moved): its work (the piles' yd³, or the snow it would lay × its haul, whichever
+  is more), the minutes that is for the fleet's quickest groomer with the till and the set-up counted, and the share
+  of the width it would end at (SN-23 v7). The snapshot carries both per trail (`GroomView.Push`, `PushTime`: two
+  bytes). **The price is fixed when the work begins**: a push that has been worked carries what is left of its price
+  to the next shift's plan (the saved share field holds it, in yd³), so the hours told are the hours worked, drives
+  apart; snow the guns add meanwhile is laid by the finishing pass. An order to or from Push starts clean. `GE01`.
 - **GO-14 v3, the plan and its budget, live (round 3, owner 2026-11-21: "users should be able to choose a grooming plan
   and clearly see the budgets they have to work with").**
   - A budget line with a bar sits at the top of both sub-tabs: "Tonight's plan · 15.6 h of work · 14.5 h fits", then
@@ -1800,6 +1973,15 @@ model, any number of steps) and `GunYield`.
   priority 3), so v4's "on no trail: set it On to run" goes. A gun placed where its patch lands on a trail with Make
   snow off starts Off. The gun → trail map (SM-01 v2) is published with every solve (`SimGunTrails`), not only on the
   hour, so the card counts a gun placed a moment ago. Nothing new is saved.
+- **SM-02 v7, snow already made counts toward the target (task 4.37, review round 1, D7; owner 2026-12-07: "Fix here
+  please.").** v6's latch, with the share it reads changed. Since only the owner starts a push (SN-22 v5), piles
+  stand under the guns until then, and "75 % of the trail's cells at target depth" was never reached by piles: an
+  Auto gun ran every cold hour. Now the share is the cells that would be at target were the piles' water over the
+  target's (at the groomed density) spread onto the cells under it: cells at target + cells under it × (water over ÷
+  water lacking, 1 at most), over the trail's cells; or the cells at target alone, if more. The same 75 % stops the
+  guns and 65 % restarts them. A gun so stopped says why (`AutoWhy.TargetMade`, 5: "the snow is made: push it"),
+  where `TargetMet` is the cells themselves at target. `SM02v7`: 25 Auto guns on a bare run with a 12 in target stop at
+  hour 14 with 13 % of the cells at target and 79 % of the water the whole width needs.
 - **SM-02 v6 (task 4.16 commit 4, owner 2026-12-06: "an option for no target snow depth, just make snow").** The
   target menu gains **No target · keep making snow** after 48 in (saved as target 0 in the same field: no new save
   or sidecar version). A trail with no target is never "at target": its share stays 0, so its Auto guns run by the
@@ -1816,10 +1998,15 @@ model, any number of steps) and `GunYield`.
   dirty a few hundred tiles a tick; nobody sees 0.02 mm land).
 - **SM-04, whales and caps** per SN-27; off-trail deposit (a footprint past the trail edge) goes into the natural
   field at the cell under it, so a badly aimed gun wastes snow visibly.
+- **SM-05 v3, pushing whales (task 4.37).** A whale is pushed when the owner puts its trail in Push (SN-22 v5), at any
+  age: before `GroomCureHours = 24` it leaves pushed green snow (SN-27 v2), and the choice warns of it. Nobody pushes
+  unasked, so a night of guns leaves piles until the owner's Push (SM-07's acceptance test now orders it at 6 AM).
+  The rest of v2 stands. (SN-27 v2's text says a 12-hour cure; the number has been 24 since task 4.25.)
 - **SM-05 v2, pushing whales (task 4.25).** A push (GO-02) spreads a whale (SN-23's heavy pass) once cured (SN-27,
   `GroomCureHours = 24`), at once on a High trail or when it would open a closed trail; a push before the cure leaves
-  pushed green snow (SN-27 v2). Until pushed, the whale stands and skiers route round it (its cells count as closed for
-  GU-07 when deeper than `WhaleRiseMm = 3 ft` above the trail's mean). A Never or When-ordered trail's whales that keep it
+  pushed green snow (SN-27 v2). Until pushed, the whale stands. (v2 also said skiers route round it, its cells counting
+  as closed for GU-07 when deeper than `WhaleRiseMm = 3 ft` above the trail's mean: never built, and struck by the
+  owner 2026-12-07, task 4.37.) A Never or When-ordered trail's whales that keep it
   closed are Autopilot's first warning (GO-10). Replaces v1's "grooming spreads it".
   Task 4.16 round 3 (finding F6): "when it would open a closed trail" is read off the push itself: its laying would
   put down a new ribbon the whole length (SN-23 v6, SN-20 v5). The code asked for a cured pile in that case too, so

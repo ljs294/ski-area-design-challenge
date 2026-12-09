@@ -252,8 +252,13 @@ namespace MountainPlanner.Tests.Snowmaking
         }
 
         /// <summary>
-        /// SM-07: a bare 2,500 ft run with 25 Auto 20 ft sticks every 100 ft along its edge, end to end, opens (Covered)
-        /// the next morning after a January midnight; its twin without guns never opens. The water still balances (SM-06).
+        /// SM-07: a bare 2,500 ft run with 25 Auto 20 ft sticks every 100 ft along its edge, end to end, is Covered the
+        /// next day after a January midnight, once the owner puts it in Push from 6 AM (SN-22 v5, task 4.37: only the owner
+        /// starts a push; until then the guns' piles lie where they fell and the run reads Bare); its twin without guns
+        /// never opens. The water still balances (SM-06).
+        /// A push lays the snow that was there when it was chosen (SN-23 v9), so with the guns still running the owner
+        /// chooses Push again when the first is done: here the first lays a thin line by early afternoon, the thaw takes
+        /// its edge, and the second, of the day's new snow, opens the run.
         /// (On the golden weather the next afternoon's thaw takes the thin ribbon at the run's top end and it reads Bare for a
         /// few hours until the guns start again: printed, not asserted; thaw is SN-14's.)
         /// </summary>
@@ -267,6 +272,8 @@ namespace MountainPlanner.Tests.Snowmaking
             int withGuns = TrailIndex(layout, East), twin = TrailIndex(layout, West);
             long opened = -1, start = w.FaceMs;
             int bareAfter = 0;
+            bool pushed = false;
+            int pushes = 0;
             long end = w.FaceMs + 2 * SimWorld.DayMs;
             while (w.FaceMs < end)
             {
@@ -277,6 +284,20 @@ namespace MountainPlanner.Tests.Snowmaking
                 Say($"face hour {w.FaceMs / Hour}: with guns {label} ({w.TrailCoverPermilleOf(withGuns) / 10} % covered), " +
                     $"{(i >= 0 ? live.AutoRunning[i] : 0)} running, {(i >= 0 ? live.AtTargetPermille[i] / 10 : 0)} % at target; " +
                     $"twin {w.TrailLabelOf(twin)}");
+                if (!pushed) Assert.That(label, Is.Not.EqualTo(TrailSnowLabel.Covered), "piles alone are no surface: nobody pushes them unasked");
+                // SN-23 v9 (owner 2026-12-07: a push is set from the start; snow made after it lies on top): from 6 AM the
+                // owner chooses Push whenever the game takes it (it is refused while the last one is in hand, while the
+                // guns have made too little for a line, and when there is nothing to move), so each push lays what the
+                // guns had made by then.
+                if (w.FaceMs - start >= 6 * Hour && label != TrailSnowLabel.Covered)
+                {
+                    long before = w.Events.Count;
+                    w.ApplyNow(SimCommand.Of(SimCommandKind.SetGrooming, 1, new SimGroomOrder(East, GroomOrder.Push)));
+                    bool taken = true;
+                    for (long q = before; q < w.Events.Count; q++) if (w.Events.TryGet(q, out var e) && e.Type == SimEventType.CommandRejected) taken = false;
+                    if (taken) { pushes++; Say($"face hour {w.FaceMs / Hour}: Push chosen ({pushes})"); }
+                    pushed |= taken;
+                }
                 if (label == TrailSnowLabel.Covered && opened < 0) opened = w.FaceMs;
                 if (opened >= 0 && label == TrailSnowLabel.Bare) bareAfter++;
                 Assert.That(w.TrailLabelOf(twin), Is.Not.EqualTo(TrailSnowLabel.Covered), "the twin without guns stays shut");
@@ -289,6 +310,45 @@ namespace MountainPlanner.Tests.Snowmaking
             int ran = 0;
             foreach (var id in ids) if (f.RunHours[f.IndexOf(id)] > 0) ran++;
             Assert.That(ran, Is.EqualTo(ids.Length), "every Auto gun ran");
+        }
+
+        /// <summary>
+        /// SM-02 v7 (task 4.37, review round 1, D7): Auto guns on a bare run nobody pushes stop when the snow for the target
+        /// is made, standing in piles, and say why (a push is wanted, not more snow). Before, they stopped only with 75 %
+        /// of the trail's cells at target depth, which piles under the guns never reach, so they ran every cold hour.
+        /// </summary>
+        [Test]
+        public void SM02v7_AutoGunsStopWhenTheSnowForTheTargetStandsInPiles()
+        {
+            var w = Bare(out var layout);
+            var guns = new (double, double, int, GunOverride)[25];
+            for (int i = 0; i < guns.Length; i++) guns[i] = (EastGunFt, -1200 + 100 * i, 9_000, GunOverride.Auto);
+            GunSnowTests.Send(w, Net(out var ids, guns));
+            Plan(w, Run(West, TrailSnowmaking.Default), Run(East, TrailSnowmaking.Default.WithTarget(12)));
+            int east = TrailIndex(layout, East);
+            var fine = w.FineSnow;
+            long want = 12L * 25_400 * w.Pacing.GroomedDensity / 1000;
+            int cells = 0;
+            for (int f = 0; f < fine.Cells; f++) if (layout.Owner[f] == east) cells++;
+            int stoppedAt = -1, share = 0;
+            long water = 0;
+            for (int hour = 1; hour <= 120 && stoppedAt < 0; hour++)
+            {
+                Hours(w, 1);
+                var live = w.TrailSnowmaking;
+                int i = live.IndexOf(East);
+                var fig = w.GunFigures;
+                int made = 0;
+                foreach (var id in ids) if (fig.AutoWhy[fig.IndexOf(id)] == (byte)SimWorld.AutoWhy.TargetMade) made++;
+                if (made == ids.Length && live.AutoRunning[i] == 0) { stoppedAt = hour; share = live.AtTargetPermille[i]; }
+            }
+            for (int f = 0; f < fine.Cells; f++) if (layout.Owner[f] == east) water += fine.Swe[f];
+            Say($"[auto] 25 Auto guns, a 12 in target, nobody pushing: every gun stopped at hour {stoppedAt} with {share / 10} % of the cells at target; " +
+                $"the run holds {water * 100 / (want * cells)} % of the water its whole width needs at 12 in");
+            Assert.That(stoppedAt, Is.GreaterThan(0), "the guns stopped by themselves");
+            Assert.That(share, Is.LessThan(Pacing.Default.TargetRestartPermille), "though the piles are not 75 % of the cells");
+            Assert.That(water, Is.LessThan(want * cells * 3 / 2), "with about the snow the target needs, not several times it");
+            Assert.That(water, Is.GreaterThan(want * cells / 2));
         }
 
         /// <summary>A save mid-night keeps each gun's latch: the reopened world plays on to the same bytes.</summary>

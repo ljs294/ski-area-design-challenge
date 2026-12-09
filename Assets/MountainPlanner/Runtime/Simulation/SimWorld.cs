@@ -317,9 +317,12 @@ namespace MountainPlanner.Simulation
                     break;
                 case SimCommandKind.SetTrailSnow:
                     if (!ApplyTrailSnow(c.Payload)) { Reject(c, SimRefusal.Unknown); return; }
+                    // A trail in Push is closed from the moment its layout is known again (after a load it was open to
+                    // guests until the hour rolled: review round 1, G3). Only then, so no other game's board moves early.
+                    if (AnyTrailInPush()) RefreshBoard();
                     break;
                 case SimCommandKind.SetGrooming:   // task 4.25
-                    if (!ApplyGrooming(c)) { Reject(c, SimRefusal.Unknown); return; }
+                    if (!ApplyGrooming(c)) { Reject(c, GroomRefusal != SimRefusal.None ? GroomRefusal : SimRefusal.Unknown); return; }
                     break;
                 case SimCommandKind.SetTrailMowing:   // task 4.29
                     if (!ApplyMowing(c.Payload)) { Reject(c, SimRefusal.Unknown); return; }

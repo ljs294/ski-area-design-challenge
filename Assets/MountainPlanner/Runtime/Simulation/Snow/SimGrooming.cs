@@ -135,7 +135,9 @@ namespace MountainPlanner.Simulation
     {
         public readonly ulong TrailId;
         public readonly GroomOrder Order;
-        public SimGroomOrder(ulong trailId, GroomOrder order) { TrailId = trailId; Order = order; }
+        /// <summary>GO-14 v5 (task 4.37): the push's level, read with <see cref="GroomOrder.Push"/> only.</summary>
+        public readonly PushLevel Level;
+        public SimGroomOrder(ulong trailId, GroomOrder order, PushLevel level = PushLevel.High) { TrailId = trailId; Order = order; Level = level; }
     }
 
     /// <summary>
@@ -167,6 +169,58 @@ namespace MountainPlanner.Simulation
         public readonly GroomRowState[] State, LastState;
         public readonly byte[] Groomer;
         public readonly short[] StartMin, EndMin, NeedMin;
+        /// <summary>
+        /// GO-14 v5 (task 4.37), per trail: bit 7, the trail is in Push (closed until its push is done, SN-20 v6); bits 0
+        /// and 1, the level of the push in hand; bit 6, "pushed green" (SN-27): the push in hand took snow still curing,
+        /// or a push chosen now would.
+        /// </summary>
+        public readonly byte[] Push;
+        public static byte PackPush(bool inPush, PushLevel level, bool green, bool stuck = false) =>
+            (byte)((inPush ? 0x80 : 0) | (green ? 0x40 : 0) | (inPush && stuck ? 0x20 : 0) | (inPush ? (int)level : 0));
+        public bool InPush(int k) => (Push[k] & 0x80) != 0;
+        public bool PushGreen(int k) => (Push[k] & 0x40) != 0;
+        /// <summary>The level of the push trail <paramref name="k"/> is in (High when it is in none).</summary>
+        public PushLevel PushLevelOf(int k) => (PushLevel)(Push[k] & 3);
+        /// <summary>
+        /// GO-14 v5, three a trail (trail × 3 + level): what a push at that level would take the fleet's quickest groomer
+        /// as the snow lies, its set-up counted, told before the owner chooses ("about 12 h"); for a trail in Push, its
+        /// own level's slot holds what is left of its job and the others nothing. One byte each (the view is held to
+        /// 0.0's side ring): quarter hours to a day, then 3-hour steps to the longest push the plan counts; 0, nothing to
+        /// push or no groomer.
+        /// </summary>
+        public readonly byte[] PushTime;
+        public static byte PackPushMinutes(int minutes) =>
+            // (Rounded up, so the hours told are never fewer than the hours worked: review round 1, G14.)
+            (byte)(minutes <= 0 ? 0 : minutes <= 1440 ? (minutes + 14) / 15 : Math.Min(255, 96 + (minutes - 1440 + 179) / 180));
+        /// <summary>
+        /// GO-14 v5, three a trail (trail × 3 + level): the share of the run's length a push at that level leaves with a
+        /// line a groomer pass wide at the floor, percent: 100, the run can open on it whole (SN-20 v5); under 100, the
+        /// game refuses a High push ("needs more snow") and a Light or Medium one leaves that share (SN-22 v7);
+        /// <see cref="NoPush"/>, it would move nothing. In Push: the share the job in hand was told at, kept from the order.
+        /// </summary>
+        public readonly byte[] PushLine;
+        public const byte NoPush = 255;
+        /// <summary>The minutes a push of trail <paramref name="k"/> at <paramref name="level"/> would take, or has left (0: nothing to push).</summary>
+        public int PushMinutes(int k, PushLevel level) { int b = PushTime[k * 3 + (int)level]; return b <= 96 ? b * 15 : 1440 + (b - 96) * 180; }
+        /// <summary>The minutes left of the push trail <paramref name="k"/> is in, or what a High push of it would take.</summary>
+        public int PushMinutes(int k) => PushMinutes(k, PushLevelOf(k));
+        /// <summary>The share of trail <paramref name="k"/>'s length a push at <paramref name="level"/> leaves with a line, percent, or −1 (nothing to move).</summary>
+        public int PushLinePercent(int k, PushLevel level) { int b = PushLine[k * 3 + (int)level]; return b == NoPush ? -1 : b; }
+        /// <summary>
+        /// Review round 1, G8: trail <paramref name="k"/> is in Push and nobody can work it as things stand: the resort
+        /// has no groomer, no groomer has a way to it, or no crew is out in any shift. (The trail stays closed meanwhile,
+        /// so the screens say so.)
+        /// </summary>
+        public bool PushStuck(int k) =>
+            InPush(k) && (Push[k] & 0x20) != 0;   // (told by the planner from the fleet, the route and the crew pins: review round 2, R2-G2)
+        /// <summary>Why the game would turn a push of trail <paramref name="k"/> at <paramref name="level"/> away, or None.</summary>
+        public SimRefusal PushRefusal(int k, PushLevel level)
+        {
+            if (InPush(k)) return level == PushLevelOf(k) ? SimRefusal.NoChange : SimRefusal.None;   // (another level: read when it is chosen)
+            int line = PushLinePercent(k, level);
+            // SN-22 v7: only High must leave a line down the whole run; Light and Medium work what they reach.
+            return line < 0 ? SimRefusal.PushNothingToMove : line < 100 && level == PushLevel.High ? SimRefusal.PushNeedsSnow : SimRefusal.None;
+        }
         /// <summary>GO-14, per trail: last night's lane (the groomer's index in the fleet, minutes from that night's first shift; −1 none; not saved, so
         /// empty after a reopen until the next morning) and the hours since its last groom (255: none, or snowed over).</summary>
         public readonly uint[] Lane;
@@ -219,6 +273,23 @@ namespace MountainPlanner.Simulation
         public readonly short[] AtDrive;
         /// <summary>GO-16 v2 (screen only): stretches of runs groomed on the way this night or day.</summary>
         public int WayPasses;
+        /// <summary>
+        /// GO-14 v6 (task 4.37): the next 24 hours of the crews, from <see cref="OutZeroAbsMin"/> (the face minute it was
+        /// made at; every minute below counts from it). The shifts inside them in time order (0 swing, 1 night, 2 day)
+        /// with their crews; then the pieces: the groomer's index in the fleet (255: none), from and to, the network
+        /// trail worked (-1: a drive), bit 0 of the flags a push, and on a trail's last piece the minutes of its job the
+        /// 24 hours leave over (a push carries on; a till is short). A trail with work and no hours has one empty piece.
+        /// <see cref="OutMore"/>: more pieces than the view holds. <see cref="OutSegLanes"/>: per shift, bit g set when
+        /// groomer g (its index in the fleet) has a crew in it. Screen only.
+        /// </summary>
+        public const int MaxOut = 64, MaxOutSegs = 4;
+        public bool OutOn, OutMore;
+        public int OutZeroAbsMin, OutSegCount, OutCount, OutWantMin, OutFitMin, OutTillShortMin, OutPushCarryMin, OutCostUsd;
+        public readonly byte[] OutSegShift = new byte[MaxOutSegs], OutSegCrews = new byte[MaxOutSegs];
+        public readonly short[] OutSegFrom = new short[MaxOutSegs], OutSegTo = new short[MaxOutSegs];
+        public readonly uint[] OutSegLanes = new uint[MaxOutSegs];
+        public readonly byte[] OutLane = new byte[MaxOut], OutFlags = new byte[MaxOut];
+        public readonly short[] OutFrom = new short[MaxOut], OutTo = new short[MaxOut], OutTrail = new short[MaxOut], OutLeft = new short[MaxOut];
         public int WarningCount;
         public readonly GroomWarningKind[] WarningKind;
         public readonly short[] WarningTrail;
@@ -228,6 +299,8 @@ namespace MountainPlanner.Simulation
             Job = new GroomJob[maxTrails]; State = new GroomRowState[maxTrails]; LastState = new GroomRowState[maxTrails];
             Groomer = new byte[maxTrails]; StartMin = new short[maxTrails]; EndMin = new short[maxTrails]; NeedMin = new short[maxTrails];
             Lane = new uint[maxTrails];
+            Push = new byte[maxTrails]; PushTime = new byte[maxTrails * 3]; PushLine = new byte[maxTrails * 3];
+            for (int i = 0; i < PushLine.Length; i++) PushLine[i] = NoPush;   // nothing read yet: nothing to offer
             int g = GroomFleet.MaxGroomers;
             Number = new int[g]; SeasonMinutes = new int[g]; Model = new GroomerModel[g]; Drive = new GroomerDrive[g]; Tiller = new bool[g]; Shifts = new byte[g];
             AtTrailA = new short[g]; AtTrailB = new short[g]; AtPpmA = new int[g]; AtPpmB = new int[g]; AtMinA = new int[g]; AtMinB = new int[g];
@@ -238,6 +311,6 @@ namespace MountainPlanner.Simulation
             WarningKind = new GroomWarningKind[MaxWarnings]; WarningTrail = new short[MaxWarnings];
         }
 
-        public int SizeBytes => 122 + Job.Length * (1 + 1 + 1 + 1 + 2 + 2 + 2 + 4) + Number.Length * (4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 4 * 4 + 1 + 1 + 2 + 3 * 2 * 2) + MaxTransit * 7 + MaxWarnings * 3;
+        public int SizeBytes => 122 + Job.Length * (1 + 1 + 1 + 1 + 2 + 2 + 2 + 4 + 1 + 3 + 3) + Number.Length * (4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 4 * 4 + 1 + 1 + 2 + 3 * 2 * 2) + MaxTransit * 7 + MaxWarnings * 3 + 34 + MaxOutSegs * 10 + MaxOut * 10;
     }
 }

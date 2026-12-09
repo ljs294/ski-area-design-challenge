@@ -57,10 +57,17 @@ namespace MountainPlanner.Simulation
     /// v17 (task 4.16) appends the gun block: the gun count, per gun its id, snow landed this season and tonight (mL), water
     /// drawn (thousandths of a gallon), water waiting to land (mL), its fraction of a mL (×10⁹) and hours run; the waiting
     /// water's wind (mph, centidegrees to), whether any waits, the season it counts, and the guns' ledger (six i64, mL).
+    /// v18 (task 4.37, SN-23 v9: a push is a job fixed when it is chosen) adds to each trail's grooming row its push's level
+    /// + 1 (u8, 0 none), marks (u8: bit 0 pushed green, bit 1 snow moved), price (i32, yd³ × haul) and the minutes told
+    /// (i32); the trail snow's flags may hold bits 6 and 7 (pushed snow; a pile of the push in hand) and its three machine
+    /// bytes hold each cell's figure of the job in hand (µm of water still to get or give, signed, low byte first).
     /// </summary>
     public static class SimSidecar
     {
-        public const int Version = 17;
+        public const int Version = 18;
+        /// <summary>The first version where a push is a job kept with its trail (task 4.37, SN-23 v9; 0.0 2026-12-07). An older
+        /// state's push in hand is dropped on reading: its trail is in Groom again.</summary>
+        public const int PushJobVersion = 18;
         /// <summary>The first version with the gun block (task 4.16, SG-05 v2: each gun's snow, water and hours, the water
         /// waiting to land, the guns' ledger; cleared by 0.0 2026-12-01).</summary>
         public const int GunsVersion = 17;

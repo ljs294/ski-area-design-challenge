@@ -28,6 +28,12 @@ namespace MountainPlanner.Simulation
         public const int Packed = 1, GroomShift = 1, GroomMask = 7 << GroomShift, RainWet = 1 << 4;
         /// <summary>Bit 5, reserved for task 4.25 (SN-27 v2): snow pushed before its whale cured; zero until then.</summary>
         public const int PushedGreen = 1 << 5;
+        /// <summary>Bit 6 (task 4.37, SN-23 v9): snow a push took from or laid; the nightly grooming evens it over a long
+        /// stretch (SN-23 v2's local smoothing is for the rest).</summary>
+        public const int Pushed = 1 << 6;
+        /// <summary>Bit 7 (task 4.37, SN-23 v9): a cell of the piles of the push in hand on its trail (marked when the push
+        /// is chosen, cleared when it ends).</summary>
+        public const int PushPile = 1 << 7;
 
         public readonly TrailSnowLayout Layout;
         public readonly int[] Swe;

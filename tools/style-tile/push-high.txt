@@ -1,0 +1,33 @@
+# Task 4.37, the owner's review pictures of a High push in the game: the drawn resort on January 4, played on to face day 35 with a
+# 13 ft whale of machine made snow painted on a run. Played by -winterweek after -simto 01-04 with -paintwhale 13.
+# The whale's trail is put in Push at noon of face day 35; the pictures follow the push and the nights of grooming after it.
+view -500,-500,1500,320,22
+
+at 35 12:00
+caption A 13 ft whale before the push
+shot 1-before-side whale,whale,70,270,14
+shot 1-before-wide whale,whale,200,270,22
+shot 1-before-above whale,whale,260,270,62
+shot 1-before-depth whale,whale,260,270,62 depth
+push high
+
+at 36 09:00
+caption A High push, the next morning
+shot 2-day1-side whale,whale,70,270,14
+shot 2-day1-wide whale,whale,200,270,22
+shot 2-day1-above whale,whale,260,270,62
+shot 2-day1-depth whale,whale,260,270,62 depth
+
+at 38 09:00
+caption A High push, three mornings on
+shot 3-day3-side whale,whale,70,270,14
+shot 3-day3-wide whale,whale,200,270,22
+shot 3-day3-above whale,whale,260,270,62
+shot 3-day3-depth whale,whale,260,270,62 depth
+
+at 40 09:00
+caption A High push, five mornings on
+shot 4-day5-side whale,whale,70,270,14
+shot 4-day5-wide whale,whale,200,270,22
+shot 4-day5-above whale,whale,260,270,62
+shot 4-day5-depth whale,whale,260,270,62 depth

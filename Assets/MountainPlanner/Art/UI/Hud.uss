@@ -225,12 +225,14 @@
     margin-right: 10px;
     align-items: center;
     justify-content: center;
-    border-width: 1.5px;
-    border-color: var(--dim);
 }
-.hud .chk { border-radius: 3px; }
-.hud .rad { border-radius: 7.5px; }
-.hud .row--dis .chk, .hud .row--dis .rad { border-color: var(--faint); }
+.hud .chk { border-width: 1.5px; border-color: var(--dim); border-radius: 3px; }
+/* a radio is one drawn shape (RadioMark): its ring and dot share a centre at any window size */
+/* the boxes sat one unit under the middle of their words' capitals (owner 2026-12-08, measured at 3440x1440) */
+.hud .chk, .hud .rad { translate: 0 -1px; }
+.hud .rad { --rm-ring: var(--dim); --rm-dot: rgba(0, 0, 0, 0); }
+.hud .row--dis .chk { border-color: var(--faint); }
+.hud .row--dis .rad { --rm-ring: var(--faint); }
 .hud .row--two .rad { margin-top: 1px; }
 .hud .chk__tick {
     width: 7px;
@@ -242,11 +244,9 @@
     translate: 0.5px -1px;
     display: none;
 }
-.hud .rad__dot { width: 7px; height: 7px; border-radius: 3.5px; background-color: var(--on-bg); display: none; }
 .hud .row--on .chk { background-color: var(--on-bg); border-color: var(--on-bg); }
 .hud .row--on .chk__tick { display: flex; }
-.hud .row--on .rad { border-color: var(--on-bg); }
-.hud .row--on .rad__dot { display: flex; }
+.hud .row--on .rad { --rm-ring: var(--on-bg); --rm-dot: var(--on-bg); }
 /* the menu's head and quick switches (.mhead, .qrow, .seg.mini) */
 .hud .mhead { padding: 5px 12px 8px 12px; }
 .hud .mhead__name { font-size: 14px; -unity-font-style: bold; color: var(--text); -unity-text-outline-color: var(--text); }

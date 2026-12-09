@@ -14,7 +14,7 @@ namespace MountainPlanner.Simulation
     public sealed class Pacing
     {
         /// <summary>The table's layout version: a new or renamed entry bumps it.</summary>
-        public const int Version = 19;   // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
+        public const int Version = 20;   // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
                                         // 4: task 4.13's confidence speed (GU-10 v2)
                                         // 5: task 4.05's weather (WX-17 v2, WX-28 v2, WX-29, WX-34 v2, WX-35, WX-36 v2, WX-39)
                                         // 6: task 4.05 PR B2's weather over the map (WX-35, WX-39) and PR C's forecast (WX-05 v3, WX-41)
@@ -29,6 +29,7 @@ namespace MountainPlanner.Simulation
                                         // 17: task 4.08's machine made snow (SN-13 v2, QualityBase's eleventh) and the groomed finish (SN-14 v4, GroomsToMachine); provisional after 4.29 PR A's 16 (0.0 2026-11-23)
                                         // 15: task 4.25 PR B's transit and report at opening (GO-15, GO-16 v2, GroomTransitKmh, GroomPassMm, GroomWinchSharePermille, SkipLandsBeforeOpenMinutes 0, GO-03 v2's equal shifts with GroomSwingEndHour retired; cleared by 0.0 2026-11-21)
                                         // 16: task 4.29's trail grass and mowing (SN-35, SN-36, SN-37; CoverNaturalMm became CoverNaturalBaseMm + GrassCoverMm)
+                                        // 20: task 4.37's nightly groom on pushed snow (SN-23 v9: GroomPushedReachMm, GroomPushedBlend, and the push's PushMediumReaches, PushReachTopPermille, PushFeatherMm, PushPileRiseMm; owner 2026-12-07; number reserved by 0.0)
                                         // 19: task 4.16's guns making snow (SG-03 v2 GunWindLimitMph, SG-05 v2 GunSnowDensityKg; 0.0 2026-12-01; SN-23 v5 a push's GroomReachMm 60960 and GroomBlend 1000; commit 3's SM-02 v4 AutoStartUnderTenthsF, WetBulbJitterTenthsF, TargetSharePermille, TargetRestartPermille)
                                         // 18: task 4.08 B2a's moguls (SN-17 v4: by the pitch along the trail, the snow's hardness and finish, filled by new snow's depth; MogulGrade, MogulSoftPermille and MogulHardPermille retired) and SN-14 v4's IcePasses (0.0 2026-11-26)
 
@@ -405,6 +406,14 @@ namespace MountainPlanner.Simulation
         public readonly int GroomsToMachine;
         /// <summary>SN-23 v4: a light pass's reach (mm) and blend (‰); it packs as a heavy one does (task 4.25's strengths).</summary>
         public readonly int GroomLightReachMm, GroomLightBlend;
+        /// <summary>SN-23 v9 (task 4.37; owner 2026-12-07: a Light push's rise is evened by the nightly grooming "over two
+        /// weeks", 5 game nights by TM-07, and the groom is wide "only on snow a push has worked"): a light pass's reach
+        /// (mm) and blend (‰) on cells a push has worked (<c>FineSnow.Pushed</c>), toward the mean of such cells.</summary>
+        public readonly int GroomPushedReachMm, GroomPushedBlend;
+        /// <summary>SN-23 v8 and v9 (task 4.37): a Medium push's reach in Light's reaches; the widest a strip may be at the
+        /// snow, ‰ of the row's width; how far across the strip's edge eases off, mm; and how far over the run's own
+        /// snow a pile stands, mm.</summary>
+        public readonly int PushMediumReaches, PushReachTopPermille, PushFeatherMm, PushPileRiseMm;
         // ---- Task 4.25: grooming operations (GO-01…GO-12, SN-22 v4, SM-05) ----
 
         /// <summary>GO-03 v2 (owner 2026-11-21: "each shift the same at 8 hours"): the swing shift starts this long after the lift
@@ -762,6 +771,12 @@ namespace MountainPlanner.Simulation
             GroomMaxDepthMm = Int(map, nameof(GroomMaxDepthMm), 0, 100_000);
             GroomLightReachMm = Int(map, nameof(GroomLightReachMm), 1000, 1_000_000);
             GroomLightBlend = Int(map, nameof(GroomLightBlend), 0, 1000);
+            GroomPushedReachMm = Int(map, nameof(GroomPushedReachMm), 1000, 1_000_000);
+            GroomPushedBlend = Int(map, nameof(GroomPushedBlend), 0, 1000);
+            PushMediumReaches = Int(map, nameof(PushMediumReaches), 1, 100);
+            PushReachTopPermille = Int(map, nameof(PushReachTopPermille), 1000, 4000);
+            PushFeatherMm = Int(map, nameof(PushFeatherMm), 0, 100_000);
+            PushPileRiseMm = Int(map, nameof(PushPileRiseMm), 0, 100_000);
             GroomsToHard = Int(map, nameof(GroomsToHard), 1, 7);
             GroomsToMachine = Int(map, nameof(GroomsToMachine), 1, 7);
             GroomSweepMinutes = Int(map, nameof(GroomSweepMinutes), 0, 240);
@@ -1115,6 +1130,12 @@ namespace MountainPlanner.Simulation
             E(nameof(GroomMaxDepthMm), "3048"),
             E(nameof(GroomLightReachMm), "4572"),
             E(nameof(GroomLightBlend), "300"),
+            E(nameof(GroomPushedReachMm), "182880"),
+            E(nameof(GroomPushedBlend), "800"),
+            E(nameof(PushMediumReaches), "3"),
+            E(nameof(PushReachTopPermille), "1500"),
+            E(nameof(PushFeatherMm), "2000"),
+            E(nameof(PushPileRiseMm), "305"),
             E(nameof(GroomsToHard), "5"),
             E(nameof(GroomsToMachine), "3"),
             E(nameof(GroomSweepMinutes), "0"),

@@ -349,19 +349,19 @@ namespace MountainPlanner.Domain.Design
         /// Returns a report, one line per item.
         /// </summary>
         public static Report Build(DesignHistory history, DesignEarthwork fold, IHeightSource source, EditLattice lattice, LocalFrame frame,
-                                   Func<string, LiftType> types = null, bool gondola = false)
+                                   Func<string, LiftType> types = null, bool gondola = false, string only = null)
         {
             if (history == null) throw new ArgumentNullException(nameof(history));
             if (fold == null) throw new ArgumentNullException(nameof(fold));
             types ??= id => LiftType.Of(id);
             var report = new Report();
-            foreach (var l in Lifts)
+            if (only == null) foreach (var l in Lifts)   // task 4.37, dev only (-drawnonly <run>): that run alone, no lifts
             {
                 var line = gondola && l == Lifts[0] ? new LiftLine(l.Name, LiftCatalogIds.SesselliftG8, l.BottomX, l.BottomZ, GondolaTopX, GondolaTopZ) : l;
                 report.Add(BuildLift(history, fold, source, lattice, frame, types(line.CatalogId), line));
             }
             foreach (var run in Trails)
-                if (!gondola || !GondolaLower(run)) report.Add(BuildTrail(history, fold, run));
+                if ((only == null || run.Name == only) && (!gondola || !GondolaLower(run))) report.Add(BuildTrail(history, fold, run));
             return report;
         }
 
