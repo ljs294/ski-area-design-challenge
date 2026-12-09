@@ -18,6 +18,8 @@ Close the Unity editor, then double-click `release.bat` at the repo root, or cho
 3. **EditMode tests** in batch mode, which also compile every assembly.
    - The result XML must be newer than this run, so a stale file never counts as a pass.
    - Unity exit 198 means the licence lapsed: refresh it in Unity Hub.
+   - Tests marked `[Category("Heavy")]` are left out (`-testCategory "!Heavy"`): CI's .NET `dotnet-weather` jobs run
+     them on every PR, and some take 20+ minutes in Unity's editor (v0.3.5 timed out on `PushLoopTests.TP11`).
 4. **The release build** (`ViewerSetup.BuildRelease`) into `Builds/Release/Player`, with the Jackson Hole 5 km demo and
    its prebuilt cache in StreamingAssets.
 5. **The smoke test**, in the GPU render lane (`tools/gpu/gpu.ps1`). The exe starts with `-smoketest` as a fresh install
