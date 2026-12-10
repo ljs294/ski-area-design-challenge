@@ -106,7 +106,7 @@ namespace MountainPlanner.Domain.Design
             // The ends sit where the player put them when that's on the footprint.
             if (!headMoved) { raw[0] = headX; raw[1] = headY; }
             if (!tailMoved) { raw[2 * count - 2] = tailX; raw[2 * count - 1] = tailY; }
-            result.Points = Simplify(fp, Smooth(fp, raw, (int)Math.Round(Math.Max(2, Math.Min(30, W)))), SimplifyMetres);
+            result.Points = Unkink(fp, Simplify(fp, Smooth(fp, raw, (int)Math.Round(Math.Max(2, Math.Min(30, W)))), SimplifyMetres));
             double len = 0;
             for (int k = 1; k < result.Points.Length / 2; k++)
             {
@@ -118,26 +118,86 @@ namespace MountainPlanner.Domain.Design
         }
 
         /// <summary>
-        /// A moving average over about the footprint's widest clearance, the window shrinking at the ends so they stay put.
-        /// A point that smoothing would move off the footprint, or much nearer its edge, keeps its place.
+        /// A moving average over about the footprint's widest clearance (<paramref name="k"/> points each side), the
+        /// window shrinking at the ends so they stay put. A window that would move its point off the footprint, or much
+        /// nearer its edge, is halved until it doesn't, and neighbouring windows never differ by more than one point, so
+        /// the line eases from smoothed to tight. (It snapped such a point back to its raw cell while its neighbours stayed
+        /// smoothed, which left right-angle jogs and hairpins where a wide trail narrowed at a bend: BB33.)
         /// </summary>
         static double[] Smooth(TrailFootprint fp, double[] raw, int k)
         {
             int n = raw.Length / 2;
-            var outp = new double[raw.Length];
+            var sumX = new double[n + 1];
+            var sumY = new double[n + 1];
+            for (int i = 0; i < n; i++) { sumX[i + 1] = sumX[i] + raw[2 * i]; sumY[i + 1] = sumY[i] + raw[2 * i + 1]; }
+            var win = new int[n];
+            var rawClear = new double[n];
             for (int i = 0; i < n; i++)
             {
-                int win = Math.Min(k, Math.Min(i, n - 1 - i));
-                double sx = 0, sy = 0;
-                for (int t = i - win; t <= i + win; t++) { sx += raw[2 * t]; sy += raw[2 * t + 1]; }
-                double x = sx / (2 * win + 1), y = sy / (2 * win + 1);
                 fp.Lattice.CellAt(raw[2 * i], raw[2 * i + 1], out int c0, out int r0);
-                fp.Lattice.CellAt(x, y, out int c1, out int r1);
-                bool keep = fp.Contains(c1, r1) && fp.Clearance(c1, r1) >= 0.5 * fp.Clearance(c0, r0);
-                outp[2 * i] = keep ? x : raw[2 * i];
-                outp[2 * i + 1] = keep ? y : raw[2 * i + 1];
+                rawClear[i] = fp.Clearance(c0, r0);
+                win[i] = Math.Min(k, Math.Min(i, n - 1 - i));
             }
+            Ease(win);
+            var outp = new double[raw.Length];
+            // Each pass narrows the windows that fail; win 0 is the raw point, which always passes, so this ends.
+            for (int pass = 0; pass <= k + 1; pass++)
+            {
+                bool narrowed = false;
+                for (int i = 0; i < n; i++)
+                {
+                    int w = win[i];
+                    double x = (sumX[i + w + 1] - sumX[i - w]) / (2 * w + 1), y = (sumY[i + w + 1] - sumY[i - w]) / (2 * w + 1);
+                    outp[2 * i] = x;
+                    outp[2 * i + 1] = y;
+                    if (w == 0) continue;
+                    fp.Lattice.CellAt(x, y, out int c1, out int r1);
+                    if (fp.Contains(c1, r1) && fp.Clearance(c1, r1) >= 0.5 * rawClear[i]) continue;
+                    win[i] = w / 2;
+                    narrowed = true;
+                }
+                if (!narrowed) return outp;
+                Ease(win);
+            }
+            for (int i = 0; i < n; i++) if (win[i] == 0) { outp[2 * i] = raw[2 * i]; outp[2 * i + 1] = raw[2 * i + 1]; }
             return outp;
+        }
+
+        /// <summary>Lowers windows so neighbours differ by at most one point.</summary>
+        static void Ease(int[] win)
+        {
+            for (int i = 1; i < win.Length; i++) win[i] = Math.Min(win[i], win[i - 1] + 1);
+            for (int i = win.Length - 2; i >= 0; i--) win[i] = Math.Min(win[i], win[i + 1] + 1);
+        }
+
+        /// <summary>The sharpest turn the line may make at one point before the point is dropped (BB33's hairpins).</summary>
+        const double MaxTurnDegrees = 100;
+
+        /// <summary>
+        /// Drops any inner point where the line turns back on itself by more than <see cref="MaxTurnDegrees"/>, when the
+        /// straight line past it stays on the footprint. Repeats until no such point is left. The ends always stay.
+        /// </summary>
+        static double[] Unkink(TrailFootprint fp, double[] pts)
+        {
+            var list = new List<double>(pts);
+            double cosMax = Math.Cos(MaxTurnDegrees * Math.PI / 180);
+            bool removed = true;
+            while (removed)
+            {
+                removed = false;
+                for (int k = 1; k + 1 < list.Count / 2; k++)
+                {
+                    double ax = list[2 * k] - list[2 * k - 2], ay = list[2 * k + 1] - list[2 * k - 1];
+                    double bx = list[2 * k + 2] - list[2 * k], by = list[2 * k + 3] - list[2 * k + 1];
+                    double la = Math.Sqrt(ax * ax + ay * ay), lb = Math.Sqrt(bx * bx + by * by);
+                    bool sharp = la < 1e-9 || lb < 1e-9 || (ax * bx + ay * by) / (la * lb) < cosMax;
+                    if (!sharp || !OnFootprint(fp, list[2 * k - 2], list[2 * k - 1], list[2 * k + 2], list[2 * k + 3])) continue;
+                    list.RemoveRange(2 * k, 2);
+                    removed = true;
+                    k--;
+                }
+            }
+            return list.ToArray();
         }
 
         /// <summary>How far simplifying may move the smoothed line: a straight trail comes out straight, not stepped by cells.</summary>

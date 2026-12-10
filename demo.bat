@@ -605,6 +605,9 @@ echo   4.37 grooming overhaul: Groom or Push per trail, three push levels, the n
 echo    183 The push and grooming tests (.NET), then the game: the drawn resort in mid November with two groomers and a
 echo        row of gun whales on one run. Analysis, Grooming: the Next 24 h bar and strip, Groom or Push on each row,
 echo        a push level with its hours, the trail closed until the push is done (a scratch copy).
+echo   Bug Bash 2, Major batch: BB33 trail centreline, BB34 groomer crew boxes (rebuilds the game)
+echo    185 The centreline and crew tests (.NET), then the game on a copy of your newest save: a trail wide in one
+echo        place and narrow at a bend gets a smooth centreline, and the Swing and Night boxes change while paused.
 echo.
 echo     Q  Quit
 echo.
@@ -809,6 +812,7 @@ if /i "%CHOICE%"=="137" goto water416
 if /i "%CHOICE%"=="138" goto guns416
 if /i "%CHOICE%"=="139" goto snowtab416
 if /i "%CHOICE%"=="183" goto push437
+if /i "%CHOICE%"=="185" goto bb2major
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3435,6 +3439,39 @@ echo      and opens by its usual rule. Click Groom on a pushed row to cancel a p
 echo   5. Equipment: set a shift's crews to 0 and see No crew on the strip and fewer hours fitting.
 pause
 start "" "%GAME%" -data "%PU437%" -notitle -offline -drawnresort -groomers 2 -simopen -paintwhale 13 -whalerow 150 -whaleupper -simto 11-15
+pause
+goto menu
+
+:bb2major
+rem Bug Bash 2 Major batch: BB33 (the centreline smoothing) and BB34 (crew pins shown at once while paused).
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): centrelines over wide-then-narrow bends, an S through a narrow neck and a
+echo   right angle never turn back on themselves or leave the paint; a crew pin set while paused shows at once at
+echo   noon, in the evening, at 11 PM and at 3 AM.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~BB33|FullyQualifiedName~BB34|FullyQualifiedName~TR03" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "BB2M=%LOCALAPPDATA%\SkiAreaDesignChallenge-bb2major"
+if exist "%BB2M%" rmdir /s /q "%BB2M%"
+mkdir "%BB2M%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-newest-save.ps1" -Scratch "%BB2M%"
+set /p PICK=<"%BB2M%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves has a simulation yet: save a game once the clock has run, then try again.
+if "%PICK%"=="none" goto bb2majorend
+echo.
+echo   A scratch copy of %PICK%: your own saves stay untouched. Then try:
+echo   BB33 1. Trails: paint a wide top (200 ft) and carry on down with a narrow brush (30-40 ft) round a bend or
+echo           an S. Grade it. The centreline follows the middle smoothly: no right-angle jogs, no hairpin.
+echo        2. Edit an existing trail where the line went crazy: it should come out smooth now.
+echo   BB34 3. Pause the clock. Analysis (Tab), Grooming, Equipment: tick and untick the Swing and Night boxes.
+echo           Each box changes at once, without running the clock. Try by day and again after midnight.
+pause
+start "" "%GAME%" -data "%BB2M%" -offline -continue
+:bb2majorend
 pause
 goto menu
 
