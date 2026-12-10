@@ -16,7 +16,7 @@ namespace MountainPlanner.App
             if (Lab == null) return;
             _style ??= new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 15, wordWrap = true, normal = { textColor = Color.white } };
             GUI.backgroundColor = new Color(0f, 0f, 0f, 2f);
-            GUI.Box(new Rect(20, 20, 900, Lab.Help ? 150 : 96), Lab.OverlayText, _style);
+            GUI.Box(new Rect(20, 20, 900, Lab.Help ? 196 : 96), Lab.OverlayText, _style);
             GUI.backgroundColor = Color.white;
         }
     }

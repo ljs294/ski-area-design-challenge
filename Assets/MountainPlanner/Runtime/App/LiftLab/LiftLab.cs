@@ -30,6 +30,10 @@ namespace MountainPlanner.App
     ///     close-up gun 5 degrees, Shift 1, inside its stop; [ ] tilt; / sweeps it slowly through the whole stop and tilt and
     ///     back from park, its hose following)
     ///   Shift+0 fan-gun tower field (60 towers laid out as the Shift+8 field, each at its own swivel and tilt: a benchmark)
+    ///   Shift+1 groomer (task 4.33 build 4: the Skogkatt 800 W close up, a plain 800 parked beside it in its travel pose and
+    ///     a fan gun for scale; ; and ' pick a part, [ and ] move it 5 degrees, Shift 1, inside its stops; \ drives it on the
+    ///     spot: forward, reverse, turning, stop; / shows every part off in turn; Enter is night, its lamps on)
+    ///   Shift+2 groomer field (32 machines, half with the winch, each posed and driving its own way: a benchmark)
     ///   9 Monta FG4 (its drive as the bottom station, the rope climbing out with Sessellift chairs; the return beside)
     ///   0 chairs (the Sessellift chair and the Chairworks chair with either grip, side by side on the rope)
     ///   X six-pack (the Sessellift D6: both terminals, its chair, and its six tower heads on full towers with ropes)
@@ -76,7 +80,7 @@ namespace MountainPlanner.App
         };
         /// <summary>The accents I cycles (LT41): the default dark, a light blue and red; the carpet galleries' glass takes it (C16).</summary>
         static readonly Color[] Accents = { LiftLivery.DarkAccent, new Color(0.61f, 0.78f, 0.91f), LiftLivery.Red };
-        static readonly string[] ModeNames = { "drive", "return", "chair", "lineup", "stress", "empty", "towers", "guns", "gunfield", "monta", "chairs", "sixpack", "fixedgrip", "d4", "stern", "tbar", "carpet", "gondola", "fangun", "fanfield", "fantower", "fantowerfield" };
+        static readonly string[] ModeNames = { "drive", "return", "chair", "lineup", "stress", "empty", "towers", "guns", "gunfield", "monta", "chairs", "sixpack", "fixedgrip", "d4", "stern", "tbar", "carpet", "gondola", "fangun", "fanfield", "fantower", "fantowerfield", "snowcat", "snowcatfield" };
         /// <summary>The fixed-grip mode's rows, front to back: each model's terminals, left to right.</summary>
         static readonly string[][] FixedGrip =
         {
@@ -149,7 +153,32 @@ namespace MountainPlanner.App
         const float CarpetPlateTop = 0.372f, CarpetBottomPlate = -0.6f, CarpetTopPlate = -1.0f;
         const float CarpetFlat = 4.9f, CarpetEase = 0.10f, CarpetMargin = 1.0f, CarpetRunOff = 2.0f, CarpetRunOffFall = 0.05f;
 
-        enum Mode { Drive, Return, Chair, Lineup, Stress, Empty, Towers, Guns, GunField, Monta, Chairs, SixPack, FixedGrip, Quad, Stern, Tbar, Carpet, Gondola, FanGun, FanField, FanTower, FanTowerField }
+        enum Mode { Drive, Return, Chair, Lineup, Stress, Empty, Towers, Guns, GunField, Monta, Chairs, SixPack, FixedGrip, Quad, Stern, Tbar, Carpet, Gondola, FanGun, FanField, FanTower, FanTowerField, Snowcat, SnowcatField }
+
+        /// <summary>Task 4.33 build 4: the groomers in the view (the close-up one, the plain one beside it; the field's 32),
+        /// and how fast each one's tracks run, m/s (left, right).</summary>
+        readonly List<Snowcat> _cats = new List<Snowcat>();
+        readonly List<Vector2> _catSpeeds = new List<Vector2>();
+        Snowcat _catFocus;                           // the close-up machine: the one the part keys move
+        int _catPart;                                // ; and ' : the part [ and ] move
+        readonly float[] _catPose = new float[Snowcat.PartCount];   // the close-up machine's parts, kept when C, L or Enter rebuild
+        int _catDrive;                               // \ : 0 stopped, 1 forward, 2 reverse, 3 turning on the spot
+        bool _catShow;                               // / : every part in turn through its range
+        float _catShowTime;
+        bool _night;                                 // Enter: the sun down, the lamps on
+        float _sunIntensity = 1.3f, _ambient = 1f;
+        const int CatRows = 4, CatsPerRow = 8;       // groomer field: 32 machines, the most a resort runs
+        const float CatRowSpacing = 18f, CatSpacing = 14f;
+        const float CatShowSeconds = 5f;             // / : each part's turn
+        static readonly Vector2[] CatDrives = { Vector2.zero, new Vector2(2.5f, 2.5f), new Vector2(-1.5f, -1.5f), new Vector2(1.2f, -1.2f) };
+        static readonly string[] CatDriveNames = { "stopped", "forward", "reverse", "turning on the spot" };
+        /// <summary>The plain machine's travel pose beside the close-up one: blade up with its wings folded, tiller up
+        /// with its finishers folded (part, degrees).</summary>
+        static readonly (Snowcat.Part part, float degrees)[] CatTravel =
+        {
+            (Snowcat.Part.BladeLift, 24f), (Snowcat.Part.WingLeft, 90f), (Snowcat.Part.WingRight, 90f),
+            (Snowcat.Part.TillerLift, 36f), (Snowcat.Part.FinisherLeft, 90f), (Snowcat.Part.FinisherRight, 90f),
+        };
 
         readonly List<GameObject> _spawned = new List<GameObject>();
         /// <summary>Task 4.33: the close-up fan gun, the one [ and ] tilt.</summary>
@@ -202,6 +231,8 @@ namespace MountainPlanner.App
             Application.targetFrameRate = -1;
             DynamicGI.UpdateEnvironment();   // ambient light from the sky: the scene is built in code, nothing is baked
             SkyReflection();
+            if (RenderSettings.sun != null) _sunIntensity = RenderSettings.sun.intensity;
+            _ambient = RenderSettings.ambientIntensity;
             _materials = new LiftMaterials(Structure, Glass, Chair);
             _stats = new FrameStats();
             _ground = MakeGround();
@@ -217,6 +248,24 @@ namespace MountainPlanner.App
                 _glassAlpha = Mathf.Clamp01(glass);
             if (float.TryParse(Arg(args, "-tilt"), NumberStyles.Float, CultureInfo.InvariantCulture, out float tilt)) _fanTilt = tilt;
             if (float.TryParse(Arg(args, "-swivel"), NumberStyles.Float, CultureInfo.InvariantCulture, out float swivel)) _fanSwivel = swivel;
+            // task 4.33 build 4, for review pictures: -catpose part:degrees,... (a part's number from 0, in Snowcat.Part's
+            // order), -night 1 (the sun down, the lamps on), -catdrive n (0 stopped, 1 forward, 2 reverse, 3 turning),
+            // -catshow seconds (the show-off running, that far into it)
+            string catPose = Arg(args, "-catpose");
+            if (catPose != null)
+                foreach (string item in catPose.Split(','))
+                {
+                    var kv = item.Split(':');
+                    if (kv.Length == 2 && int.TryParse(kv[0], out int part) && part >= 0 && part < Snowcat.PartCount
+                        && float.TryParse(kv[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float degrees)) _catPose[part] = degrees;
+                }
+            if (Arg(args, "-night") == "1") SetNight(true);
+            if (int.TryParse(Arg(args, "-catdrive"), out int catDrive)) _catDrive = Mathf.Clamp(catDrive, 0, CatDrives.Length - 1);
+            if (float.TryParse(Arg(args, "-catshow"), NumberStyles.Float, CultureInfo.InvariantCulture, out float catShow))
+            {
+                _catShow = true;
+                _catShowTime = Mathf.Max(0f, catShow);
+            }
             string head = Arg(args, "-head");
             if (head != null && Array.IndexOf(HeadKeys, head) > 0) _head = Array.IndexOf(HeadKeys, head);
             Show(_mode);
@@ -250,6 +299,30 @@ namespace MountainPlanner.App
             probe.RenderProbe();
         }
 
+        /// <summary>Enter (task 4.33 build 4): night, as far as the Lab needs it to show lamps: the sun and the sky's light
+        /// turned right down, the camera's sky dark, and the game's night signal up (LiftStructure's lenses glow by it);
+        /// every groomer's lamps go on with it.</summary>
+        void SetNight(bool night)
+        {
+            _night = night;
+            if (RenderSettings.sun != null)
+            {
+                RenderSettings.sun.intensity = night ? 0.16f : _sunIntensity;
+                RenderSettings.sun.color = night ? new Color(0.62f, 0.72f, 1f) : new Color(1f, 0.96f, 0.9f);
+            }
+            RenderSettings.ambientIntensity = night ? 0.22f * _ambient : _ambient;
+            RenderSettings.reflectionIntensity = night ? 0.15f : 1f;   // metal mirrors the sky: dimmed with it
+            var cam = Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null;
+            if (cam != null)
+            {
+                cam.clearFlags = night ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
+                cam.backgroundColor = new Color(0.012f, 0.018f, 0.035f);
+            }
+            Shader.SetGlobalFloat("_BuildingNight", night ? 1f : 0f);
+            for (int i = 0; i < _cats.Count; i++)
+                if (_cats[i] != null) _cats[i].Lights(_materials, night);
+        }
+
         static string Arg(string[] args, string name)
         {
             int i = Array.IndexOf(args, name);
@@ -274,6 +347,9 @@ namespace MountainPlanner.App
             foreach (var go in _spawned) Destroy(go);
             _spawned.Clear();
             _fanFocus = null;
+            _cats.Clear();
+            _catSpeeds.Clear();
+            _catFocus = null;
             foreach (var m in _meshes) Destroy(m);
             _meshes.Clear();
             _focus = null;
@@ -418,6 +494,30 @@ namespace MountainPlanner.App
                 }
                 case Mode.FanField:
                     BuildFanField(FanMount);
+                    break;
+                case Mode.Snowcat:
+                {
+                    // the winch machine in front, as its parts are held; the plain 800 parked behind on its right in its
+                    // travel pose; a fan gun on its left for scale (seen from ahead on its left, the 800 is on the far side)
+                    _catFocus = SpawnCat(true, Vector3.zero, Quaternion.identity);
+                    var plain = SpawnCat(false, new Vector3(10.5f, 0, -3f), Quaternion.Euler(0, -12f, 0));
+                    if (plain != null)
+                    {
+                        foreach (var (part, degrees) in CatTravel) plain.Set(part, degrees);
+                        plain.Apply();
+                    }
+                    SpawnFanGun(FanMount, new Vector3(-6.5f, 0, -4.5f), Quaternion.identity, livery, -1f);
+                    if (_catFocus != null)
+                    {
+                        for (int i = 0; i < Snowcat.PartCount; i++) _catFocus.Set((Snowcat.Part)i, _catPose[i]);
+                        _catFocus.Apply();
+                        _focus = _catFocus.gameObject;
+                        FrameOn(_focus, 15f, 140f, 14f);   // from ahead on its left
+                    }
+                    break;
+                }
+                case Mode.SnowcatField:
+                    BuildCatField();
                     break;
                 case Mode.FanTower:
                 {
@@ -626,7 +726,8 @@ namespace MountainPlanner.App
             var emitters = new List<WindRibbons.Emitter>();
             foreach (var go in _spawned)
             {
-                var fan = go != null ? go.GetComponent<FanGun>() : null;
+                // the groomer's views keep their fan gun quiet: it stands there for scale
+                var fan = go != null && _mode != Mode.Snowcat && _mode != Mode.SnowcatField ? go.GetComponent<FanGun>() : null;
                 if (fan != null && fan.Nozzle != null)
                 {
                     // task 4.33: a fan gun throws along its barrel, as far as the ground gun. Its puffs are born the nozzle
@@ -1023,6 +1124,102 @@ namespace MountainPlanner.App
             if (Camera != null) { Camera.Frame(new Vector3(0, 3, 0), 110f); Camera.SetAngles(205f, 22f); }
         }
 
+        /// <summary>Task 4.33 build 4: a Skogkatt 800 (with its winch, the 800 W, or without) in the red it wears until a
+        /// groomer's colour can be chosen; C steps it through the lift colours from there. Null when the models are missing.</summary>
+        Snowcat SpawnCat(bool winch, Vector3 position, Quaternion rotation)
+        {
+            var body = Asset(Snowcat.Body);
+            var winchPrefab = winch ? Asset(Snowcat.Winch) : null;
+            if (body == null || winch && winchPrefab == null) return null;
+            var colour = new LiftLivery(_livery % Liveries.Length == 0 ? Snowcat.Red : Liveries[_livery % Liveries.Length], Accents[_accent % Accents.Length]);
+            var go = Spawn(body, position, rotation, colour);
+            var cat = Snowcat.Assemble(go, winchPrefab);
+            if (cat == null) return null;
+            _materials.Apply(go, colour);   // the winch's renderers too
+            var group = go.GetComponent<LODGroup>();
+            if (group != null) group.ForceLOD(_forcedLod);
+            cat.Lights(_materials, _night);
+            _cats.Add(cat);
+            _catSpeeds.Add(Vector2.zero);
+            return cat;
+        }
+
+        /// <summary>Task 4.33 build 4: 32 groomers in four rows, every other one with its winch, each turned, posed and
+        /// driving its own way. Seeded, so every run builds the same field.</summary>
+        void BuildCatField()
+        {
+            var random = new System.Random(20261210);
+            for (int row = 0; row < CatRows; row++)
+                for (int k = 0; k < CatsPerRow; k++)
+                {
+                    float x = (k - (CatsPerRow - 1) / 2f) * CatSpacing;
+                    float z = (row - (CatRows - 1) / 2f) * CatRowSpacing;
+                    float yaw = (row % 2 == 0 ? 0f : 180f) + (float)(random.NextDouble() * 50.0 - 25.0);
+                    var cat = SpawnCat((row + k) % 2 == 0, new Vector3(x, 0, z), Quaternion.Euler(0, yaw, 0));
+                    if (cat == null) continue;
+                    for (int i = 0; i < Snowcat.PartCount; i++)
+                    {
+                        var part = (Snowcat.Part)i;
+                        var range = cat.Range(part);
+                        float u = (float)random.NextDouble();
+                        // a winch that turns from its rest lifts its boom over the roof and the mast (Snowcat.Apply)
+                        cat.Set(part, part == Snowcat.Part.WinchTurn ? Mathf.Lerp(-150f, 150f, u) : Mathf.Lerp(range.x, range.y, u * 0.8f + 0.1f));
+                    }
+                    cat.Apply();
+                    float speed = 1.5f + 2f * (float)random.NextDouble(), turn = (float)random.NextDouble();
+                    _catSpeeds[_catSpeeds.Count - 1] = turn < 0.2f ? new Vector2(speed, -speed) * 0.5f : new Vector2(speed, speed * (0.8f + 0.4f * turn));
+                    if (row == CatRows / 2 && k == CatsPerRow / 2) { _catFocus = cat; _focus = cat.gameObject; }
+                }
+            if (Camera != null) { Camera.Frame(new Vector3(0, 2, 0), 88f); Camera.SetAngles(205f, 24f); }
+        }
+
+        /// <summary>[ and ]: the picked part of the close-up groomer by <paramref name="degrees"/>.</summary>
+        void MoveCat(float degrees)
+        {
+            if (_catFocus == null) return;
+            var part = (Snowcat.Part)_catPart;
+            _catFocus.Pose(part, _catFocus.Angle(part) + degrees);
+            if (_mode == Mode.Snowcat) _catPose[_catPart] = _catFocus.Angle(part);
+        }
+
+        /// <summary>; and ' : the next part the close-up groomer has, forward or back.</summary>
+        void PickCatPart(int step)
+        {
+            if (_catFocus == null) return;
+            for (int i = 0; i < Snowcat.PartCount; i++)
+            {
+                _catPart = (_catPart + step + Snowcat.PartCount) % Snowcat.PartCount;
+                if (_catFocus.Has((Snowcat.Part)_catPart)) return;
+            }
+        }
+
+        /// <summary>Every frame: the groomers' tracks run and their tillers turn (the close-up one by \, the field's each
+        /// at its own speed), and / shows the close-up one's parts off, each in turn from rest to one stop, the other and
+        /// back. No allocation.</summary>
+        void RunCats(float dt)
+        {
+            for (int i = 0; i < _cats.Count; i++)
+            {
+                var cat = _cats[i];
+                if (cat == null) continue;
+                var speed = _mode == Mode.Snowcat ? (cat == _catFocus ? CatDrives[_catDrive] : Vector2.zero) : _catSpeeds[i];
+                if (speed == Vector2.zero) continue;
+                cat.Drive(speed.x * dt, speed.y * dt);
+                if (speed.x + speed.y > 0.5f) cat.SpinTiller(dt, 3f);
+            }
+            if (!_catShow || _catFocus == null) return;
+            _catShowTime += dt;
+            int turn = (int)(_catShowTime / CatShowSeconds);
+            var part = (Snowcat.Part)(turn % Snowcat.PartCount);
+            float u = _catShowTime / CatShowSeconds - turn;
+            var range = _catFocus.Range(part);
+            // rest, up to one stop, across to the other, back to rest
+            float at = u < 0.25f ? Mathf.Lerp(0f, range.y, u * 4f) : u < 0.75f ? Mathf.Lerp(range.y, range.x, (u - 0.25f) * 2f) : Mathf.Lerp(range.x, 0f, (u - 0.75f) * 4f);
+            for (int i = 0; i < Snowcat.PartCount; i++) _catFocus.Set((Snowcat.Part)i, i == (int)part ? at : 0f);
+            _catFocus.Apply();
+            _catPart = (int)part;
+        }
+
         /// <summary>[ and ]: the close-up fan gun's tilt by <paramref name="degrees"/>, its plume after it.</summary>
         void TiltFan(float degrees)
         {
@@ -1178,12 +1375,18 @@ namespace MountainPlanner.App
             float dt = Time.unscaledDeltaTime;
             _recent[_recentCount++ % _recent.Length] = dt * 1000f;
             DrawPlumes(dt);
+            RunCats(dt);
             if (_benchmarking) { _stats.Record(dt, FrameStats.SampleGpuMs()); return; }
             var keys = Keyboard.current;
             if (keys != null)
             {
-                if (keys.digit1Key.wasPressedThisFrame) Show(Mode.Drive);
-                if (keys.digit2Key.wasPressedThisFrame) Show(Mode.Return);
+                bool shifted = keys.shiftKey.isPressed;
+                if (keys.digit1Key.wasPressedThisFrame) Show(shifted ? Mode.Snowcat : Mode.Drive);
+                if (keys.digit2Key.wasPressedThisFrame) Show(shifted ? Mode.SnowcatField : Mode.Return);
+                if (keys.semicolonKey.wasPressedThisFrame) PickCatPart(-1);
+                if (keys.quoteKey.wasPressedThisFrame) PickCatPart(1);
+                if (keys.backslashKey.wasPressedThisFrame) _catDrive = (_catDrive + 1) % CatDrives.Length;
+                if (keys.enterKey.wasPressedThisFrame || keys.numpadEnterKey.wasPressedThisFrame) SetNight(!_night);
                 if (keys.digit3Key.wasPressedThisFrame) Show(Mode.Chair);
                 if (keys.digit4Key.wasPressedThisFrame) Show(Mode.Lineup);
                 if (keys.digit5Key.wasPressedThisFrame) Show(Mode.Stress);
@@ -1191,13 +1394,24 @@ namespace MountainPlanner.App
                 bool shift = keys.shiftKey.isPressed;
                 if (keys.digit7Key.wasPressedThisFrame) Show(shift ? Mode.FanGun : Mode.Guns);
                 if (keys.digit8Key.wasPressedThisFrame) Show(shift ? Mode.FanField : Mode.GunField);
-                if (keys.leftBracketKey.wasPressedThisFrame) TiltFan(shift ? -1f : -5f);
-                if (keys.rightBracketKey.wasPressedThisFrame) TiltFan(shift ? 1f : 5f);
+                bool cats = _mode == Mode.Snowcat || _mode == Mode.SnowcatField;   // [ ] and / are the groomer's there
+                if (keys.leftBracketKey.wasPressedThisFrame) { if (cats) MoveCat(shift ? -1f : -5f); else TiltFan(shift ? -1f : -5f); }
+                if (keys.rightBracketKey.wasPressedThisFrame) { if (cats) MoveCat(shift ? 1f : 5f); else TiltFan(shift ? 1f : 5f); }
                 if (keys.digit9Key.wasPressedThisFrame) Show(shift ? Mode.FanTower : Mode.Monta);
                 if (keys.digit0Key.wasPressedThisFrame) Show(shift ? Mode.FanTowerField : Mode.Chairs);
                 if (keys.commaKey.wasPressedThisFrame) SwivelFan(shift ? -1f : -5f);
                 if (keys.periodKey.wasPressedThisFrame) SwivelFan(shift ? 1f : 5f);
-                if (keys.slashKey.wasPressedThisFrame)
+                if (keys.slashKey.wasPressedThisFrame && cats)
+                {
+                    _catShow = !_catShow && _catFocus != null;
+                    _catShowTime = 0f;
+                    if (!_catShow && _catFocus != null)   // back to how its parts were held
+                    {
+                        for (int i = 0; i < Snowcat.PartCount; i++) _catFocus.Set((Snowcat.Part)i, _mode == Mode.Snowcat ? _catPose[i] : 0f);
+                        _catFocus.Apply();
+                    }
+                }
+                else if (keys.slashKey.wasPressedThisFrame)
                 {
                     _sweep = !_sweep && _fanFocus != null;
                     if (!_sweep && _fanFocus != null)
@@ -1278,8 +1492,24 @@ namespace MountainPlanner.App
                     int[] tris = prefab != null && _lodTriangles.TryGetValue(prefab, out var t) ? t : Array.Empty<int>();
                     var focusRig = _focus.GetComponent<LiftRig>();
                     _text.Append(_focus.name.Replace("(Clone)", ""));
+                    var focusCat = _focus.GetComponent<Snowcat>();
                     if (focusRig != null && !string.IsNullOrEmpty(focusRig.CatalogName))
-                        _text.Append(" (").Append(focusRig.Maker).Append(' ').Append(focusRig.CatalogName).Append(')');
+                    {
+                        _text.Append(" (");
+                        if (!focusRig.CatalogName.StartsWith(focusRig.Maker, StringComparison.Ordinal)) _text.Append(focusRig.Maker).Append(' ');   // a name that already says its maker
+                        _text.Append(focusRig.CatalogName).Append(focusCat != null && focusCat.HasWinch ? " W)" : ")");
+                    }
+                    if (focusCat != null)   // the whole machine: the body and its winch
+                    {
+                        var part = (Snowcat.Part)_catPart;
+                        var range = focusCat.Range(part);
+                        _text.Append(" · ").Append(Snowcat.Name(part)).Append(' ')
+                             .Append(focusCat.Angle(part).ToString("F0")).Append("° (").Append(range.x.ToString("F0")).Append('–').Append(range.y.ToString("F0")).Append(')');
+                        if (_catShow) _text.Append(" · showing off");
+                        if (_mode == Mode.Snowcat) _text.Append(" · ").Append(CatDriveNames[_catDrive]);
+                        if (_night) _text.Append(" · night");
+                        tris = ShownTriangles(_focus);
+                    }
                     var focusFan = _focus.GetComponent<FanGun>();
                     if (focusFan != null)   // the whole gun: the carriage and the head it carries
                     {
@@ -1313,7 +1543,7 @@ namespace MountainPlanner.App
                  .Append(" · accent ").Append(_accent % Accents.Length + 1).Append('/').Append(Accents.Length);
             if (_plumes.Count > 0) _text.Append(" · plumes: ").Append(_plumes.Count).Append(", ").Append(PlumeWindNames[_plumeWind % PlumeWindNames.Length]);
             if (Help)
-                _text.Append("\n1 drive · 2 return · 3 chair · 4 line-up · 5 stress · 6 towers · 7 snow guns · 8 gun field · Shift+7 fan gun · Shift+8 fan-gun field · Shift+9 fan gun tower · Shift+0 tower field ([ ] tilt · , . swivel · / sweep) · 9 Monta · 0 chairs · X six-pack · Z G8 gondola · J D4 quad · K Stern · U T-bar · Y carpets · M fixed-grip · V head (")
+                _text.Append("\n1 drive · 2 return · 3 chair · 4 line-up · 5 stress · 6 towers · 7 snow guns · 8 gun field · Shift+7 fan gun · Shift+8 fan-gun field · Shift+9 fan gun tower · Shift+0 tower field ([ ] tilt · , . swivel · / sweep) · Shift+1 groomer · Shift+2 groomer field (; ' part · [ ] move · \\ drive · / show off · Enter night) · 9 Monta · 0 chairs · X six-pack · Z G8 gondola · J D4 quad · K Stern · U T-bar · Y carpets · M fixed-grip · V head (")
                      .Append(HeadKeys[_head] ?? "own").Append(") · Tab next · L LOD · N snow · C colour · I accent · T turntable · G ground · O plumes' wind · B benchmark · P screenshot · H help · Esc quit")
                      .Append("\nWASD move · Q/E rotate · R/F tilt · wheel zoom · middle-drag rotate · right-drag move · Shift faster");
             return _text.ToString();
@@ -1328,7 +1558,7 @@ namespace MountainPlanner.App
             Application.targetFrameRate = -1;
             if (Overlay != null) Overlay.enabled = false;
             var centre = _mode == Mode.Stress ? new Vector3(0, 3, TerminalSpacing * 0.5f)
-                : _mode == Mode.GunField || _mode == Mode.FanField || _mode == Mode.FanTowerField ? new Vector3(0, 3, 0)
+                : _mode == Mode.GunField || _mode == Mode.FanField || _mode == Mode.FanTowerField || _mode == Mode.SnowcatField ? new Vector3(0, 3, 0)
                 : (_focus != null ? Bounds(_focus).center : Vector3.up * 3);
             float start = Time.unscaledTime;
             while (Time.unscaledTime - start < 5f) { CameraPath(centre, 0f); yield return null; }

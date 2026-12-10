@@ -80,7 +80,49 @@ namespace MountainPlanner.Presentation.Lifts
             m.SetColor(LiveryId, livery.Primary);
             if (m.HasProperty(AccentId)) m.SetColor(AccentId, livery.Accent);
             _livery.Add(key, m);
+            _structures.Add(m);
             return m;
+        }
+
+        readonly HashSet<Material> _structures = new HashSet<Material>();                           // StructureFor's copies
+        readonly Dictionary<Material, Material> _lampsOn = new Dictionary<Material, Material>();    // a copy -> its lit twin
+        readonly Dictionary<Material, Material> _lampsOff = new Dictionary<Material, Material>();   // and back
+
+        /// <summary>
+        /// Task 4.33 build 4: turns a placed machine's lamp lenses on or off (a groomer's work lamps, tail lamps and
+        /// beacons: the shader's lens marks 5 and 6, lit at night by <see cref="LampGlow"/> as a building's are). Each
+        /// structure copy has one lit twin, swapped in and out as <see cref="ApplyPlain"/> swaps a building's, so no
+        /// property block is needed. Call it after <see cref="Apply(GameObject, LiftLivery)"/>; not for every frame.
+        /// </summary>
+        public void SetLamps(GameObject instance, bool lit)
+        {
+            foreach (var r in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                var shared = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < shared.Length; i++)
+                {
+                    var m = shared[i];
+                    if (m == null) continue;
+                    Material to;
+                    if (lit)
+                    {
+                        if (!_structures.Contains(m)) continue;
+                        if (!_lampsOn.TryGetValue(m, out to))
+                        {
+                            to = Copy(m);
+                            to.name = m.name + " (lamps on)";
+                            if (to.HasProperty(LampGlowId)) to.SetFloat(LampGlowId, LampGlow);
+                            _lampsOn.Add(m, to);
+                            _lampsOff.Add(to, m);
+                        }
+                    }
+                    else if (!_lampsOff.TryGetValue(m, out to)) continue;
+                    shared[i] = to;
+                    changed = true;
+                }
+                if (changed) r.sharedMaterials = shared;
+            }
         }
 
         /// <summary>
@@ -194,6 +236,9 @@ namespace MountainPlanner.Presentation.Lifts
             _plain.Clear();
             _plainDark.Clear();
             _plainSource.Clear();
+            _structures.Clear();
+            _lampsOn.Clear();
+            _lampsOff.Clear();
             _made.Clear();
         }
     }

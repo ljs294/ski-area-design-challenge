@@ -287,6 +287,36 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
 - **Hoses:** the drawings route hoses at their real thickness; the game draws them 1.3× (tycoon), so the build pushes
   every hose's centre line out to clear the barrel (`clear_of_barrel`).
 
+## Skogkatt 800 W groomer (task 4.33, build 4)
+
+| Asset | Origin | What it is |
+|---|---|---|
+| `skogkatt_800` | on the snow at the centreline, under the third road wheel (x forward, y to the machine's right) | the groomer (task 4.33, build 4; budget kind `groomer`, with its winch 32,000 / 6,000 / 900 / 100): hull, cab and engine cover from the measured side and plan lines (`skogkatt_800.json`), two tracks of five road wheels, a toothed rear sprocket and a front idler each (spinning parts), the front blade on its push frame (`skogkatt_blade.py`: `blade_lift`, `blade_level`, `blade_angle`, `blade_tilt`, a folding wing each side) and the rear tiller on its hitch (`skogkatt_tiller.py`: `tiller_lift`, `tiller_roll`, the toothed shaft `tiller_drum`, a folding side finisher each side). The red parts carry the livery mask. Pivots with `limits` have measured stops (no sweep); every ram is a barrel on one pin and a rod on the other, each an `aim` pivot with `aimAt` naming the socket it points at; `dims.bladeLinkage` is the table (lift, level, ram length) that keeps the blade upright as it lifts. Socket `winch`: the turret ring on the deck |
+| `skogkatt_800_winch` | the turret ring (the groomer's `winch` socket) | the winch that makes the 800 an 800 W: the red housing turning all the way round (`winch_turret`), the boom with its three cut-outs pitching 0 to 20 degrees (`winch_boom`) and the rope's wheel at its tip (`winch_sheave`, spinning; socket `rope` on its axle). No hook |
+
+- **Kind `groomer`:** the whole machine's budget (32,000 / 6,000 / 900 / 100; switches at 20, 60, 250 and 1,000 m);
+  the winch takes 3,000 / 500 / 140 / 24 of it. The game joins the two assets (`Snowcat.Assemble`): the winch seats on
+  the body's `winch` socket and its detail levels merge into the body's, so the machine switches as one. The plain 800
+  is the body alone.
+- **Turning clear:** the winch's ring stands 160 mm above the drawn one on a taller foot (`WINCH_RAISE`), and the
+  housing's underside outside the ring is lifted to the cover's top line plus 20 mm (`swing_floor`), so the turret
+  turns all the way round without touching the engine cover. The build fails if a drum guard would cut into it.
+- **Always red for now:** the red panels carry livery mask 1, so the game paints them (`Snowcat.Red`) and a groomer
+  colour choice can come later.
+- **Tracks:** the grouser bars are the parts `track_r` and `track_l` in the material `LiftTrack` (LOD0 and LOD1; the
+  far levels draw a plain band). Every bar vertex stores its rigid move to the next bar's place round the loop: UV3
+  `Roll` (the slide along the machine and up, metres) and UV4 `RollTurn` (the turn, radians). The shader's
+  `_TRACK_ROLL` path moves each bar by the fraction `_TrackRoll` of that step, so 0 to 1 is one bar's travel and it
+  repeats without a jump. `dims` carry `grouserPitch` (mm a bar), `wheelRadius` and `sprocketTeeth` (one tooth a bar).
+- **Rams and links:** a part with `aimAt` turns on its pin to point at the socket `<part>_to`, which rides the other
+  end's part: a barrel and its rod aim at each other's pins and stay in one line at any pose. The blade's yoke
+  (`blade_level`) follows `blade_lift` by the tables `bladeLift` and `bladeLevel` in `lifts.json` (`LiftRig.Tables`).
+- **Lenses:** UV1.y marks 5 (a lens that glows at night in its own colour: the lamps, the tail lamps) and 6 (the
+  same, flashing: the beacons); the shader reads them beside the livery masks 1 and 2 and the buildings' 3 and 4.
+- **Lift Lab:** `demo.bat` 190 (`-mode snowcat`; Shift+1), and the field of 32 (`-mode snowcatfield`; Shift+2).
+  For pictures: `-catpose part:degrees,...` (a part's number in `Snowcat.Part`'s order), `-night 1`, `-catdrive n`,
+  `-catshow seconds`.
+
 ## Monta FG4 (LP20)
 
 | Asset | Origin | What it is |

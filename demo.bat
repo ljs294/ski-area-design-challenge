@@ -461,7 +461,7 @@ echo        green metal roofs, honey wood ramps; one black seat pad and a taller
 echo        booster and the ski patrol hut. Rebuilds the game (close the editor first), then four pictures (the
 echo        buildings by day and in snow, the patrol hut, a fixed quad's top with its chairs; waits for a free
 echo        GPU slot) and opens the game on the test mountain with the five buildings placed (-buildings, dev).
-echo   4.33 the CSE Super Lynx fan gun in the Lift Lab (builds the Lab; close the editor first)
+echo   4.33 the CSE Super Lynx fan gun and the Skogkatt groomer in the Lift Lab (builds the Lab; close the editor first)
 echo     174 The fan gun on its carriage close up, with a row of four at 0, 10, 20 and 30 degrees and the SLE
 echo        guns behind it for scale. [ and ] tilt it 5 degrees a press (Shift 1) between 0 and 30: the tilt
 echo        spring follows the head. O steps the plumes' wind: the plume blows along the barrel (the
@@ -472,6 +472,13 @@ echo        across its stop and the carriage gun for scale; the basket is on the
 echo        5 degrees a press (Shift 1) inside its 150-degree stop, either way from park, [ ] tilt it 0-30: the blue water hose bends to follow, from its clip on the mast to the
 echo        barrel's own hose. / sweeps it slowly through the whole stop and tilt (press again to stop).
 echo        Shift+0 shows the 60-tower field, Shift+9 comes back, L LOD, O plumes, H help.
+echo     190 The Skogkatt 800 W groomer close up, a plain 800 parked beside it in its travel pose and a fan
+echo        gun for scale. ; and ' pick a part, [ and ] move it 5 degrees a press, Shift 1, inside its stops: the
+echo        blade's lift, angle, tilt and two wings, the tiller's lift, roll and two finishers, the winch's
+echo        turn and its boom; the rams follow. \ drives it on the spot: forward, reverse, turning, stop; the
+echo        bars travel round the tracks and the wheels turn. / shows every part off in turn. Enter is night:
+echo        the lamps and tail lamps glow and the beacons flash. L detail levels, N snow, C colour, T
+echo        turntable, Shift+2 the field of 32, Shift+1 comes back, H help.
 echo   4.32 building placement: place buildings CS2-style (rebuilds the game)
 echo     166 Rebuilds the game (close the editor first) and opens the test mountain in summer by the open
 echo        grass. Toolbox, Infrastructure: Garage or Patrol hut rides the pointer, green or red with its
@@ -795,6 +802,7 @@ if /i "%CHOICE%"=="172" goto headless434
 if /i "%CHOICE%"=="168" goto place432
 if /i "%CHOICE%"=="174" goto fangunlab433
 if /i "%CHOICE%"=="180" goto fantowerlab433
+if /i "%CHOICE%"=="190" goto snowcatlab433
 if /i "%CHOICE%"=="142" goto crashnotice
 if /i "%CHOICE%"=="143" goto typing
 if /i "%CHOICE%"=="140" goto trailcards
@@ -3643,6 +3651,14 @@ call :projectfree && call :buildliftlab
 if not exist "%LIFTLAB%" goto done
 echo Starting the Lift Lab on the fan gun tower. , . swivel, [ ] tilt, / sweep, O plumes, L LOD, Shift+0 the field, H help, Esc quit.
 start "" "%LIFTLAB%" -mode fantower
+goto menu
+
+:snowcatlab433
+rem Task 4.33 Gate 3 (build 4): the Skogkatt 800 W groomer in the Lift Lab. Always rebuilt, so the Lab is this branch's.
+call :projectfree && call :buildliftlab
+if not exist "%LIFTLAB%" goto done
+echo Starting the Lift Lab on the groomer. ; ' pick a part, [ ] move it, \ drive, / show off, Enter night, L LOD, Shift+2 the field, H help, Esc quit.
+start "" "%LIFTLAB%" -mode snowcat
 goto menu
 
 :pumphouse450

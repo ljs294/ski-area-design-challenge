@@ -13,6 +13,11 @@
 // (the night's weight), the windows by _BuildingDim (the failing light, BuildingGlow.Dim), each with the post exposure
 // taken back out (MountainViewer.Lights). Lifts never paint 3 or 4, and both default 0. Every surface, lift or
 // building, also takes the building lamps' light at night (LampLight.hlsl, part 2).
+// A groomer (task 4.33 build 4) paints two more: 5, a lens that glows in its own swatch's colour (its work lamps white,
+// its tail lamps red), and 6, the same, flashing (its amber beacons); neither takes the livery or the accent, and both
+// glow by _LampGlow and _BuildingNight as a building's lenses do. Its tracks roll with _TRACK_ROLL (the LiftTrack
+// material only): UV3 is each grouser bar vertex's slide (along the machine, up; metres) and UV4.x its turn (radians) to
+// its place one bar on round the track, and _TrackRoll (per renderer, in bars) is how far along that it stands.
 Shader "MountainPlanner/LiftStructure"
 {
     Properties
@@ -34,6 +39,7 @@ Shader "MountainPlanner/LiftStructure"
         [HideInInspector] _ZWrite ("Z write", Float) = 1
         _LampGlow ("Lamp lens glow (mask 3)", Float) = 0
         _WindowGlow ("Window glow (mask 4)", Float) = 0
+        _TrackRoll ("Track roll, in bars (_TRACK_ROLL)", Float) = 0
     }
     SubShader
     {
@@ -58,9 +64,27 @@ Shader "MountainPlanner/LiftStructure"
             float4 _AccentColor;
             float _LampGlow;     // task 4.50 slice 3, after _AccentColor (BB7)
             float _WindowGlow;
+            float _TrackRoll;    // task 4.33 build 4, last (BB7); set per track by a property block (Snowcat)
         CBUFFER_END
         float _BuildingNight;    // globals (task 4.50 slice 3): the night's weight and the failing light, each over exp2(exposure)
         float _BuildingDim;
+
+        // Task 4.33 build 4: a track's grouser bars. Each bar moves toward the next bar's place by the fraction of
+        // _TrackRoll, so at a whole number the track looks as it does at rest and the roll never shows a seam. The model's
+        // frame: +Z along the machine, +Y up, the bars' axles along X.
+        #if defined(_TRACK_ROLL)
+            #define TRACK_ROLL_INPUTS float2 roll : TEXCOORD3; float2 rollTurn : TEXCOORD4;
+            void TrackRoll(float2 slide, float turn, inout float3 positionOS, inout float3 normalOS)
+            {
+                float t = frac(_TrackRoll);
+                positionOS.zy += slide * t;
+                float s, c;
+                sincos(turn * t, s, c);
+                normalOS.zy = float2(normalOS.z * c - normalOS.y * s, normalOS.z * s + normalOS.y * c);
+            }
+        #else
+            #define TRACK_ROLL_INPUTS
+        #endif
         TEXTURE2D(_PaletteMap);   // sampled with the core library's sampler_PointClamp: flat swatches, no bleeding
         TEXTURE2D(_DetailMap); SAMPLER(sampler_DetailMap);
 
@@ -104,6 +128,7 @@ Shader "MountainPlanner/LiftStructure"
             #pragma fragment Frag
             #pragma multi_compile_fragment _ WX_AIR WX_KEEP   // task 4.06: the weather's fog while something's in the air; WX_KEEP while the screen pass draws the air and skips this (WeatherView)
             #pragma shader_feature_local_fragment _LIFT_GLASS
+            #pragma shader_feature_local_vertex _TRACK_ROLL
             #if defined(_LIFT_GLASS)
                 // URP scales only the diffuse by alpha (blend One, OneMinusSrcAlpha). The 1 matters: URP tests it with
                 // #if, and an empty define failed every glass variant, so the game drew all glass opaque until 2026-11-05.
@@ -138,6 +163,7 @@ Shader "MountainPlanner/LiftStructure"
                 float2 data : TEXCOORD1;
                 float2 palette : TEXCOORD2;
                 float4 color : COLOR;
+                TRACK_ROLL_INPUTS
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -160,6 +186,11 @@ Shader "MountainPlanner/LiftStructure"
                 Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
+                #if defined(_TRACK_ROLL)
+                    TrackRoll(v.roll, v.rollTurn.x, v.positionOS.xyz, v.normalOS);
+                    float3 unused = 0;
+                    TrackRoll(0, v.rollTurn.x, unused, v.tangentOS.xyz);
+                #endif
                 VertexPositionInputs p = GetVertexPositionInputs(v.positionOS.xyz);
                 VertexNormalInputs n = GetVertexNormalInputs(v.normalOS, v.tangentOS);
                 o.positionCS = p.positionCS;
@@ -208,6 +239,8 @@ Shader "MountainPlanner/LiftStructure"
                 // model pipeline; until then every livery part is primary).
                 half3 tint = lerp(half3(1.0h, 1.0h, 1.0h), (half3)_LiveryColor.rgb, saturate(i.data.y));
                 tint = lerp(tint, (half3)_AccentColor.rgb, saturate(i.data.y - 1.0h));
+                half ownLens = step(4.5h, (half)i.data.y);   // task 4.33 build 4: marks 5 and 6 keep their swatch's colour
+                tint = lerp(tint, half3(1.0h, 1.0h, 1.0h), ownLens);
                 albedo *= tint;
 
                 float3 geometricN = normalize(i.normalWS);
@@ -250,8 +283,11 @@ Shader "MountainPlanner/LiftStructure"
                 color.rgb += albedo * lerp(1.0h, 0.35h, metallic) * surface.occlusion * (half3)LampLight(i.positionWS, input.normalWS);
                 // Task 4.50 slice 3: a building's lenses (4000 K) and windows (3000 K, a soft warm white) at night.
                 half lens = step(2.5h, (half)i.data.y) * (1.0h - step(3.5h, (half)i.data.y));
-                half pane = step(3.5h, (half)i.data.y);
+                half pane = step(3.5h, (half)i.data.y) * (1.0h - ownLens);
                 color.rgb += lens * (half)(_LampGlow * _BuildingNight) * half3(1.0h, 0.64h, 0.37h);
+                // Task 4.33 build 4: a groomer's lenses in their own colour; mark 6 (a beacon) flashes, 0.4 s in every 0.8.
+                half flash = lerp(1.0h, (half)step(frac(_Time.y * 1.25), 0.5), step(5.5h, (half)i.data.y));
+                color.rgb += ownLens * flash * (half)(_LampGlow * _BuildingNight) * pal.rgb;
                 UNITY_BRANCH
                 if (pane * _WindowGlow * _BuildingDim > 0.001)
                     color.rgb += pane * (half)(_WindowGlow * _BuildingDim) * WindowLook(i.positionWS, input.viewDirectionWS) * half3(1.0h, 0.60h, 0.31h);
@@ -280,6 +316,7 @@ Shader "MountainPlanner/LiftStructure"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            #pragma shader_feature_local_vertex _TRACK_ROLL
             #pragma multi_compile _ LOD_FADE_CROSSFADE
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -288,7 +325,7 @@ Shader "MountainPlanner/LiftStructure"
             float3 _LightDirection;
             float3 _LightPosition;
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; TRACK_ROLL_INPUTS UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings { float4 positionCS : SV_POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
 
             Varyings Vert(Attributes v)
@@ -296,6 +333,9 @@ Shader "MountainPlanner/LiftStructure"
                 Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
+                #if defined(_TRACK_ROLL)
+                    TrackRoll(v.roll, v.rollTurn.x, v.positionOS.xyz, v.normalOS);
+                #endif
                 float3 positionWS = TransformObjectToWorld(v.positionOS.xyz);
                 float3 normalWS = TransformObjectToWorldNormal(v.normalOS);
                 #if defined(_CASTING_PUNCTUAL_LIGHT_SHADOW)
@@ -335,11 +375,12 @@ Shader "MountainPlanner/LiftStructure"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma shader_feature_local_vertex _TRACK_ROLL
             #pragma multi_compile _ LOD_FADE_CROSSFADE
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/LODCrossFade.hlsl"
 
-            struct Attributes { float4 positionOS : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Attributes { float4 positionOS : POSITION; TRACK_ROLL_INPUTS UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings { float4 positionCS : SV_POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
 
             Varyings Vert(Attributes v)
@@ -347,6 +388,10 @@ Shader "MountainPlanner/LiftStructure"
                 Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
+                #if defined(_TRACK_ROLL)
+                    float3 unused = 0;
+                    TrackRoll(v.roll, v.rollTurn.x, v.positionOS.xyz, unused);
+                #endif
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
                 return o;
             }
@@ -372,13 +417,14 @@ Shader "MountainPlanner/LiftStructure"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma shader_feature_local_vertex _TRACK_ROLL
             #pragma multi_compile _ LOD_FADE_CROSSFADE
             #pragma multi_compile_instancing
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/LODCrossFade.hlsl"
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; TRACK_ROLL_INPUTS UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
 
             Varyings Vert(Attributes v)
@@ -386,6 +432,9 @@ Shader "MountainPlanner/LiftStructure"
                 Varyings o = (Varyings)0;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
+                #if defined(_TRACK_ROLL)
+                    TrackRoll(v.roll, v.rollTurn.x, v.positionOS.xyz, v.normalOS);
+                #endif
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 return o;
