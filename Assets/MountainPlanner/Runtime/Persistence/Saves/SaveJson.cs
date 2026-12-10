@@ -64,6 +64,8 @@ namespace MountainPlanner.Persistence.Saves
     ///               "Grooming": { "Groomers": [ { "Number", "Model", "Drive", "WideTiller" } ], "Crews": { "Swing", "Night", "Day" } } (v17),
     ///               "Buildings": [ { "Id", "Kind", "Name", "Centre", "BearingCentideg", "LevelOffsetMm" } ] (v19) },
     ///   "Edits": { "TileMetres": 64, "Tiles": [ { "Column", "Row", "Sha256" } ] },
+    ///   "Settled": { "TileMetres": 64, "Tiles": [...] } or null (v21, BB36: null when it's the same as "Edits"),
+    ///   "SettledLanes": [ { "Bottom": [x, y], "Top": [x, y], "HalfMm" } ] or null (v21, BB36: null for every built lift's),
     ///   "Sim": { "SidecarVersion", "Sha256" } or null }
     /// </code>
     /// </summary>
@@ -79,7 +81,7 @@ namespace MountainPlanner.Persistence.Saves
 
         // ---------- writing ----------
 
-        public static string Write(SaveFile save, IReadOnlyList<TileRef> edits)
+        public static string Write(SaveFile save, IReadOnlyList<TileRef> edits, IReadOnlyList<TileRef> settled = null)
         {
             var sw = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
             using (var w = new JsonTextWriter(sw) { Formatting = Formatting.Indented, Indentation = 2, IndentChar = ' ', Culture = CultureInfo.InvariantCulture })
@@ -94,6 +96,24 @@ namespace MountainPlanner.Persistence.Saves
                 w.WritePropertyName("HeightsSha256"); w.WriteValue(save.HeightsSha256 ?? "");
                 w.WritePropertyName("Design"); WriteDesign(w, save.Design);
                 w.WritePropertyName("Edits"); WriteTiles(w, edits);
+                w.WritePropertyName("Settled");   // v21 (BB36)
+                if (settled != null) WriteTiles(w, settled);
+                else w.WriteNull();
+                w.WritePropertyName("SettledLanes");   // v21 (BB36)
+                if (save.SettledLanes != null)
+                {
+                    w.WriteStartArray();
+                    foreach (var lane in save.SettledLanes)
+                    {
+                        w.WriteStartObject();
+                        w.WritePropertyName("Bottom"); WritePoint(w, lane.Bottom);
+                        w.WritePropertyName("Top"); WritePoint(w, lane.Top);
+                        w.WritePropertyName("HalfMm"); w.WriteValue(lane.HalfMm);
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndArray();
+                }
+                else w.WriteNull();
                 w.WritePropertyName("Sim");   // v12 (SI-12 v2)
                 if (save.Sim is SimSidecarRef sim)
                 {
@@ -620,7 +640,10 @@ namespace MountainPlanner.Persistence.Saves
         /// Reads save.json's text: the version first (newer → <see cref="FormatTooNewException"/>), then everything but the
         /// tile bytes. Anything malformed throws <see cref="InvalidDataException"/>; nothing half-reads.
         /// </summary>
-        public static SaveFile Read(string json, out List<TileRef> edits)
+        public static SaveFile Read(string json, out List<TileRef> edits) => Read(json, out edits, out _);
+
+        /// <summary>As <see cref="Read(string, out List{TileRef})"/>, with the settled ground's tiles (v21, BB36), or null when it's the edits'.</summary>
+        public static SaveFile Read(string json, out List<TileRef> edits, out List<TileRef> settled)
         {
             JObject o;
             int from;
@@ -641,6 +664,9 @@ namespace MountainPlanner.Persistence.Saves
                     Sim = ReadSim(Field(o, "Sim")),
                 };
                 edits = ReadTiles(Obj(o, "Edits"));
+                var s = Field(o, "Settled");
+                settled = s.Type == JTokenType.Null ? null : ReadTiles(AsObj(s));
+                save.SettledLanes = ReadLanes(Field(o, "SettledLanes"));
                 return save;
             }
             catch (Exception e) when (e is FormatException || e is ArgumentException || e is InvalidCastException || e is OverflowException || e is JsonException)
@@ -842,6 +868,20 @@ namespace MountainPlanner.Persistence.Saves
             if (t.Type == JTokenType.Null) return null;
             var o = AsObj(t);
             return new LiftLevels(Int(o, "BottomMm"), Int(o, "TopMm"));
+        }
+
+        static List<SettledLane> ReadLanes(JToken t)
+        {
+            if (t.Type == JTokenType.Null) return null;
+            var list = new List<SettledLane>();
+            foreach (var l in t as JArray ?? throw new FormatException("'SettledLanes' isn't a list"))
+            {
+                var lo = AsObj(l);
+                int half = Int(lo, "HalfMm");
+                if (half <= 0) throw new FormatException("a settled lane has no width");
+                list.Add(new SettledLane(Point(lo, "Bottom"), Point(lo, "Top"), half));
+            }
+            return list;
         }
 
         static List<TileRef> ReadTiles(JObject o)

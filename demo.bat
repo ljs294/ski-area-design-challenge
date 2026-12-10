@@ -608,6 +608,9 @@ echo        a push level with its hours, the trail closed until the push is done
 echo   Bug Bash 2, Major batch: BB33 trail centreline, BB34 groomer crew boxes (rebuilds the game)
 echo    185 The centreline and crew tests (.NET), then the game on a copy of your newest save: a trail wide in one
 echo        place and narrow at a bend gets a smooth centreline, and the Swing and Night boxes change while paused.
+echo   Bug Bash 2, BB36: remove one trail, built ground stays once saved (save v21; rebuilds the game)
+echo    186 The stretch and saved-ground tests (.NET), then the game on a copy of your newest save: Remove takes out
+echo        only the trail you pick, and saved grading and clearing stay when a trail, lift or pond goes.
 echo.
 echo     Q  Quit
 echo.
@@ -813,6 +816,7 @@ if /i "%CHOICE%"=="138" goto guns416
 if /i "%CHOICE%"=="139" goto snowtab416
 if /i "%CHOICE%"=="183" goto push437
 if /i "%CHOICE%"=="185" goto bb2major
+if /i "%CHOICE%"=="186" goto bb36ground
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3472,6 +3476,41 @@ echo           Each box changes at once, without running the clock. Try by day a
 pause
 start "" "%GAME%" -data "%BB2M%" -offline -continue
 :bb2majorend
+pause
+goto menu
+
+:bb36ground
+rem Bug Bash 2 BB36: Remove takes out one shaped trail's stretch; built ground and clearing are permanent at the player's save.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): a split-off trail removed leaves the trail it came from, and the other way
+echo   round; a middle stretch removed leaves a run above and below; a saved trail's ground and trees stay when it
+echo   goes, work since the save still rolls back, undo past a save leaves the ground; save v21 reads and writes.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~BB36|FullyQualifiedName~TrailStretchCutTests|FullyQualifiedName~TwentyOne" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "BB36G=%LOCALAPPDATA%\SkiAreaDesignChallenge-bb36ground"
+if exist "%BB36G%" rmdir /s /q "%BB36G%"
+mkdir "%BB36G%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-newest-save.ps1" -Scratch "%BB36G%"
+set /p PICK=<"%BB36G%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves has a simulation yet: save a game once the clock has run, then try again.
+if "%PICK%"=="none" goto bb36groundend
+echo.
+echo   A scratch copy of %PICK%: your own saves stay untouched. Then try:
+echo   1. Trails, Edit: pick a built trail, Edit sections. Set Click to Cut and click partway down it, then back
+echo      to Choose sections and right-click the lower section: it becomes a trail of its own. Done.
+echo   2. Trails, Remove: hover each part. Only the one under the pointer lights. Click the split-off one, Remove.
+echo      The trail it came from stays, with its grading and its paint above the cut.
+echo   3. Remove a trail, a lift or a pond built before this save: its graded ground and cleared trees stay.
+echo   4. Build something new, then remove it without saving: its ground and trees go back. Ctrl+Z brings it back.
+echo   5. Build something, save the game, then remove it and undo past the save: it comes back, its ground stays.
+pause
+start "" "%GAME%" -data "%BB36G%" -offline -continue
+:bb36groundend
 pause
 goto menu
 

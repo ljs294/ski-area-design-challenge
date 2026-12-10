@@ -57,13 +57,16 @@ namespace MountainPlanner.Persistence.Saves
         /// <summary>Raised when <see cref="Dirty"/> may have changed (an edit, a save), for the bar's save symbol.</summary>
         public event Action DirtyChanged;
 
-        public OpenDesign(string dataRoot, string packageId, string heightsSha256, DesignDocument document, TerrainEdits edits = null)
+        public OpenDesign(string dataRoot, string packageId, string heightsSha256, DesignDocument document, TerrainEdits edits = null,
+                          TerrainEdits settled = null, IReadOnlyList<SettledLane> settledLanes = null)
         {
             DataRoot = dataRoot;
             PackageId = packageId;
             HeightsSha256 = heightsSha256 ?? "";
             History = new DesignHistory(document);
-            if (edits != null && !edits.IsEmpty) History.Load(document, edits);   // the save's edits start the history (TE2)
+            // The save's edits start the history (TE2); BB36: its settled ground (null: the edits) and lanes (null: its lifts').
+            if (edits != null && (!edits.IsEmpty || settled != null || (settledLanes ?? LiftLanes.Records(document)).Count > 0))
+                History.Load(document, edits, settled, settledLanes);
             Edits = () => History.Terrain;
             _saved = History.Document;
             _savedTerrain = History.Terrain;
@@ -88,7 +91,7 @@ namespace MountainPlanner.Persistence.Saves
                 throw new InvalidDataException($"This save belongs to another area ({save.PackageId}).");
             if (!string.IsNullOrEmpty(heightsSha256) && !string.IsNullOrEmpty(save.HeightsSha256) && save.HeightsSha256 != heightsSha256)
                 throw new InvalidDataException("This save was made on different terrain for this area, so its edits can't be laid over it.");
-            var open = new OpenDesign(dataRoot, packageId, heightsSha256, save.Design, save.Edits)
+            var open = new OpenDesign(dataRoot, packageId, heightsSha256, save.Design, save.Edits, save.Settled, save.SettledLanes)
             {
                 LoadedEdits = save.Edits, Recovered = save.Recovered, MigratedFrom = save.MigratedFrom,
                 LoadedSimulation = save.SimState,
@@ -120,7 +123,7 @@ namespace MountainPlanner.Persistence.Saves
         {
             if (edits == null) throw new ArgumentNullException(nameof(edits));
             _regraded = true;
-            History.Load(History.Document, edits);
+            History.Load(History.Document, edits, edits, History.SettledLanes);
             _savedTerrain = History.Terrain;
             DirtyChanged?.Invoke();
         }
@@ -148,7 +151,7 @@ namespace MountainPlanner.Persistence.Saves
         {
             if (posted == null) throw new ArgumentNullException(nameof(posted));
             _posted = true;
-            History.Load(posted, History.Terrain);
+            History.Load(posted, History.Terrain, History.Settled, History.SettledLanes);
             _saved = History.Document;
             _savedTerrain = History.Terrain;
             DirtyChanged?.Invoke();
@@ -194,15 +197,21 @@ namespace MountainPlanner.Persistence.Saves
         bool WriteTo(string folder, string name, bool autosave, string utc, string gameVersion)
         {
             var doc = History.Document;
+            var edits = Edits?.Invoke() ?? History.Terrain;
             var save = new SaveFile
             {
                 Name = name, Autosave = autosave, SavedUtc = utc, GameVersion = gameVersion ?? "",
                 PackageId = PackageId, HeightsSha256 = HeightsSha256, Design = doc,
-                Edits = Edits?.Invoke() ?? History.Terrain,
+                Edits = edits,
+                // BB36 (owner 2026-12-10): the player's save settles the ground it writes; an autosave keeps the settled
+                // ground as it was, so opening it behaves as the game did.
+                Settled = autosave ? History.Settled : null,
+                SettledLanes = autosave ? History.SettledLanes : LiftLanes.Settle(History.SettledLanes, doc),
                 SimState = Simulation?.Invoke(),
             };
             var terrain = History.Terrain;
             if (!SaveStore.Write(folder, save, Step)) return false;
+            if (!autosave) History.Settle(edits);
             _saved = doc;
             _savedTerrain = terrain;
             _otherChanges = false;

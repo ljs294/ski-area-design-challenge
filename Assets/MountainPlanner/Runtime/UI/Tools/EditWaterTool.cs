@@ -170,8 +170,8 @@ namespace MountainPlanner.UI.Tools
 
     /// <summary>
     /// Task 4.14's Remove (the Water group, X; PD-08): click a pond or dam to select it ("Click again to remove"), a second
-    /// click or Enter takes it out with its berm or embankment and clearing, the ground back byte for byte (the fold without
-    /// it), in one undoable command. Esc keeps it. MapLibre removed a dam without asking and left the berm in the ground.
+    /// click or Enter takes it out in one undoable command. Its berm or embankment and clearing go with it when built since
+    /// the last save (the ground back byte for byte); built ground the game has saved stays (BB36). Esc keeps it. MapLibre removed a dam without asking and left the berm in the ground.
     /// </summary>
     public sealed class RemoveWaterTool : IDesignTool
     {
@@ -203,7 +203,7 @@ namespace MountainPlanner.UI.Tools
             _working = _removeWhenReady = false;
             _ctx.Preview.HideFrom(0);
             var w = _ctx.Window;
-            w.SetHint("Click a pond or a dam. Its berm or embankment and clearing go with it, the ground back as it was; Ctrl+Z puts it back.");
+            w.SetHint("Click a pond or a dam. Built ground and clearing stay once saved; work since your last save goes back. Ctrl+Z puts it back.");
             w.SetMessage(null);
             w.SetKeys();
             w.SetNext(false, false);

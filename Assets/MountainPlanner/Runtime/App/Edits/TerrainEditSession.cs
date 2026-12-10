@@ -52,6 +52,9 @@ namespace MountainPlanner.App.Edits
                                                               CorePoints(pipeline.Heights.Lattice, resort)));
             Prime();
             History.Changed += OnChanged;
+            // BB36: the player's saves settle the ground the fold builds on; undo past one rebuilds over it.
+            History.SettledChanged += () => Earthwork.Settle(History.Settled, History.SettledLanes);
+            History.Rebase = Rebase;
             Pipeline.LabelsChanged += labels => _resort.ContourLabels = labels;
         }
 
@@ -75,7 +78,7 @@ namespace MountainPlanner.App.Edits
                 pipeline.AttachSnow(resort.States, resort.SnowElevation, resort.SnowCanopy, resort.Manifest.Crs.GridConvergenceDegrees, resort.Ring,
                                     resort.SnowMm, resort.SnowCanopyBytes, resort.Core);
             var session = new TerrainEditSession(resort, history, pipeline);
-            pipeline.TreeLanes = LiftLanes.Of(history.Document, session.Earthwork.Site);
+            pipeline.TreeLanes = LiftLanes.Of(history.Document, session.Earthwork.Site, session.Earthwork.SettledLanes);
             if (!history.Terrain.IsEmpty) await (session.Applying = pipeline.ApplyAsync(history.Terrain, ct));
             return session;
         }
@@ -95,7 +98,18 @@ namespace MountainPlanner.App.Edits
             var doc = History.Document;
             var terrain = History.Terrain;
             var earthwork = Earthwork;
+            earthwork.Settle(History.Settled, History.SettledLanes);
             Priming = Task.Run(() => earthwork.Prime(doc, terrain));
+        }
+
+        // BB36 (owner, 2026-12-10: a save is a hard line): an undo or redo to a step from before the player's last save
+        // takes its design's ground from the current edits over the settled ground, so the work goes and its ground stays.
+        TerrainEdits Rebase(DesignDocument doc, TerrainEdits current)
+        {
+            Priming.Wait();
+            var result = Earthwork.Rebuild(doc, current);
+            Earthwork.Accept(result);
+            return result.Edits;
         }
 
         void OnChanged(DesignSnapshot snapshot)
@@ -103,7 +117,7 @@ namespace MountainPlanner.App.Edits
             if (History.Loads != _loads) Prime();   // a loaded save: learn its design again
             else Earthwork.Follow(snapshot.Document, snapshot.Terrain);   // undo and redo put back the state those edits had (task P3-11)
             ClearPreview();
-            Pipeline.TreeLanes = LiftLanes.Of(snapshot.Document, Earthwork.Site);
+            Pipeline.TreeLanes = LiftLanes.Of(snapshot.Document, Earthwork.Site, Earthwork.SettledLanes);
             Applying = Pipeline.ApplyAsync(snapshot.Terrain);
         }
 

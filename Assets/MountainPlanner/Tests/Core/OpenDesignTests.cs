@@ -127,6 +127,35 @@ namespace MountainPlanner.Tests.Core
         }
 
         [Test]
+        public void BB36_ThePlayersSaveSettlesTheGroundAnAutosaveDoesNot()
+        {
+            // BB36 (owner, 2026-12-10): Save, Save As and quicksave make the ground permanent; an autosave records it as it is.
+            var d = OpenDesign.New(_root, Area, Heights);
+            AddLift(d.History, "Chair 1", P(0, 0), P(1000, 2000));
+            var first = TerrainEdits.From(new[] { new TerrainEditTile.Builder(new EditTileKey(3, 4)).SetDeltaMm(10, 20, -1500).SetCleared(5, 5, true).Build() });
+            d.Edits = () => first;
+            Assert.That(d.SaveAs("Graded", "2026-12-10T10:00:00Z", "0.3.5"), Is.True);
+            Assert.That(d.History.Settled, Is.SameAs(first), "the player's save settles what it wrote");
+            Assert.That(d.History.SettledLanes.Count, Is.EqualTo(1), "and the built lift's lane");
+
+            var later = TerrainEdits.From(new[] { new TerrainEditTile.Builder(new EditTileKey(3, 4)).SetDeltaMm(10, 20, -900).Build() });
+            d.Edits = () => later;
+            AddLift(d.History, "Chair 2", P(2000, 0), P(3000, 2000));
+            Assert.That(d.Autosave("2026-12-10T10:05:00Z", "0.3.5"), Is.True);
+            Assert.That(d.History.Settled, Is.SameAs(first), "an autosave settles nothing");
+            Assert.That(d.History.SettledLanes.Count, Is.EqualTo(1));
+
+            var auto = OpenDesign.Load(_root, SaveStore.AutosaveFolder(_root, Area), Area, Heights);
+            Assert.That(auto.History.Terrain.DeltaMmAt(3 * 64 + 10, 4 * 64 + 20), Is.EqualTo(-900), "the autosave's ground");
+            Assert.That(auto.History.Settled.DeltaMmAt(3 * 64 + 10, 4 * 64 + 20), Is.EqualTo(-1500), "over the last save's settled ground");
+            Assert.That(auto.History.Settled.IsClearedAt(3 * 64 + 5, 4 * 64 + 5), Is.True);
+            Assert.That(auto.History.SettledLanes.Count, Is.EqualTo(1), "the second lift's lane isn't settled yet");
+
+            var named = OpenDesign.Load(_root, d.SaveFolder, Area, Heights);
+            Assert.That(TerrainEdits.Changed(named.History.Settled, named.History.Terrain), Is.Empty, "a player's save opens settled");
+        }
+
+        [Test]
         public void TerrainEditsCountAsChanges()
         {
             var d = OpenDesign.New(_root, Area, Heights);

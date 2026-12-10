@@ -107,6 +107,10 @@ namespace MountainPlanner.Tests.Core
             Assert.That(b.HeightsSha256, Is.EqualTo(a.HeightsSha256));
             Assert.That(b.Sim, Is.EqualTo(a.Sim));
             Assert.That(TerrainEditBytes.Encode(b.Edits), Is.EqualTo(TerrainEditBytes.Encode(a.Edits)), "identical heights and clearing, byte for byte (GR-09)");
+            // BB36 (v21): the settled ground (null: the edits') and lanes (null: the built lifts').
+            Assert.That(b.Settled == null, Is.EqualTo(a.Settled == null), "a settled ground of its own");
+            if (a.Settled != null) Assert.That(TerrainEditBytes.Encode(b.Settled), Is.EqualTo(TerrainEditBytes.Encode(a.Settled)));
+            Assert.That(b.SettledLanes, Is.EqualTo(a.SettledLanes), "the settled lanes");
             foreach (var t in a.Edits.Tiles)
                 for (int j = 0; j < 64; j += 7)
                     for (int i = 0; i < 64; i += 5)
@@ -137,7 +141,7 @@ namespace MountainPlanner.Tests.Core
             string folder = SaveStore.NewSaveFolder(_root, JacksonHole);
             SaveStore.Write(folder, FixtureSave());
             var o = JObject.Parse(File.ReadAllText(Path.Combine(folder, SaveFile.FileName)));
-            Assert.That(o.Properties().Select(p => p.Name), Is.EqualTo(new[] { "Version", "Name", "Autosave", "SavedUtc", "GameVersion", "PackageId", "HeightsSha256", "Design", "Edits", "Sim" }));
+            Assert.That(o.Properties().Select(p => p.Name), Is.EqualTo(new[] { "Version", "Name", "Autosave", "SavedUtc", "GameVersion", "PackageId", "HeightsSha256", "Design", "Edits", "Settled", "SettledLanes", "Sim" }));
             Assert.That(((JObject)o["Design"]).Properties().Select(p => p.Name), Is.EqualTo(new[] { "Shape", "Seed", "NextOrdinal", "Trails", "Lifts", "Strokes", "Areas", "TrailLines", "Cuts", "Hours", "Ponds", "Dams", "Lakes", "Streams", "Snowmaking", "Grooming", "Buildings" }),
                 "no network, stats, ratings, rope or volumes (SH-05); no undo history (DD1)");
             Assert.That(((JObject)o["Design"]["Lifts"][0]).Properties().Select(p => p.Name),
@@ -535,17 +539,34 @@ namespace MountainPlanner.Tests.Core
             return save;
         }
 
+        /// <summary>
+        /// The save the v21 fixture holds (BB36): the v20 fixture as an autosave made after work since the player's last
+        /// save, so its settled ground (one graded tile) differs from its edits, with the built lifts' lanes and one of a
+        /// lift since removed.
+        /// </summary>
+        SaveFile FixtureSaveTwentyOne()
+        {
+            var save = FixtureSaveTwenty();
+            save.Name = "Autosave";
+            save.Autosave = true;
+            save.Settled = Edits(Tile(11, 7, -3));
+            var lanes = LiftLanes.Records(save.Design);
+            lanes.Add(new SettledLane(new PointMm(-100_000, 50_000), new PointMm(-40_000, 260_000), 5_334));
+            save.SettledLanes = lanes;
+            return save;
+        }
+
         string CopyOfFixture(string version) =>
             CopyOf(Path.Combine(TestData.Folder(Path.Combine("formats", version)), "Saves", JacksonHole, "save-001"), "of-" + version + "-" + Guid.NewGuid().ToString("N"));
 
         [Test]
         public void TheWriterReproducesTheFrozenFixtureByteForByte()
         {
-            string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", "v20-save")), "Saves", JacksonHole, "save-001");
+            string fixture = Path.Combine(TestData.Folder(Path.Combine("formats", "v21-save")), "Saves", JacksonHole, "save-001");
             string folder = Path.Combine(_root, "again");
-            SaveStore.Write(folder, FixtureSaveTwenty());
+            SaveStore.Write(folder, FixtureSaveTwentyOne());
             Assert.That(File.ReadAllBytes(Path.Combine(folder, SaveFile.FileName)), Is.EqualTo(File.ReadAllBytes(Path.Combine(fixture, SaveFile.FileName))),
-                "save.json v20 is frozen: a writer change is a format change (0.3 §5)");
+                "save.json v21 is frozen: a writer change is a format change (0.3 §5)");
             foreach (string tile in Directory.GetFiles(Path.Combine(fixture, SaveStore.TilesFolder)))
                 Assert.That(File.ReadAllBytes(Path.Combine(folder, SaveStore.TilesFolder, Path.GetFileName(tile))), Is.EqualTo(File.ReadAllBytes(tile)));
         }
@@ -646,7 +667,7 @@ namespace MountainPlanner.Tests.Core
             byte[] before = File.ReadAllBytes(path);
 
             var e = Assert.Throws<FormatTooNewException>(() => SaveStore.Read(folder));
-            Assert.That(e.Message, Is.EqualTo("This save was saved by a newer version of Mountain Planner (format 21; this version reads up to 20). Update the game to open it."));
+            Assert.That(e.Message, Is.EqualTo("This save was saved by a newer version of Mountain Planner (format 22; this version reads up to 21). Update the game to open it."));
             Assert.That(SaveStore.Write(folder, FixtureSave()), Is.False);
             Assert.That(SaveStore.Rename(folder, "Mine now"), Is.False);
             Assert.That(File.ReadAllBytes(path), Is.EqualTo(before), "nothing is written over a newer save (0.3 §5 rule 3)");
@@ -1053,6 +1074,30 @@ namespace MountainPlanner.Tests.Core
         }
 
         [Test]
+        public void TheVersionTwentyOneFixtureReadsUnchanged()
+        {
+            string copy = CopyOfFixture("v21-save");
+            var back = SaveStore.Read(copy);
+            AssertSame(FixtureSaveTwentyOne(), back);
+            Assert.That(back.MigratedFrom, Is.EqualTo(21));
+            Assert.That(back.Settled.Count, Is.EqualTo(1), "the autosave's own settled ground");
+            Assert.That(back.SettledLanes.Count, Is.EqualTo(LiftLanes.Records(back.Design).Count + 1), "with a removed lift's lane");
+        }
+
+        [Test]
+        public void BB36_AnOlderSaveOpensWithItsGroundAndLanesSettled()
+        {
+            // v20 → v21: an older save holds only what the player saved, so its ground and its lifts' lanes are settled.
+            var back = SaveStore.Read(CopyOfFixture("v20-save"));
+            Assert.That(back.Settled, Is.Null, "the same as its edits");
+            Assert.That(back.SettledLanes, Is.Null, "every built lift's");
+            var open = OpenDesign.Load(_root, CopyOfFixture("v20-save"), JacksonHole, "");
+            Assert.That(TerrainEdits.Changed(open.History.Settled, open.History.Terrain), Is.Empty);
+            Assert.That(open.History.SettledLanes, Is.EqualTo(LiftLanes.Records(open.History.Document)));
+            Assert.That(open.History.SettledLanes.Count, Is.GreaterThan(0));
+        }
+
+        [Test]
         public void HY11_AnOlderSavesPipeEndsAreDischarge()
         {
             // v19 → v20 (task 4.16, HY-11): before v20 every pipe end at a house joined its discharge.
@@ -1169,6 +1214,14 @@ namespace MountainPlanner.Tests.Core
                 for (int i = 0; i < xs.Count; i++) { int j = (i + 1) % xs.Count; twice += xs[i] * ys[j] - xs[j] * ys[i]; }
             }
             return Math.Abs(twice) / 2;
+        }
+
+        [Test, Explicit("writes the v21 fixture once; never rerun on a frozen fixture")]
+        public void WriteVersionTwentyOneFixture()
+        {
+            string folder = Path.Combine(TestData.Folder("formats"), "v21-save", "Saves", JacksonHole, "save-001");
+            Assert.That(Directory.Exists(folder), Is.False, "the v21 fixture is frozen");
+            SaveStore.Write(folder, FixtureSaveTwentyOne());
         }
 
         [Test, Explicit("writes the v20 fixture once; never rerun on a frozen fixture")]

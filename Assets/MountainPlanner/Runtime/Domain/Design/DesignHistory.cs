@@ -54,6 +54,46 @@ namespace MountainPlanner.Domain.Design
         /// <summary>Raised after every change with the new snapshot.</summary>
         public event Action<DesignSnapshot> Changed;
 
+        /// <summary>
+        /// BB36 (owner, 2026-12-10: a save is a hard line): counts the player's saves this session (<see cref="Settle"/>).
+        /// A step from before the latest one holds ground made over an older settled ground, so moving to it rebuilds its
+        /// design's ground from the current edits (<see cref="Rebase"/>) instead of restoring its own: the work goes, its
+        /// ground and trees stay.
+        /// </summary>
+        public int Settles { get; private set; }
+        int _currentSettle;
+
+        /// <summary>
+        /// BB36: the ground for <c>document</c> rebuilt from <c>current</c> over the settled ground (the session's
+        /// earthwork: rebuild and accept). Null: undo and redo restore each step's own edits, as before.
+        /// </summary>
+        public Func<DesignDocument, TerrainEdits, TerrainEdits> Rebase { get; set; }
+
+        /// <summary>
+        /// BB36: the ground as of the player's last save (or the opened save's): taking work away never goes below it.
+        /// Empty for a new area.
+        /// </summary>
+        public TerrainEdits Settled { get; private set; } = TerrainEdits.Empty;
+
+        /// <summary>BB36: the lift lanes settled with it (CL-10: their trees stay cut).</summary>
+        public IReadOnlyList<SettledLane> SettledLanes { get; private set; } = Array.Empty<SettledLane>();
+
+        /// <summary>Raised after <see cref="Settle"/> or <see cref="Load"/> changed the settled ground (the earthwork takes it).</summary>
+        public event Action SettledChanged;
+
+        /// <summary>
+        /// BB36: the player saved <paramref name="ground"/> (null: the current edits): it is now settled with every built
+        /// lift's lane, and the steps before it are behind the line.
+        /// </summary>
+        public void Settle(TerrainEdits ground = null)
+        {
+            Settled = ground ?? Terrain;
+            SettledLanes = LiftLanes.Settle(SettledLanes, Document);
+            Settles++;
+            _currentSettle = Settles;
+            SettledChanged?.Invoke();
+        }
+
         public DesignHistory(DesignDocument document, long firstRevision = 1)
         {
             Document = document ?? throw new ArgumentNullException(nameof(document));
@@ -91,8 +131,9 @@ namespace MountainPlanner.Domain.Design
                     $"The design changed since this was made (revision {command.BaseRevision}, now {Revision}).");
             var result = command.Apply(Document);
             if (!result.Accepted) return result;
-            Push(_undo, new Step(Document, Terrain, command.Label));
+            Push(_undo, new Step(Document, Terrain, command.Label, _currentSettle));
             _redo.Clear();
+            _currentSettle = Settles;
             Move(result.Document, terrain ?? Terrain);
             return result;
         }
@@ -101,8 +142,8 @@ namespace MountainPlanner.Domain.Design
         {
             if (!CanUndo) return false;
             var step = Pop(_undo);
-            Push(_redo, new Step(Document, Terrain, step.Label));
-            Move(step.Document, step.Terrain);
+            Push(_redo, new Step(Document, Terrain, step.Label, _currentSettle));
+            Move(step.Document, TerrainOf(step));
             return true;
         }
 
@@ -110,18 +151,27 @@ namespace MountainPlanner.Domain.Design
         {
             if (!CanRedo) return false;
             var step = Pop(_redo);
-            Push(_undo, new Step(Document, Terrain, step.Label));
-            Move(step.Document, step.Terrain);
+            Push(_undo, new Step(Document, Terrain, step.Label, _currentSettle));
+            Move(step.Document, TerrainOf(step));
             return true;
         }
 
-        /// <summary>Replaces the design (a load or a new area), with its saved terrain edits, and clears undo and redo.</summary>
-        public void Load(DesignDocument document, TerrainEdits terrain = null)
+        /// <summary>
+        /// Replaces the design (a load or a new area), with its saved terrain edits, and clears undo and redo. BB36: the
+        /// settled ground is <paramref name="settled"/> (null: the edits themselves, as a save the player made holds) with
+        /// <paramref name="lanes"/> (null: every built lift's lane).
+        /// </summary>
+        public void Load(DesignDocument document, TerrainEdits terrain = null, TerrainEdits settled = null, IReadOnlyList<SettledLane> lanes = null)
         {
             Loads++;
             _undo.Clear();
             _redo.Clear();
-            Move(document ?? throw new ArgumentNullException(nameof(document)), terrain ?? TerrainEdits.Empty);
+            _currentSettle = Settles;
+            if (document == null) throw new ArgumentNullException(nameof(document));
+            Settled = settled ?? terrain ?? TerrainEdits.Empty;
+            SettledLanes = lanes ?? LiftLanes.Records(document);
+            SettledChanged?.Invoke();
+            Move(document, terrain ?? TerrainEdits.Empty);
         }
 
         /// <summary>The stamp an analysis started now carries (CF-03).</summary>
@@ -142,6 +192,14 @@ namespace MountainPlanner.Domain.Design
             Changed?.Invoke(Current);
         }
 
+        // BB36: a step's own edits, or, from before the latest save, its design's ground rebuilt over the settled ground.
+        TerrainEdits TerrainOf(Step step)
+        {
+            var terrain = step.Settle == Settles || Rebase == null ? step.Terrain : Rebase(step.Document, Terrain) ?? step.Terrain;
+            _currentSettle = Settles;
+            return terrain;
+        }
+
         static void Push(List<Step> stack, Step step)
         {
             if (stack.Count == UndoDepth) stack.RemoveAt(0);
@@ -160,7 +218,9 @@ namespace MountainPlanner.Domain.Design
             public readonly DesignDocument Document;
             public readonly TerrainEdits Terrain;
             public readonly string Label;
-            public Step(DesignDocument document, TerrainEdits terrain, string label) { Document = document; Terrain = terrain; Label = label; }
+            /// <summary>BB36: the save count its edits were made under (<see cref="Settles"/>).</summary>
+            public readonly int Settle;
+            public Step(DesignDocument document, TerrainEdits terrain, string label, int settle) { Document = document; Terrain = terrain; Label = label; Settle = settle; }
         }
     }
 
