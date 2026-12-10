@@ -136,6 +136,15 @@ reads: a version number, and a name for the greyed library row.
   pipe end on its house's discharge, every trail on (priority 3, 24 in), and a pump house over the floor cap trimmed.
   `SaveFileTests` checks that the writer reproduces it byte for byte.
 
+- **`v21-save/Saves/5792676e513f5302/save-001/`** is the same save in format v21 (BB36: built ground is permanent once the
+  player saves): the v20 save as an autosave, with `Settled` after `Edits` and then `SettledLanes`. `Settled` is the ground
+  taking work away leaves, as `{ "TileMetres", "Tiles" }`, or null when it's the same as `Edits` (every save the player
+  makes). Only an autosave made after work since the last save has one of its own. Here it's one graded tile. `SettledLanes`
+  is the lift chair lanes whose trees stay cut: each lane's `Bottom` and `Top` (site-centred mm) and `HalfMm`, or null for
+  every built lift's. Here it's the built lifts' lanes plus one from a lift since removed. v1 to v20 saves migrate with both
+  null, so an older save's ground and lifts' lanes are settled when it opens. `SaveFileTests` checks that the writer
+  reproduces it byte for byte.
+
 - **`v3-package/`** is a package manifest in format v3 (task 4.14, WS-08, LK-10): the `v2-package` manifest plus a
   `Water` entry and its `water.json`: `streams`, the OSM stream lines (way, class, name, width and whether OSM gave it,
   Albers points), and `names`, each named OSM water area with a point inside it (which names the lake under it). The

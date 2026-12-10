@@ -66,11 +66,14 @@ namespace MountainPlanner.Persistence.Saves
             Directory.CreateDirectory(tiles);
 
             var edits = PutTiles(tiles, save.Edits ?? TerrainEdits.Empty);
+            // BB36 (v21): the settled ground only when it isn't the edits (an autosave after work since the last save).
+            var settled = save.Settled == null || TerrainEdits.Changed(save.Settled, save.Edits ?? TerrainEdits.Empty).Count == 0
+                ? null : PutTiles(tiles, save.Settled);
             save.Sim = PutSim(folder, save.SimState);
             step?.Invoke(SaveStep.TilesWritten);
 
             string temp = path + ".tmp";
-            WriteFlushed(temp, Encoding.UTF8.GetBytes(SaveJson.Write(save, edits)));
+            WriteFlushed(temp, Encoding.UTF8.GetBytes(SaveJson.Write(save, edits, settled)));
             step?.Invoke(SaveStep.TempWritten);
 
             Commit(temp, path, Path.Combine(folder, SaveFile.BackupName));
@@ -171,8 +174,10 @@ namespace MountainPlanner.Persistence.Saves
             if (!File.Exists(path)) return (new List<string>(), null);
             try
             {
-                var save = SaveJson.Read(File.ReadAllText(path), out var edits);
-                return (edits.Select(t => t.Sha256).ToList(), save.Sim?.Sha256);
+                var save = SaveJson.Read(File.ReadAllText(path), out var edits, out var settled);
+                var hashes = edits.Select(t => t.Sha256).ToList();
+                if (settled != null) hashes.AddRange(settled.Select(t => t.Sha256));
+                return (hashes, save.Sim?.Sha256);
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException) { return (new List<string>(), null); }
         }
@@ -210,8 +215,9 @@ namespace MountainPlanner.Persistence.Saves
         static SaveFile ReadOne(string folder, string path)
         {
             if (!File.Exists(path)) throw new FileNotFoundException("save.json is missing.", path);
-            var save = SaveJson.Read(File.ReadAllText(path), out var edits);
+            var save = SaveJson.Read(File.ReadAllText(path), out var edits, out var settled);
             save.Edits = ReadTiles(folder, edits);
+            save.Settled = settled == null ? null : ReadTiles(folder, settled);   // v21 (BB36)
             ReadSim(folder, save);
             return save;
         }

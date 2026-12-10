@@ -29,7 +29,13 @@ namespace MountainPlanner.Domain.Design
         public int Count => _lanes.Count;
 
         /// <summary>The chair lanes of every built lift in <paramref name="doc"/>, in the site's frame.</summary>
-        public static LiftLanes Of(DesignDocument doc, EarthworkSite site)
+        public static LiftLanes Of(DesignDocument doc, EarthworkSite site) => Of(doc, site, null);
+
+        /// <summary>
+        /// BB36: the built lifts' lanes and the settled ones (<paramref name="settled"/>: lanes cut by the last save, whose
+        /// trees stay cut when their lift is moved or removed). A settled lane a built lift still has is counted once.
+        /// </summary>
+        public static LiftLanes Of(DesignDocument doc, EarthworkSite site, IReadOnlyList<SettledLane> settled)
         {
             if (doc == null) return null;
             var lanes = new LiftLanes();
@@ -43,7 +49,43 @@ namespace MountainPlanner.Domain.Design
                 if (length <= 0) continue;
                 lanes._lanes.Add((bx, by, dx / length, dy / length, length, HalfWidth(type)));
             }
+            if (settled == null || settled.Count == 0) return lanes;
+            var live = Records(doc);
+            if (settled != null)
+                foreach (var lane in settled)
+                    if (!live.Contains(lane)) lanes.Add(lane, site);
             return lanes;
+        }
+
+        /// <summary>BB36: every built lift's lane in <paramref name="doc"/>, as saved (lift order).</summary>
+        public static List<SettledLane> Records(DesignDocument doc)
+        {
+            var list = new List<SettledLane>();
+            if (doc == null) return list;
+            foreach (var lift in doc.Lifts)
+            {
+                if (lift.Stage != WorkStage.Built || lift.Bottom.Equals(lift.Top)) continue;
+                list.Add(new SettledLane(lift.Bottom, lift.Top, (int)Math.Ceiling(HalfWidth(LiftType.Of(lift)) * 1000)));
+            }
+            return list;
+        }
+
+        /// <summary>BB36: the lanes settled at a save: those settled before and every built lift's now, each once, in order.</summary>
+        public static List<SettledLane> Settle(IReadOnlyList<SettledLane> before, DesignDocument doc)
+        {
+            var list = new List<SettledLane>();
+            if (before != null) foreach (var l in before) if (!list.Contains(l)) list.Add(l);
+            foreach (var l in Records(doc)) if (!list.Contains(l)) list.Add(l);
+            return list;
+        }
+
+        void Add(SettledLane lane, EarthworkSite site)
+        {
+            site.PointOf(lane.Bottom, out double bx, out double by);
+            site.PointOf(lane.Top, out double tx, out double ty);
+            double dx = tx - bx, dy = ty - by, length = Math.Sqrt(dx * dx + dy * dy);
+            if (length <= 0) return;
+            _lanes.Add((bx, by, dx / length, dy / length, length, lane.HalfMm / 1000.0));
         }
 
         /// <summary>Whether two sets hold the same lanes (null: none), so an edit that moves no lift re-checks no trees.</summary>
@@ -80,5 +122,26 @@ namespace MountainPlanner.Domain.Design
             }
             return false;
         }
+    }
+
+    /// <summary>
+    /// BB36 (owner, 2026-12-09: cleared trees stay cleared): one lift's chair lane as saved (save v21), from its bottom to its
+    /// top station, half as wide as <see cref="LiftLanes.HalfWidth"/> (rounded up to the millimetre). Immutable.
+    /// </summary>
+    public readonly struct SettledLane : IEquatable<SettledLane>
+    {
+        public readonly PointMm Bottom, Top;
+        public readonly int HalfMm;
+
+        public SettledLane(PointMm bottom, PointMm top, int halfMm)
+        {
+            Bottom = bottom;
+            Top = top;
+            HalfMm = halfMm;
+        }
+
+        public bool Equals(SettledLane o) => Bottom.Equals(o.Bottom) && Top.Equals(o.Top) && HalfMm == o.HalfMm;
+        public override bool Equals(object obj) => obj is SettledLane o && Equals(o);
+        public override int GetHashCode() => Bottom.GetHashCode() ^ Top.GetHashCode() * 7 ^ HalfMm * 31;
     }
 }

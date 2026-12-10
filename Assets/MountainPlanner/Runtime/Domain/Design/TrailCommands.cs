@@ -362,6 +362,135 @@ namespace MountainPlanner.Domain.Design
     }
 
     /// <summary>
+    /// BB36 (owner, 2026-12-09): Remove takes out one trail, the stretches it holds and nothing else. A run it holds whole
+    /// goes; a run it holds only part of keeps the rest of its paint (cut by <see cref="TrailStretchCut"/> in the tool):
+    /// the part above the stretch keeps the run, and the part below becomes a run of its own ("… lower"), with the other
+    /// trails' spans, cut points and landings below the stretch moved onto it. The trail itself goes (a shaped one is
+    /// dropped). Ground and trees are the earthwork's (permanent once saved).
+    /// </summary>
+    public sealed class RemoveTrailStretches : DesignCommand
+    {
+        /// <summary>What happens to one run.</summary>
+        public readonly struct RunCut
+        {
+            public readonly TrailId Run;
+            /// <summary>The run goes whole.</summary>
+            public readonly bool Whole;
+            /// <summary>The part above the stretch, then the part below (either empty), from <see cref="TrailStretchCut"/>.</summary>
+            public readonly TrailStretchCut.Part Upper, Lower;
+            /// <summary>Where the part below starts along the run (mm from the head): spans past it move onto the new run.</summary>
+            public readonly int LowerFromMm;
+
+            RunCut(TrailId run, bool whole, TrailStretchCut.Part upper, TrailStretchCut.Part lower, int lowerFromMm)
+            {
+                Run = run; Whole = whole; Upper = upper; Lower = lower; LowerFromMm = lowerFromMm;
+            }
+
+            public static RunCut All(TrailId run) => new RunCut(run, true, default, default, 0);
+            public static RunCut Stretch(TrailId run, TrailStretchCut.Part upper, TrailStretchCut.Part lower, int lowerFromMm) =>
+                new RunCut(run, false, upper, lower, lowerFromMm);
+        }
+
+        public TrailLineId? Line { get; }
+        public IReadOnlyList<RunCut> Runs { get; }
+
+        public RemoveTrailStretches(long baseRevision, TrailLineId? line, IReadOnlyList<RunCut> runs) : base(baseRevision)
+        {
+            Line = line;
+            var list = new List<RunCut>(runs ?? Array.Empty<RunCut>());
+            list.Sort((a, b) => a.Run.CompareTo(b.Run));
+            Runs = list;
+        }
+
+        public override string Label => "Delete trail";
+
+        protected override CommandResult Run(DesignDocument doc)
+        {
+            if (Runs.Count == 0) return Invalid(doc, "That trail holds no runs.");
+            var next = doc;
+            var lines = new List<TrailLine>();
+            foreach (var l in doc.Lines) if (!(Line is TrailLineId id && l.Id == id)) lines.Add(l);
+            var cuts = new List<TrailCut>(doc.Cuts);
+            var mint = new IdMint(doc);
+            var created = new List<ulong>();
+            foreach (var rc in Runs)
+            {
+                var t = next.FindTrail(rc.Run);
+                if (t == null) return Missing(doc, "That trail");
+                if (rc.Whole || (rc.Upper.IsEmpty && rc.Lower.IsEmpty)) { next = next.RemoveTrail(t.Id); continue; }
+                if (!t.HasEnds) return Invalid(doc, "A trail needs a head and a tail to be cut.");
+                if (rc.Upper.IsEmpty)
+                {
+                    // Nothing left above: the run is the part below, from the stretch's end.
+                    next = next.PutTrail(t.WithShape(rc.Lower.Shape).WithEnds(rc.Lower.Head, t.Tail));
+                    Shift(lines, t.Id, t.Id, rc.LowerFromMm, keepAbove: false);
+                    continue;
+                }
+                next = next.PutTrail(t.WithShape(rc.Upper.Shape).WithEnds(t.Head, rc.Upper.Tail));
+                if (rc.Lower.IsEmpty)
+                {
+                    DropPast(lines, t.Id, rc.LowerFromMm);
+                    continue;
+                }
+                var lowerId = mint.Trail();
+                created.Add(lowerId.Value);
+                next = next.PutTrail(new Trail(lowerId, SplitTrail.DefaultLowerName(t.Name), t.Stage, t.Settings, rc.Lower.Shape, rc.Lower.Head, t.Tail,
+                                               null, t.Switch, t.Grooming, t.Mowing, t.Snowmaking));
+                Shift(lines, t.Id, lowerId, rc.LowerFromMm, keepAbove: true);
+                for (int i = 0; i < cuts.Count; i++)
+                    if (cuts[i].Piece == t.Id && rc.Lower.Shape.Mask.ContainsAt(cuts[i].At.XMetres, cuts[i].At.YMetres))
+                        cuts[i] = new TrailCut(lowerId, cuts[i].At);
+            }
+            next = next.WithOrdinal(mint.NextOrdinal).WithLines(lines).WithCuts(cuts);
+            return CommandResult.Accept(next, created.ToArray());
+        }
+
+        // Spans on run `from` that start at or past `alongMm` move to run `to`, measured from there; their landings follow.
+        // keepAbove false: the run itself now starts there, so every span on it is measured again.
+        static void Shift(List<TrailLine> lines, TrailId from, TrailId to, int alongMm, bool keepAbove)
+        {
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var spans = new List<Span>(lines[i].Spans.Count);
+                bool changed = false;
+                foreach (var sp in lines[i].Spans)
+                {
+                    if (sp.Piece == from && (!keepAbove || sp.FromMm >= alongMm))
+                    {
+                        spans.Add(new Span(to, sp.From, sp.To, Math.Max(0, sp.FromMm - alongMm), Math.Max(0, sp.ToMm - alongMm)));
+                        changed = true;
+                    }
+                    else if (keepAbove && !from.Equals(to) && Lands(sp, from))
+                    {
+                        // Where the cut run's tail landed on another run, the new run's tail lands now.
+                        spans.Add(new Span(sp.Piece, Moved(sp.From, from, to), Moved(sp.To, from, to), sp.FromMm, sp.ToMm));
+                        changed = true;
+                    }
+                    else spans.Add(sp);
+                }
+                if (changed) lines[i] = lines[i].WithSpans(spans);
+            }
+        }
+
+        // The part below is gone: spans on the run past the stretch go with it.
+        static void DropPast(List<TrailLine> lines, TrailId run, int alongMm)
+        {
+            for (int i = lines.Count - 1; i >= 0; i--)
+            {
+                var spans = new List<Span>(lines[i].Spans.Count);
+                foreach (var sp in lines[i].Spans) if (!(sp.Piece == run && sp.FromMm >= alongMm)) spans.Add(sp);
+                if (spans.Count == lines[i].Spans.Count) continue;
+                if (spans.Count == 0) lines.RemoveAt(i);
+                else lines[i] = lines[i].WithSpans(spans);
+            }
+        }
+
+        static bool Lands(Span sp, TrailId run) => IsTailLanding(sp.From, run) || IsTailLanding(sp.To, run);
+        static bool IsTailLanding(Anchor a, TrailId run) => a.Kind == AnchorKind.Lands && a.Other == run.Value && !a.End;
+        static Anchor Moved(Anchor a, TrailId from, TrailId to) => IsTailLanding(a, from) ? Anchor.Lands(to, false) : a;
+    }
+
+    /// <summary>
     /// NW-10's Split, by a stored cut line (owner ruling P3-03 Q2). The trail keeps its ID, name and head and becomes
     /// the upper part, ending at the split; a new trail ("… lower") takes the part ahead, from the split to the old
     /// tail. Both keep every stroke, clipped by the cut, so <see cref="JoinTrails"/> can restore the trail exactly.

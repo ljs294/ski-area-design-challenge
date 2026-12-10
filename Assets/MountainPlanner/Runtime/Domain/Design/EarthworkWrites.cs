@@ -139,6 +139,13 @@ namespace MountainPlanner.Domain.Design
             for (int w = 0; w < Words; w++) bits[w] |= t.Claimed[w];
         }
 
+        /// <summary>ORs the points it writes a height on, on a tile, into <paramref name="bits"/> (BB36: what lies over the settled ground).</summary>
+        public void OrWritten(EditTileKey key, ulong[] bits)
+        {
+            if (!_tiles.TryGetValue(key, out var t)) return;
+            for (int w = 0; w < Words; w++) bits[w] |= t.Written[w];
+        }
+
         /// <summary>ORs its cleared cells on a tile into <paramref name="bits"/>.</summary>
         public void OrClears(EditTileKey key, ulong[] bits)
         {

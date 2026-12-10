@@ -14,13 +14,13 @@ namespace MountainPlanner.Persistence.Saves
     public sealed class SaveFile
     {
         /// <summary>The frozen save format. A change bumps this, adds a step and a TestData/formats fixture.</summary>
-        public const int CurrentVersion = 20;
+        public const int CurrentVersion = 21;
         public const string FileName = "save.json";
         public const string BackupName = "save.json.bak";
         /// <summary>The edge of a terrain or clearing tile, in metres of the 1 m core grid (GR-09).</summary>
         public const int TileMetres = 64;
 
-        public static readonly VersionedJson Migrations = new VersionedJson("save", "Version", CurrentVersion, UpToTwo, UpToThree, UpToFour, UpToFive, UpToSix, UpToSeven, UpToEight, UpToNine, UpToTen, UpToEleven, UpToTwelve, UpToThirteen, UpToFourteen, UpToFifteen, UpToSixteen, UpToSeventeen, UpToEighteen, UpToNineteen, UpToTwenty);
+        public static readonly VersionedJson Migrations = new VersionedJson("save", "Version", CurrentVersion, UpToTwo, UpToThree, UpToFour, UpToFive, UpToSix, UpToSeven, UpToEight, UpToNine, UpToTen, UpToEleven, UpToTwelve, UpToThirteen, UpToFourteen, UpToFifteen, UpToSixteen, UpToSeventeen, UpToEighteen, UpToNineteen, UpToTwenty, UpToTwentyOne);
 
         /// <summary>
         /// v1 → v2 (task P3-09): the design's shape 1 → 2, where each lift gains its terminal levels (SK14). A v1 lift's
@@ -373,6 +373,18 @@ namespace MountainPlanner.Persistence.Saves
         }
 
         /// <summary>
+        /// v20 → v21 (BB36, owner 2026-12-09/10): built ground is permanent once the player saves. "Settled" is the ground
+        /// taking work away leaves (null: the same as "Edits", as every save the player made holds) and "SettledLanes" the lift
+        /// lanes whose trees stay cut (null: every built lift's). An older save holds only what the player saved, so both are
+        /// null: its ground and its lifts' lanes become permanent when it opens. The design's shape is unchanged.
+        /// </summary>
+        static void UpToTwentyOne(JObject o)
+        {
+            if (o["Settled"] == null) o["Settled"] = null;
+            if (o["SettledLanes"] == null) o["SettledLanes"] = null;
+        }
+
+        /// <summary>
         /// The v17 grant (GO-01): a 400 tills 7 acres an hour, and one groomer crewed swing and night works 12.5 hours, so
         /// the usual night (every built run tilled once) needs <c>⌈acres / 87.5⌉</c> of them; at least one when there is any
         /// run, at most <see cref="GroomFleet.MaxGroomers"/>.
@@ -421,6 +433,13 @@ namespace MountainPlanner.Persistence.Saves
         public DesignDocument Design { get; set; } = DesignDocument.Empty(0);
         /// <summary>The committed terrain edits over the package (task 05's 64 m tiles, TE1): heights and clearing.</summary>
         public TerrainEdits Edits { get; set; } = TerrainEdits.Empty;
+        /// <summary>
+        /// BB36 (v21): the settled ground, which taking work away never goes below; null when it's <see cref="Edits"/> (a
+        /// save the player made, or any older save). Only an autosave writes one of its own.
+        /// </summary>
+        public TerrainEdits Settled { get; set; }
+        /// <summary>BB36 (v21): the lift lanes settled with it, whose trees stay cut; null for every built lift's.</summary>
+        public IReadOnlyList<SettledLane> SettledLanes { get; set; }
         /// <summary>
         /// SI-12 v2 (save v12): the simulation's sidecar file, sim/&lt;sha256&gt;.sim beside tiles/, or null when no simulation
         /// was saved. Persistence stores and checks the file but never reads it: the sidecar's reader lives in Simulation,

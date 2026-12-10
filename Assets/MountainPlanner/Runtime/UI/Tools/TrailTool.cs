@@ -444,7 +444,7 @@ namespace MountainPlanner.UI.Tools
             }
             _analysis = null;
             Restroke();
-            if (_mode == TrailToolMode.Edit) TrailFromPick();
+            if (_mode != TrailToolMode.New) TrailFromPick();   // BB36: Remove takes the shaped trail picked, as Edit edits it
             DrawLit(PickedLit());
             if (_mode == TrailToolMode.Remove) Go(Step.Review);
             else PickStatus();
@@ -707,8 +707,22 @@ namespace MountainPlanner.UI.Tools
                     return new EditTrail(revision, _target.Id, _trail?.Line != null ? _target.Name : _name, Shape(), _head.At, _tail.At, settings,
                                          stage == WorkStage.Built || _target.Stage == WorkStage.Built ? WorkStage.Built : WorkStage.Plan,
                                          posted, _trail?.Line?.Id);
-                default: return new DeleteTrail(revision, _target.Id);
+                default: return RemoveCommand(revision);
             }
+        }
+
+        string _removeProblem;
+
+        // BB36 (owner, 2026-12-09): Remove takes out the shaped trail picked, its stretches of the runs and nothing else.
+        // Without worked-out sections (no ground session: unit tests), the run goes whole as before.
+        DesignCommand RemoveCommand(long revision)
+        {
+            _removeProblem = null;
+            var geo = _geo;
+            if (_trail == null || _resolved == null || geo == null || _resolved.Doc != _ctx.History.Document)
+                return _ctx.Earthwork == null ? new DeleteTrail(revision, _target.Id) : null;
+            var cmd = TrailStretchCut.Remove(revision, _resolved.Doc, _trail, _resolved.Sections, geo, Site, out _removeProblem);
+            return cmd;
         }
 
         /// <summary>
@@ -727,6 +741,14 @@ namespace MountainPlanner.UI.Tools
             var history = _ctx.History;
             long revision = history.Revision;
             var cmd = Command(revision, WorkStage.Built, whatIf: true);
+            if (cmd == null)
+            {
+                _analysing = false;
+                // Remove waits for the trail's sections (they're being worked out), or can't cut its stretch out.
+                if (_removeProblem != null) { _analysis = new Analysis { BaseRevision = revision, Problem = _removeProblem }; if (_step == Step.Review) { BuildReview(); _ctx.Window.ShowReview(_review); } }
+                else _wantRemove = true;
+                return;
+            }
             ulong key = _target?.Id.Value ?? 0;
             bool remove = _mode == TrailToolMode.Remove;
             var doc = history.Document;
@@ -861,8 +883,9 @@ namespace MountainPlanner.UI.Tools
             var a = _analysis;
             if (_mode == TrailToolMode.Remove)
             {
-                _review.Add("Trail", _target?.Name ?? "—")
-                    .Add("Ground and trees", _target?.Stage == WorkStage.Built ? "back as they were" : "unchanged: it's only a plan", "CL-07, TF-07")
+                // BB36: built ground and cleared trees are permanent once the game is saved; work since then still rolls back.
+                _review.Add("Trail", _trail?.Name ?? _target?.Name ?? "—")
+                    .Add("Ground and trees", _target?.Stage == WorkStage.Built ? "stay as built if saved; work since your last save goes back" : "unchanged: it's only a plan", "CL-07, TF-07, BB36")
                     .Add("Undo", "Ctrl+Z brings it back", "CF-05");
                 if (a?.Problem != null) _review.Warn(a.Problem, null, blocks: true);
                 _review.Ready(a != null && a.Problem == null && !_analysing || _ctx.Earthwork == null, false);

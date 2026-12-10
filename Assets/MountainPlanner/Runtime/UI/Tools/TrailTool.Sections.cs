@@ -35,6 +35,7 @@ namespace MountainPlanner.UI.Tools
         Segment _jobTop;
         bool _jobForSession;
         PointMm? _pickedAt;
+        bool _wantRemove;   // BB36: Remove's analysis waits for the picked trail's sections
         ResolvedTrail _trail;
 
         TrailSectionsSession _session;
@@ -168,6 +169,7 @@ namespace MountainPlanner.UI.Tools
                     _resolved = r;
                     TrailFromPick();
                     if (_step == Step.Pick || _mode == TrailToolMode.Remove) DrawLit(PickedLit(), true);   // a hover finds its own next frame
+                    if (_wantRemove && _mode == TrailToolMode.Remove && _step == Step.Review) { _wantRemove = false; Analyse(); }
                 }
             }
             if (_session == null && (_target != null || _step == Step.Pick) && (_resolved == null || _resolved.Doc != _ctx.History.Document))
@@ -185,7 +187,7 @@ namespace MountainPlanner.UI.Tools
             if (_resolved == null || _resolved.Doc != _ctx.History.Document) return null;
             var ts = _resolved.Sections;
             var own = ts.SegmentsOf(run.Id);
-            if (_mode == TrailToolMode.Remove || own.Count == 0) return own.Count > 0 ? own : null;
+            if (own.Count == 0) return null;   // BB36: Remove lights the trail it takes out, as Edit lights the one it edits
             var s = own.Count == 1 ? own[0] : Nearest(own, at, 1000, out _, out _) ?? own[0];
             return ts.TrailOf(s)?.Segments;
         }
@@ -193,7 +195,6 @@ namespace MountainPlanner.UI.Tools
         IReadOnlyList<Segment> PickedLit()
         {
             if (_target == null || _resolved == null) return null;
-            if (_mode == TrailToolMode.Remove) { var own = _resolved.Sections.SegmentsOf(_target.Id); return own.Count > 0 ? own : null; }
             return _trail?.Segments;
         }
 

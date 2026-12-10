@@ -182,6 +182,34 @@ namespace MountainPlanner.Domain.Design
         public EarthworkSite Site => _site;
         public bool Primed => _state != null;
 
+        // BB36 (owner, 2026-12-09): the ground as last saved by the player. Rebuilt tiles start from it, so a piece taken
+        // away leaves the ground and clearing it had at that save; work done since rolls back as before.
+        volatile TerrainEdits _settled = TerrainEdits.Empty;
+
+        /// <summary>
+        /// BB36: the settled ground, the floor every rebuilt tile starts from (empty until a save or a load). Pieces still
+        /// grade from the source and the pieces before them, so grading never depends on when the player saved.
+        /// </summary>
+        public TerrainEdits Settled => _settled;
+
+        /// <summary>
+        /// BB36: makes <paramref name="ground"/> permanent (a save the player made, or a loaded save's settled ground). Taking
+        /// a piece away from now on leaves what this holds, and the trees <paramref name="lanes"/> reach stay cut. Changes no edits.
+        /// </summary>
+        public void Settle(TerrainEdits ground, IReadOnlyList<SettledLane> lanes = null)
+        {
+            lock (_gate)
+            {
+                _settled = ground ?? TerrainEdits.Empty;
+                _settledLanes = lanes ?? Array.Empty<SettledLane>();
+            }
+        }
+
+        volatile IReadOnlyList<SettledLane> _settledLanes = Array.Empty<SettledLane>();
+
+        /// <summary>BB36: the lifts' chair lanes settled with the ground (CL-10: their trees stay cut).</summary>
+        public IReadOnlyList<SettledLane> SettledLanes => _settledLanes;
+
         /// <summary>
         /// Called on the folding thread as each piece starts (true) and finishes (false) grading, with its key and phase
         /// (task P3-11: the edit bench's split of a preview; nothing here times anything).
@@ -506,13 +534,16 @@ namespace MountainPlanner.Domain.Design
             int g = 0;
             var work = new SortedDictionary<EditTileKey, TerrainEditTile.Builder>();
             var claims = new Dictionary<EditTileKey, ulong[]>();
+            var written = new Dictionary<EditTileKey, ulong[]>();   // BB36: points some piece set, over the settled ground
+            var settled = _settled;
             var foreignTiles = new Dictionary<EditTileKey, TerrainEditTile>();
             void Open(EditTileKey t)
             {
                 work[t] = new TerrainEditTile.Builder(t);
                 claims[t] = new ulong[EditTileKey.Count / 64];
+                written[t] = new ulong[EditTileKey.Count / 64];
                 tiles.Add(t);
-                if (foreign) foreignTiles[t] = Foreign(committed, t, cache);
+                if (foreign) foreignTiles[t] = Foreign(committed, t, cache, settled);
             }
             foreach (var t in new List<EditTileKey>(tiles)) Open(t);
             Stage?.Invoke("open");
@@ -540,7 +571,7 @@ namespace MountainPlanner.Domain.Design
                     foreach (var t in it.Tiles)
                         if (!work.ContainsKey(t)) { Open(t); fresh.Add(t); stale.Add(t); }
                     foreach (var t in fresh)
-                        foreach (var (pi, pw) in done) Lay(pi, pw, t, work, claims);
+                        foreach (var (pi, pw) in done) Lay(pi, pw, t, work, claims, written);
                     if (stale.Count > 0)
                     {
                         var built = new List<TerrainEditTile>(stale.Count);
@@ -560,15 +591,16 @@ namespace MountainPlanner.Domain.Design
                 }
                 else writes = known.Writes;
                 foreach (var t in writes.Tiles)
-                    if (work.ContainsKey(t)) { Lay(it, writes, t, work, claims); stale.Add(t); }
+                    if (work.ContainsKey(t)) { Lay(it, writes, t, work, claims, written); stale.Add(t); }
                 done.Add((it, writes));
             }
             Stage?.Invoke("fold");
             var result = new List<TerrainEditTile>(work.Count);
             foreach (var kv in work)
             {
-                if (foreignTiles.TryGetValue(kv.Key, out var f) && f != null) LayForeign(f, kv.Value);
-                result.Add(kv.Value.Build());
+                var builder = settled.TryGet(kv.Key, out var floor) && !floor.IsEmpty ? OverSettled(floor, kv.Value.Build(), written[kv.Key]) : kv.Value;
+                if (foreignTiles.TryGetValue(kv.Key, out var f) && f != null) LayForeign(f, builder);
+                result.Add(builder.Build());
             }
             var all = committed.With(result);
             Stage?.Invoke("with");
@@ -579,12 +611,13 @@ namespace MountainPlanner.Domain.Design
         /// The committed tile's changes that no remembered piece explains: heights on points none claims, cleared cells none
         /// clears. Null when there are none.
         /// </summary>
-        static TerrainEditTile Foreign(TerrainEdits committed, EditTileKey key, Dictionary<ulong, Entry> cache)
+        static TerrainEditTile Foreign(TerrainEdits committed, EditTileKey key, Dictionary<ulong, Entry> cache, TerrainEdits settled)
         {
             if (!committed.TryGet(key, out var tile) || tile.IsEmpty) return null;
             var claimed = new ulong[EditTileKey.Count / 64];
             var clears = new ulong[EditTileKey.Count / 64];
             foreach (var e in cache.Values) { e.Writes.OrClaims(key, claimed); e.Writes.OrClears(key, clears); }
+            settled.TryGet(key, out var floor);   // BB36: what the settled ground holds is explained by it
             TerrainEditTile.Builder b = null;
             for (int j = 0; j < EditTileKey.Side; j++)
                 for (int i = 0; i < EditTileKey.Side; i++)
@@ -592,8 +625,8 @@ namespace MountainPlanner.Domain.Design
                     int at = j * EditTileKey.Side + i;
                     ulong bit = 1UL << (at & 63);
                     int d = tile.DeltaMm(i, j);
-                    if (d != 0 && (claimed[at >> 6] & bit) == 0) (b = b ?? new TerrainEditTile.Builder(key)).SetDeltaMm(i, j, d);
-                    if (tile.IsCleared(i, j) && (clears[at >> 6] & bit) == 0) (b = b ?? new TerrainEditTile.Builder(key)).SetCleared(i, j, true);
+                    if (d != 0 && (claimed[at >> 6] & bit) == 0 && (floor == null || floor.DeltaMm(i, j) != d)) (b = b ?? new TerrainEditTile.Builder(key)).SetDeltaMm(i, j, d);
+                    if (tile.IsCleared(i, j) && (clears[at >> 6] & bit) == 0 && (floor == null || !floor.IsCleared(i, j))) (b = b ?? new TerrainEditTile.Builder(key)).SetCleared(i, j, true);
                 }
             return b?.Build();
         }
@@ -610,10 +643,28 @@ namespace MountainPlanner.Domain.Design
         }
 
         static void Lay(IEarthworkItem item, EarthworkWrites writes, EditTileKey tile, SortedDictionary<EditTileKey, TerrainEditTile.Builder> work,
-                        Dictionary<EditTileKey, ulong[]> claims)
+                        Dictionary<EditTileKey, ulong[]> claims, Dictionary<EditTileKey, ulong[]> written)
         {
             writes.ApplyTo(work[tile]);
             if (item.Phase == 0) writes.OrClaims(tile, claims[tile]);
+            writes.OrWritten(tile, written[tile]);
+        }
+
+        /// <summary>
+        /// BB36: a rebuilt tile over the settled ground: the settled heights wherever no piece set one, the pieces' heights
+        /// where they did, and every cell either cleared (clearing is never undone).
+        /// </summary>
+        static TerrainEditTile.Builder OverSettled(TerrainEditTile floor, TerrainEditTile laid, ulong[] written)
+        {
+            var b = floor.Edit();
+            for (int at = 0; at < EditTileKey.Count; at++)
+                if ((written[at >> 6] & (1UL << (at & 63))) != 0) b.SetDeltaMm(at % EditTileKey.Side, at / EditTileKey.Side, laid.DeltaMm(at % EditTileKey.Side, at / EditTileKey.Side));
+            for (int w = 0; w < TerrainEditTile.ClearingWords; w++)
+            {
+                ulong bits = laid.ClearingWord(w) | floor.ClearingWord(w);
+                if (bits != 0) b.SetClearingWord(w, bits);
+            }
+            return b;
         }
     }
 }

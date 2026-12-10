@@ -531,6 +531,91 @@ namespace MountainPlanner.Tests
             Assert.That(h.Terrain.IsEmpty, Is.True, "no edits left");
         }
 
+        // ---- BB36: built ground is permanent once the player saves ----
+
+        // The player's save: the current ground settles in the fold and the history (what OpenDesign does on Save).
+        static void Save(DesignHistory h, DesignEarthwork work)
+        {
+            h.Settle();
+            work.Settle(h.Settled, h.SettledLanes);
+            h.Rebase = (doc, current) =>
+            {
+                var r = work.Rebuild(doc, current);
+                work.Accept(r);
+                return r.Edits;
+            };
+        }
+
+        [Test]
+        public void BB36_ASavedTrailsGroundAndTreesStayWhenItIsDeleted()
+        {
+            var g = new Rolling();
+            var (h, work) = Session(g);
+            var id = Add(h, work, Strip(100, (0, 0), (10, -300)), M(0, 0), M(10, -300));
+            var built = h.Terrain;
+            Save(h, work);
+            Commit(h, work, new DeleteTrail(h.Revision, id));
+            Assert.That(h.Document.Trails.Count, Is.EqualTo(0));
+            Assert.That(Same(h.Terrain, built), Is.True, "the bench and the clearing stay");
+        }
+
+        [Test]
+        public void BB36_WorkSinceTheSaveStillRollsBack()
+        {
+            var g = new Rolling();
+            var (h, work) = Session(g);
+            Add(h, work, Strip(100, (0, 0), (10, -300)), M(0, 0), M(10, -300));
+            var saved = h.Terrain;
+            Save(h, work);
+            var later = Add(h, work, Strip(80, (-120, -80), (140, -220)), M(-120, -80), M(140, -220));
+            Assert.That(Same(h.Terrain, saved), Is.False);
+            Commit(h, work, new DeleteTrail(h.Revision, later));
+            Assert.That(Same(h.Terrain, saved), Is.True, "a trail built since the save gives its ground back");
+        }
+
+        [Test]
+        public void BB36_UndoPastASaveTakesTheWorkAndLeavesTheGround()
+        {
+            var g = new Rolling();
+            var (h, work) = Session(g);
+            Add(h, work, Strip(100, (0, 0), (10, -300)), M(0, 0), M(10, -300));
+            var first = h.Terrain;
+            Save(h, work);
+            Add(h, work, Strip(80, (-120, -80), (140, -220)), M(-120, -80), M(140, -220));
+            h.Undo();
+            Assert.That(Same(h.Terrain, first), Is.True, "undo before the line restores as always");
+            h.Undo();
+            Assert.That(h.Document.Trails.Count, Is.EqualTo(0), "undo past the save takes the trail away");
+            Assert.That(Same(h.Terrain, first), Is.True, "but its ground and trees stay");
+            h.Redo();
+            Assert.That(h.Document.Trails.Count, Is.EqualTo(1));
+            Assert.That(Same(h.Terrain, first), Is.True, "redo puts the trail back on its own ground");
+            h.Redo();
+            Assert.That(h.Document.Trails.Count, Is.EqualTo(2));
+            Assert.That(Same(h.Terrain, Fresh(g, h.Document)), Is.True, "the second trail as built fresh over the first");
+        }
+
+        [Test]
+        public void BB36_NewWorkOverSettledGroundLiesOnTop()
+        {
+            var g = new Rolling();
+            var (h, work) = Session(g);
+            var a = Add(h, work, Strip(100, (0, 0), (0, -300)), M(0, 0), M(0, -300));
+            var bench = h.Terrain;
+            Save(h, work);
+            Commit(h, work, new DeleteTrail(h.Revision, a));
+            Add(h, work, Strip(100, (-150, -100), (150, -200)), M(-150, -100), M(150, -200));
+            var crossing = work.WritesOf(h.Document.Trails[0].Id.Value);
+            var fresh = Fresh(g, h.Document);   // the crossing trail alone, on untouched ground
+            int laid = 0, kept = 0;
+            for (int r = crossing.MinRow; r <= crossing.MaxRow; r++)
+                for (int c = crossing.MinColumn; c <= crossing.MaxColumn; c++)
+                    if (crossing.Writes(c, r, out _)) { Assert.That(h.Terrain.DeltaMmAt(c, r), Is.EqualTo(fresh.DeltaMmAt(c, r))); laid++; }
+                    else if (bench.DeltaMmAt(c, r) != 0) { Assert.That(h.Terrain.DeltaMmAt(c, r), Is.EqualTo(bench.DeltaMmAt(c, r))); kept++; }
+            Assert.That(laid, Is.GreaterThan(5000), "the new trail's own heights win where it sets them");
+            Assert.That(kept, Is.GreaterThan(100), "the old bench stays round it");
+        }
+
         [Test]
         public void TF10_AnOverlappingTrailKeepsOffTheEarlierOnesGround()
         {
