@@ -792,6 +792,30 @@ namespace MountainPlanner.Tests
             return w;
         }
 
+        /// <summary>
+        /// BB34 (owner, 2026-11-29): the Equipment page's Swing and Night boxes only changed while the clock ran. A pin is
+        /// applied at once while paused, so the next snapshot must show its crews at any hour: by day, in the evening, mid-night
+        /// with nothing to groom, and before dawn.
+        /// </summary>
+        [Test]
+        public void BB34_ACrewPinShowsAtOnceWhilePaused()
+        {
+            foreach (int hour in new[] { 12, 19, 23, 3 })
+            {
+                var w = Fleet(null, GroomerModel.S400);
+                To(w, hour);
+                foreach (var (swing, night) in new[] { (1, 0), (0, 1), (1, 1), (0, 0) })
+                {
+                    var g = w.GroomingPlan;
+                    w.ApplyNow(SimCommand.Of(SimCommandKind.SetGrooming, 0, new SimGrooming(g.Numbers, g.Models, g.Drives, g.Tillers,
+                        swing, night, g.DayPin, g.TrailIds, g.Settings, g.Priorities)));
+                    var v = View(w);
+                    Assert.That((v.Shifts[0] & 1) != 0, Is.EqualTo(swing == 1), $"{hour}:00, swing pinned to {swing}: the swing box");
+                    Assert.That((v.Shifts[0] & 2) != 0, Is.EqualTo(night == 1), $"{hour}:00, night pinned to {night}: the night box");
+                }
+            }
+        }
+
         [Test]
         public void GO05_AutoCrewsTheWinchGroomerForASteepPitchBeforeTheFleetsFirst()
         {

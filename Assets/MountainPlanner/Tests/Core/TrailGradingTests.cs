@@ -136,6 +136,61 @@ namespace MountainPlanner.Tests
             Assert.That(atIsland, Is.LessThan(-3.0 - 6), "west of the island, well clear of it");
         }
 
+        /// <summary>
+        /// BB33: a trail wide in one place and narrow at a bend came out with right-angle jogs and a short doubled-back
+        /// hairpin. One global smoothing window cut the narrow bend, some points fell back to the raw cell path and their
+        /// neighbours did not. The line must stay on the footprint and never turn back on itself, whatever the brushes.
+        /// </summary>
+        [Test]
+        public void BB33_TheCentrelineNeverDoublesBack()
+        {
+            var shapes = new List<(string name, TrailShape shape, (double x, double y) head, (double x, double y) tail)>
+            {
+                ("wide top, narrow dogleg", TrailShape.FromStrokes(null, new[]
+                {
+                    new Stroke(Ft(200), false, new[] { M(0, 0), M(0, -150) }),
+                    new Stroke(Ft(40), false, new[] { M(0, -150), M(60, -175), M(70, -330) }),
+                }), (0, 0), (70, -330)),
+                ("narrow S between wide ends", TrailShape.FromStrokes(null, new[]
+                {
+                    new Stroke(Ft(180), false, new[] { M(0, 0), M(0, -100) }),
+                    new Stroke(Ft(35), false, new[] { M(0, -100), M(-40, -140), M(30, -200), M(0, -240) }),
+                    new Stroke(Ft(180), false, new[] { M(0, -240), M(0, -360) }),
+                }), (0, 0), (0, -360)),
+                ("wide bowl into a right angle", TrailShape.FromStrokes(null, new[]
+                {
+                    new Stroke(Ft(250), false, new[] { M(0, 0), M(0, -120) }),
+                    new Stroke(Ft(50), false, new[] { M(0, -120), M(0, -200), M(150, -200) }),
+                }), (0, 0), (150, -200)),
+                ("diagonal neck", TrailShape.FromStrokes(null, new[]
+                {
+                    new Stroke(Ft(150), false, new[] { M(0, 0), M(40, -90) }),
+                    new Stroke(Ft(30), false, new[] { M(40, -90), M(110, -160) }),
+                    new Stroke(Ft(150), false, new[] { M(110, -160), M(130, -300) }),
+                }), (0, 0), (130, -300)),
+            };
+            foreach (var (name, shape, head, tail) in shapes)
+            {
+                var fp = Footprint(shape);
+                Site.PointOf(M(head.x, head.y), out double hx, out double hy);
+                Site.PointOf(M(tail.x, tail.y), out double tx, out double ty);
+                var line = TrailCentreline.Find(fp, hx, hy, tx, ty);
+                Assert.That(line.Found, Is.True, name);
+                var p = line.Points;
+                int n = p.Length / 2;
+                for (int k = 0; k < n; k++)
+                    Assert.That(fp.ContainsAt(p[2 * k], p[2 * k + 1]), Is.True, $"{name}: point {k} on the footprint");
+                for (int k = 1; k + 1 < n; k++)
+                {
+                    double ax = p[2 * k] - p[2 * k - 2], ay = p[2 * k + 1] - p[2 * k - 1];
+                    double bx = p[2 * k + 2] - p[2 * k], by = p[2 * k + 3] - p[2 * k + 1];
+                    double la = Math.Sqrt(ax * ax + ay * ay), lb = Math.Sqrt(bx * bx + by * by);
+                    double turn = Math.Acos(Math.Max(-1, Math.Min(1, (ax * bx + ay * by) / (la * lb)))) * 180 / Math.PI;
+                    Assert.That(turn, Is.LessThan(100), $"{name}: the line turns {turn:F0}° at point {k} of {n}");
+                }
+            }
+        }
+
         [Test]
         public void GR01_TheBenchIsStraightAcrossTheSectionAtTheSideSlopeCap()
         {

@@ -181,6 +181,8 @@ namespace MountainPlanner.Simulation
 
         /// <summary>The fleet (tests and the readout).</summary>
         internal int GroomerCount => _gCount;
+        /// <summary>The fleet and settings last applied (tests build the next command from it).</summary>
+        internal SimGrooming GroomingPlan => _gPlan;
         /// <summary>Tests: tonight's planned pieces of work (none between the morning and the next night's plan).</summary>
         internal int GroomPieceCount => _pCount;
 
@@ -282,6 +284,7 @@ namespace MountainPlanner.Simulation
             }
             if (!(c.Payload is SimGrooming g) || g.Problem() != null) return false;
             if (g.SameAs(_gPlan)) return true;
+            bool pinsMoved = g.SwingPin != _gPlan.SwingPin || g.NightPin != _gPlan.NightPin || g.DayPin != _gPlan.DayPin;
             // GO-01: who joined and who left, by number.
             for (int i = 0; i < _gCount; i++)
                 if (Array.IndexOf(g.Numbers, _gNumber[i]) < 0) Events.Add(Tick, SimEventType.GroomerSold, _gNumber[i], _gModel[i]);
@@ -303,6 +306,10 @@ namespace MountainPlanner.Simulation
             MapGroomSettings();
             // A groomer sold mid-night leaves its pieces: their tasks are planned again at once from now.
             if (_kCount > 0 && _gLastAbs != long.MinValue) ReplanNow((int)Math.Min(int.MaxValue, _gLastAbs));
+            // BB34: a crew pin shows at once, also when the planned shifts have no work left (the night's done by 3 AM):
+            // nothing to schedule, but the shifts' crews follow the pins.
+            else if (pinsMoved && _gNight >= 0) DecideCrews(dayShift: false);
+            else if (pinsMoved && _gShiftEnd[2] > _gShiftStart[2]) DecideCrews(dayShift: true);
             return true;
         }
 
