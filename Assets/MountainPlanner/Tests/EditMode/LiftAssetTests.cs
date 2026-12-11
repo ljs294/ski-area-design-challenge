@@ -29,7 +29,7 @@ namespace MountainPlanner.Tests
         const float Mm = 0.001f;
         /// <summary>Our makers' code names, as asset id prefixes (decision LP3).</summary>
         static readonly string[] Makers = { "sessellift_fgq4_", "sessellift_fgd2_", "sessellift_fgt3_", "sessellift_d6_", "sessellift_d4_", "sessellift_g8_", "sessellift_stern", "sle_",
-            "monta_fg4_", "monta_fg3_", "monta_fg2_", "monta_tbar_", "chairworks_chair_", "glidepath_carpet", "cse_super_lynx_" };
+            "monta_fg4_", "monta_fg3_", "monta_fg2_", "monta_tbar_", "chairworks_chair_", "glidepath_carpet", "cse_super_lynx_", "skogkatt_" };
         /// <summary>A carpet module's belt top above its origin at grade (glidepath_carpet.json section.beltTop).</summary>
         const float CarpetBelt = 0.35f;
 
@@ -40,7 +40,7 @@ namespace MountainPlanner.Tests
             public KindBudget surface_terminal; public KindBudget surface_tower_head; public KindBudget surface_mast; public KindBudget surface_base;
             public KindBudget surface_hut; public KindBudget surface_carrier;
             public KindBudget carpet_segment; public KindBudget carpet_station; public KindBudget carpet_gallery; public KindBudget carrier_cabin;
-            public KindBudget fangun; }
+            public KindBudget fangun; public KindBudget groomer; }
         [Serializable] sealed class Common { public float ropeElevation; public float lineGauge; }
         [Serializable] sealed class Spec { public Common common; }
 
@@ -90,6 +90,7 @@ namespace MountainPlanner.Tests
             "carpet_gallery" => b.carpet_gallery,
             "carrier_cabin" => b.carrier_cabin,
             "fangun" => b.fangun,
+            "groomer" => b.groomer,
             _ => throw new ArgumentException(kind),
         };
 
@@ -236,6 +237,7 @@ namespace MountainPlanner.Tests
             if (rig.Kind == "surface_hut") Assert.Ignore("The operator hut carries no rope.");
             if (rig.Kind == "snowgun" || rig.Kind == "fangun") Assert.Ignore("Snow guns carry no rope.");
             if (rig.Kind == "terminal_footing") Assert.Ignore("A terminal's footing carries no rope.");
+            if (rig.Kind == "groomer") Assert.Ignore("A groomer carries no rope.");
             if (rig.Kind.StartsWith("carpet_", StringComparison.Ordinal)) Assert.Ignore("A magic carpet carries no rope.");
             var common = LoadSpec(prefab.name).common;
             if (rig.Kind == "tower_head" || rig.Kind == "tower_head_wide" || rig.Kind == "surface_tower_head")
@@ -307,7 +309,9 @@ namespace MountainPlanner.Tests
                 Assert.That(swatch.Count, Is.EqualTo(mesh.vertexCount), $"{filter.name} UV2 (palette)");
                 Assert.That(mesh.colors.Length, Is.EqualTo(mesh.vertexCount), $"{filter.name} vertex colour (AO)");
                 // snow capacity 0-1; livery mask 0-1 (the primary colour), up to 2 for the accent (LT41: the carpet's glass)
-                Assert.That(data.All(d => d.x >= 0 && d.x <= 1 && d.y >= 0 && d.y <= 2), $"{filter.name} data out of range");
+                // a groomer's lenses carry the shader's lens marks instead: 5 (glows in its own colour) and 6 (flashes)
+                bool lenses = prefab.GetComponent<LiftRig>().Kind == "groomer";
+                Assert.That(data.All(d => d.x >= 0 && d.x <= 1 && d.y >= 0 && (d.y <= 2 || lenses && (d.y == 5 || d.y == 6))), $"{filter.name} data out of range");
             }
         }
 

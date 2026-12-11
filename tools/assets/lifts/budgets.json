@@ -224,5 +224,16 @@
     ],
     "shadowLods": 1,
     "crossFade": false
+    },
+  "groomer": {
+    "_about": "A snow groomer, whole: hull, cab, tracks, blade, tiller and (the winch machine) its winch, summed (task 4.33, build 4; the owner's Gate 1 approval 2026-12-09 PT; LOD0 raised from 25,000 for the Gate 2 detail pass, inside the owner's 25,000 to 45,000). About one per run being groomed, seen from the tycoon camera.",
+    "lods": [
+      {"lod": 0, "maxTris": 32000, "untilM": 20},
+      {"lod": 1, "maxTris": 6000, "untilM": 60},
+      {"lod": 2, "maxTris": 900, "untilM": 250},
+      {"lod": 3, "maxTris": 100, "untilM": 1000}
+    ],
+    "shadowLods": 1,
+    "crossFade": false
   }
 }

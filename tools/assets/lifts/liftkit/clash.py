@@ -108,6 +108,9 @@ def sweep(a, limit=60.0, step=1.0, tol=0.1, flush=0.001):
         if export.spins(name, piv):
             result[name] = {"range": [-180.0, 180.0], "by": ["spins", "spins"]}
             continue
+        if piv.get("limits"):   # opt-in: measured stops (a groomer's blade and tiller), nothing to sweep for
+            result[name] = {"range": list(piv["limits"]), "by": ["measured stop", "measured stop"]}
+            continue
         if piv.get("plumb") or piv.get("follow") or piv.get("aim") or piv.get("flex"):   # turned by the game to hang plumb,
             # to follow its train or to point at another part (a fan gun's tilt spring at the head's lug), or re-shaped by
             # it (a fan gun tower's free hose): no range

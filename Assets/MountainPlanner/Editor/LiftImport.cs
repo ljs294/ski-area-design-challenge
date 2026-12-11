@@ -108,7 +108,19 @@ namespace MountainPlanner.Editor
                 // the clearer glass (the carpet's gallery, owner C17): the same glass, less opaque face-on
                 ["LiftGlassClear"] = MakeMaterial("LiftGlassClear", shader, palette, trim, true, GlassClearAlpha),
                 ["LiftChair"] = MakeMaterial("LiftChair", shader, palette, chairDetail != null ? chairDetail : trim, false),
+                // a tracked machine's grouser bars (task 4.33 build 4): the structure material with the track's roll on
+                ["LiftTrack"] = Rolling(MakeMaterial("LiftTrack", shader, palette, trim, false)),
             };
+        }
+
+        /// <summary>LiftStructure.shader's _TRACK_ROLL: each bar's vertices slide and turn toward the next bar's place.</summary>
+        public const string TrackRollKeyword = "_TRACK_ROLL";
+
+        static Material Rolling(Material m)
+        {
+            m.EnableKeyword(TrackRollKeyword);
+            EditorUtility.SetDirty(m);
+            return m;
         }
 
         /// <summary>LiftGlass's face-on opacity (LiftStructure.shader's default) and LiftGlassClear's.</summary>
@@ -250,6 +262,16 @@ namespace MountainPlanner.Editor
                 .Where(p => p.Value.Type == JTokenType.Integer || p.Value.Type == JTokenType.Float).ToList() ?? new List<JProperty>();
             rig.DimNames = dims.Select(p => p.Name).ToArray();
             rig.DimValues = dims.Select(p => (float)p.Value).ToArray();
+            // task 4.33 build 4: the socket each aimed part points at (a groomer's rams), and the build's number tables
+            var socketNames = ((JObject)info["sockets"]).Properties().Select(s => s.Name).ToList();
+            rig.PivotAimsAt = pivots.Select(p =>
+            {
+                if (p.Value["aimAt"]?.Type != JTokenType.String) return -1;
+                int at = socketNames.IndexOf((string)p.Value["aimAt"]);
+                return at >= 0 ? at : throw new System.InvalidOperationException($"{id}: pivot {p.Name} aims at unknown socket {p.Value["aimAt"]}");
+            }).ToArray();
+            rig.Tables = (info["tables"] as JObject)?.Properties()
+                .Select(p => new LiftTable { Name = p.Name, Values = ((JArray)p.Value).Select(v => (float)v).ToArray() }).ToArray() ?? new LiftTable[0];
             // The FBX carries the pivots flat (Blender's FBX export misplaces a third level of nesting); nest them here,
             // keeping their places, so turning a pivot carries everything under it.
             for (int i = 0; i < pivots.Count; i++)

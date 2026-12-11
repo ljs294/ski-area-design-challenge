@@ -10,6 +10,14 @@ namespace MountainPlanner.World.Lifts
         public Vector3[] Points;
     }
 
+    /// <summary>One of a lift asset's number tables (<see cref="LiftRig.Tables"/>).</summary>
+    [System.Serializable]
+    public struct LiftTable
+    {
+        public string Name;
+        public float[] Values;
+    }
+
     /// <summary>
     /// One head of a fixed-grip terminal (<see cref="LiftRig.Heads"/>): the player chooses which end of the lift drives,
     /// so every fixed-grip terminal carries a head for each end, and a top head comes with a 4, 6 or 8 sheave row for a
@@ -97,6 +105,26 @@ namespace MountainPlanner.World.Lifts
         /// by name (<see cref="Dim"/>): a fan gun carriage's tilt range and rest (task 4.33). Null on older prefabs.</summary>
         public string[] DimNames;
         public float[] DimValues;
+        /// <summary>The socket each aimed part points at (lifts.json <c>aimAt</c>: a groomer's rams and links, task 4.33
+        /// build 4), as an index into <see cref="Sockets"/>, or -1 (indexed like Pivots). Null on older prefabs: nothing
+        /// is aimed by the rig's own data (the fan gun's spring is aimed by name).</summary>
+        public int[] PivotAimsAt;
+        /// <summary>The build's number tables by name (lifts.json <c>tables</c>, <see cref="Table"/>): a groomer's blade
+        /// linkage, the yoke's turn against the lift's. Null on older prefabs.</summary>
+        public LiftTable[] Tables;
+
+        /// <summary>The socket pivot <paramref name="i"/>'s part points at (<see cref="PivotAimsAt"/>), or null.</summary>
+        public Transform AimsAt(int i) =>
+            PivotAimsAt != null && i >= 0 && i < PivotAimsAt.Length && PivotAimsAt[i] >= 0 && PivotAimsAt[i] < Sockets.Length ? Sockets[PivotAimsAt[i]] : null;
+
+        /// <summary>One of the build's number tables (<see cref="Tables"/>), or null where the asset has none by that name.</summary>
+        public float[] Table(string name)
+        {
+            if (Tables == null) return null;
+            for (int i = 0; i < Tables.Length; i++)
+                if (string.Equals(Tables[i].Name, name, System.StringComparison.Ordinal)) return Tables[i].Values;
+            return null;
+        }
 
         /// <summary>True when pivot <paramref name="i"/>'s part spins freely (<see cref="PivotSpins"/>).</summary>
         public bool Spins(int i) => PivotSpins != null && i >= 0 && i < PivotSpins.Length && PivotSpins[i];

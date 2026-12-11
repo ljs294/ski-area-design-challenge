@@ -15,6 +15,8 @@ from mathutils import Vector, geometry
 from . import frame, palette, textures
 
 STRUCTURE, GLASS = 0, 1
+TRACK = 3           # a tracked machine's grouser bars (LiftTrack: the structure material with the track's roll switched on,
+                    # task 4.33 build 4); only an asset that uses it gets the slot, as with the clearer glass
 GLASS_CLEAR = 2     # the clearer glass (LiftGlassClear, 45 % face-on; the carpet's gallery, owner C17): an asset gets this
                     # third material slot only when it uses it, so every other asset keeps its two
 TILE_SPAN = 256.0   # UV0.x = tile * TILE_SPAN + metres; the shader splits it back (LiftStructure.shader)
@@ -92,6 +94,10 @@ class MeshBuilder:
         self.uv0 = []            # per face: list of (u, v) per corner
         self.tags = []           # per face: the moving part it belongs to (None: the body), see grouped()
         self.group = None        # the tag new faces get
+        # A track's roll (task 4.33 build 4), per vertex or None: (du, dw, turn), the slide in metres (lift frame,
+        # along the line and up) and the turn in radians (from u toward w) that carry the vertex to its place one bar
+        # further round the track. None here: no vertex rolls, and the mesh gets no roll layers (every other asset).
+        self.roll = None
 
     @contextlib.contextmanager
     def grouped(self, tag):
@@ -131,8 +137,22 @@ class MeshBuilder:
         self.tags.append(self.group)
         return len(self.faces) - 1
 
+    def set_roll(self, first, step):
+        """Vertices from index `first` on roll by step(u, v, w) -> (du, dw, turn), given each one's place (lift frame)."""
+        if self.roll is None:
+            self.roll = []
+        self.roll += [None] * (len(self.verts) - len(self.roll))
+        for i in range(first, len(self.verts)):
+            self.roll[i] = tuple(step(frame.lift(self.verts[i])))
+
+    def _roll_of(self, count=None):
+        n = len(self.verts) if count is None else count
+        return (list(self.roll) + [None] * n)[:n] if self.roll is not None else [None] * n
+
     def merge(self, other):
         off = len(self.verts)
+        if self.roll is not None or other.roll is not None:
+            self.roll = self._roll_of(off) + other._roll_of()
         self.verts.extend(v.copy() for v in other.verts)
         self.faces.extend(tuple(i + off for i in f) for f in other.faces)
         self.style.extend(other.style)
@@ -144,6 +164,7 @@ class MeshBuilder:
         """A copy with only the faces whose tag passes keep(tag) (vertices kept whole; unused ones are harmless)."""
         m = MeshBuilder()
         m.verts = [v.copy() for v in self.verts]
+        m.roll = None if self.roll is None else self._roll_of()
         for fi, f in enumerate(self.faces):
             if keep(self.tags[fi]):
                 m.faces.append(f)
@@ -216,6 +237,8 @@ class MeshBuilder:
                 if i not in remap:
                     remap[i] = len(mb.verts)
                     mb.verts.append(self.verts[i].copy())
+                    if self.roll is not None and i < len(self.roll) and self.roll[i] is not None:
+                        mb.roll = mb._roll_of(len(mb.verts) - 1) + [self.roll[i]]
                 idx.append(remap[i])
             mb.faces.append(tuple(idx))
             mb.style.append(self.style[fi])
@@ -251,6 +274,9 @@ class MeshBuilder:
             h.update(f"{s.cls}{s.snow:.3f}{s.livery:.1f}{s.slot}{int(s.smooth)}{s.trim}".encode())
             if s.group is not None:   # only grouped faces add to it, so ungrouped assets keep their digests
                 h.update(f"g{s.group}/{s.crease:g}".encode())
+        if self.roll is not None:   # only a rolling track adds to it
+            for r in self._roll_of():
+                h.update(struct.pack("<3i", *(round(c * 1e5) for c in (r or (0.0, 0.0, 0.0)))))
         return h.hexdigest()
 
     def corner_normals(self):
@@ -314,6 +340,12 @@ class MeshBuilder:
         data.data.foreach_set("uv", [c for fi, k in corners for c in (self.style[fi].snow, self.style[fi].livery)])
         pal = mesh.uv_layers.new(name="Palette")
         pal.data.foreach_set("uv", [c for fi, k in corners for c in palette.swatch_uv(self.style[fi].cls)])
+        if self.roll is not None:   # UV3 the slide, UV4.x the turn (LiftStructure.shader's _TRACK_ROLL)
+            roll = [r or (0.0, 0.0, 0.0) for r in self._roll_of()]
+            slide = mesh.uv_layers.new(name="Roll")
+            slide.data.foreach_set("uv", [c for fi, k in corners for c in roll[self.faces[fi][k]][:2]])
+            turn = mesh.uv_layers.new(name="RollTurn")
+            turn.data.foreach_set("uv", [c for fi, k in corners for c in (roll[self.faces[fi][k]][2], 0.0)])
         mesh.uv_layers.active_index = 0
         col = mesh.color_attributes.new(name="AO", type="FLOAT_COLOR", domain="CORNER")
         col.data.foreach_set("color", [1.0] * (4 * len(corners)))

@@ -50,6 +50,12 @@ CLASSES = [
     ("gloss_black", "#161719", 0, 0.78),
     # the fan gun tower's insulated water hose (task 4.33, build 3): bright blue, as photographed
     ("hose_blue", "#3B82D0", 0, 0.30),
+    # the Skogkatt 800 groomer (task 4.33, build 4): the warm charcoal of its hull, deck, blade and tiller, and its
+    # cab glazing, drawn opaque (no cab interior). Its red is the livery (mask 1), red until players pick colours
+    ("groomer_charcoal", "#2B2927", 0, 0.35),
+    ("groomer_glass", "#1A2C40", 0, 0.90),
+    ("lens_amber", "#F07A12", 0, 0.85),         # its beacons' amber lenses
+    ("lens_red", "#E2231A", 0, 0.85),           # its tail lamps' red lenses
 ]
 INDEX = {name: i for i, (name, *_) in enumerate(CLASSES)}
 

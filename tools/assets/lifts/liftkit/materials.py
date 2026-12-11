@@ -95,7 +95,9 @@ def make(name, palette_img, livery_rgb=(0.72, 0.12, 0.09), snow=0.0, glass=False
     livery.inputs["B"].default_value = (*linear(livery_rgb), 1.0)
     # the shader's two lerps (LT41): mask 1 takes the livery, 2 the accent; for masks 0-1 the factor is Data.y as before
     to_accent = math("SUBTRACT", sep.outputs["Y"], 1.0, clamp=True)
-    L(math("SUBTRACT", math("MINIMUM", sep.outputs["Y"], 1.0), to_accent), livery.inputs["Factor"])
+    # marks above 2 are lenses and windows (3 to 6: they glow in the game, LiftStructure.shader) and keep their swatch
+    paint = math("LESS_THAN", sep.outputs["Y"], 2.5)
+    L(math("MULTIPLY", math("SUBTRACT", math("MINIMUM", sep.outputs["Y"], 1.0), to_accent), paint), livery.inputs["Factor"])
     base = tex.outputs["Color"]
     cavity = None
     if detail_img is not None:   # detail atlas, sampled like LiftStructure.shader: tile in UV0.x's integer part

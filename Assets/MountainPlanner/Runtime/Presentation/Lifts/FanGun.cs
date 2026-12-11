@@ -85,25 +85,7 @@ namespace MountainPlanner.Presentation.Lifts
             head.transform.localPosition = parent.InverseTransformPoint(socket.position);
             head.transform.localRotation = Quaternion.identity;
             // one LODGroup for the whole gun: the mount's, so it switches at the distances its import set
-            // (the head's own group goes first: a renderer handed to a second group while its first still holds it is
-            // let go when the first is destroyed, and then draws at every distance: every level at once, owner 2026-11-30)
-            var into = mount.GetComponent<LODGroup>();
-            var from = head.GetComponent<LODGroup>();
-            var extra = from != null ? from.GetLODs() : null;
-            if (from != null) Object.DestroyImmediate(from);
-            if (into != null && extra != null)
-            {
-                var lods = into.GetLODs();
-                for (int i = 0; i < lods.Length && extra.Length > 0; i++)
-                {
-                    var more = extra[Mathf.Min(i, extra.Length - 1)].renderers;
-                    var all = new Renderer[lods[i].renderers.Length + more.Length];
-                    lods[i].renderers.CopyTo(all, 0);
-                    more.CopyTo(all, lods[i].renderers.Length);
-                    lods[i].renderers = all;
-                }
-                into.SetLODs(lods);
-            }
+            LiftLods.Merge(mount, head);
             var gun = mount.AddComponent<FanGun>();
             gun.Init(mountRig, head.GetComponent<LiftRig>());
             return gun;

@@ -24,13 +24,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "assets"))
 from liftkit import ao, clash, export, fit, frame, gauge, materials, palette, swap, textures  # noqa: E402
-from liftkit.mesh import GLASS_CLEAR  # noqa: E402
+from liftkit.mesh import GLASS_CLEAR, TRACK  # noqa: E402
 
 MODULES = {"drive": "drive_terminal", "return": "return_terminal", "chair": "chair", "sle_ground_gun": "sle_ground_gun",
            "cse_super_lynx_head": "cse_super_lynx_head",   # the fan gun's barrel head (task 4.33)
            "cse_super_lynx_carriage": "cse_super_lynx_carriage",   # its wheeled carriage, with the shared equipment
            "cse_super_lynx_tower": "cse_super_lynx_tower",   # its platform tower (build 3), with the same equipment
            "cse_super_lynx_head_tower": "cse_super_lynx_head_tower",   # the head's tower version: its hose on down the mast
+           "skogkatt_800": "skogkatt_800", "skogkatt_800_winch": "skogkatt_800_winch",   # the groomer (task 4.33, build 4): hull, cab, tracks
            "terminal_footing": "terminal_footing",
            "monta_drive": "monta_drive", "monta_return": "monta_return", "monta_return_bottom": "monta_return_bottom",
            # name -> (module, variant): the stick gun's lance in feet of pipe
@@ -82,6 +83,7 @@ STERN = ("stern4_drive", "stern4_return")
 D6 = ("d6_drive", "d6_return", "d6_chair") + tuple(f"d6_tower_{h}" for h in ("s4", "s6", "s10", "b10", "d10", "c8"))
 G8 = ("g8_cabin",)
 CSE = ("cse_super_lynx_head", "cse_super_lynx_carriage", "cse_super_lynx_tower", "cse_super_lynx_head_tower")   # the fan gun (task 4.33): head and mounts
+CAT = ("skogkatt_800", "skogkatt_800_winch")   # the groomer and its winch (task 4.33, build 4)
 # the Monta T-bar (surface lifts): towers (assets/tbar.py), terminals and carriers; ids monta_tbar_<name>
 MODULES.update({f"monta_tbar_{v}": ("tbar", v) for v in ("tower_s4", "tower_s6", "tower_d4", "mast", "base")})
 MODULES.update({"monta_tbar_drive": ("tbar_terminal", "drive"), "monta_tbar_return": ("tbar_terminal", "return"),
@@ -100,7 +102,7 @@ CARPET2.update({f"glidepath_carpet2_{v}": ("carpet_station", "glidepath_carpet2.
 CARPET = tuple(k for k in MODULES if k.startswith("glidepath_carpet_")) + tuple(CARPET2)
 ALL = ("drive,return,terminal_footing,chair," + ",".join(TOWER) + "," + ",".join(SLE) + "," + ",".join(MONTA) + "," + ",".join(CHAIRWORKS)
        + "," + ",".join(D6) + "," + ",".join(G8) + "," + ",".join(STERN) + "," + ",".join(OVERLAY) + "," + ",".join(TBAR) + "," + ",".join(CARPET)
-       + "," + ",".join(CSE))
+       + "," + ",".join(CSE) + "," + ",".join(CAT))
 OVERLAY.update(CARPET2)
 
 
@@ -232,7 +234,8 @@ def check_asset(kind, assets, report, budgets, spec, split=None):
 
 # A thing built from several assets whose budget is for the whole of it: the assets drawn together, by id. A fan gun
 # is its head on one mount (task 4.33): the carriage or the tower.
-WHOLES = {"fangun": [("cse_super_lynx_head", "cse_super_lynx_carriage"), ("cse_super_lynx_head_tower", "cse_super_lynx_tower")]}
+WHOLES = {"fangun": [("cse_super_lynx_head", "cse_super_lynx_carriage"), ("cse_super_lynx_head_tower", "cse_super_lynx_tower")],
+          "groomer": [("skogkatt_800", "skogkatt_800_winch")]}   # the winch machine: the groomer with its winch on its socket
 
 
 def whole_checks(built, budgets):
@@ -318,6 +321,7 @@ def main():
     glass_clear = materials.make(materials.GLASS_CLEAR, pal, glass=True, detail_img=trim,
                                  glass_alpha=materials.GLASS_CLEAR_ALPHA)   # owner C17: only assets that use it
     chair_mat = materials.make("LiftChair", pal, detail_img=trim, **look)
+    track_mat = materials.make("LiftTrack", pal, detail_img=trim, **look)   # a tracked machine's rolling bars (task 4.33)
 
     result, failures, built = {"stage": stage, "budgets": budgets, "assets": {}}, [], {}
     for name in names:
@@ -347,6 +351,8 @@ def main():
             mats = [chair_mat, glass]
         if uses_slot(assets, GLASS_CLEAR):   # a third slot only where it is used: every other FBX keeps its two
             mats = [mats[0], glass, glass_clear]   # the cabin's first slot stays the chairs' material
+        if uses_slot(assets, TRACK):   # a fourth slot only on a tracked machine (the groomer's grouser bars)
+            mats = [mats[0], glass, glass_clear, track_mat]
         objs, rep, split = export.make_objects(assets, mats, coll)
         sweep = sweep_heads(assets[0]) if assets[0].pivots else {}
         tiling = None
@@ -458,8 +464,10 @@ def main():
                            "axis": list(frame.unity(a0.pivots[k]["axis"])),
                            "parent": a0.pivots[k].get("parent"),
                            "hinge": export.hinged(a0, split, k),
-                           "range": stopped(sweep[k]["range"], a0.pivots[k].get("stop")),
-                           "rangeBy": sweep[k]["by"] if a0.pivots[k].get("stop") is None
+                           # "limits": a pivot whose stops are measured ones, not found by the sweep (a groomer's blade and tiller)
+                           "range": a0.pivots[k]["limits"] if a0.pivots[k].get("limits") else stopped(sweep[k]["range"], a0.pivots[k].get("stop")),
+                           "rangeBy": ["measured stop", "measured stop"] if a0.pivots[k].get("limits")
+                           else sweep[k]["by"] if a0.pivots[k].get("stop") is None
                            else [f"stop {a0.pivots[k]['stop']} deg" if abs(r) > a0.pivots[k]["stop"] else b
                                  for r, b in zip(sweep[k]["range"], sweep[k]["by"])],
                            # a part that hangs plumb: the game turns it back by its parents' turns (a walkway's hanger)
@@ -470,6 +478,8 @@ def main():
                            **({"spin": True} if a0.pivots[k].get("spin") else {}),
                            # a part the game points at another (a fan gun's tilt spring at the head's lug); opt-in, as spin
                            **({"aim": True} if a0.pivots[k].get("aim") else {}),
+                           # ... and the socket it points at, where the builder names it (a groomer's rams)
+                           **({"aimAt": a0.pivots[k]["aim_at"]} if a0.pivots[k].get("aim_at") else {}),
                            # a part the game re-shapes between two sockets (a fan gun tower's free hose); opt-in, as spin
                            **({"flex": True} if a0.pivots[k].get("flex") else {})}
                        for k in export.pivot_order(a0.pivots)},
@@ -478,6 +488,8 @@ def main():
             "sockets": {k: [round(x, 4) for x in frame.unity(p)] for k, p in a0.sockets.items()},
             # polylines the game follows (a detachable's station rail), when the asset has any
             "paths": {k: [[round(x, 4) for x in frame.unity(p)] for p in pts] for k, pts in getattr(a0, "paths", {}).items()},
+            # named number tables the game reads (a groomer's blade linkage), when the asset has any
+            **({"tables": getattr(a0, "tables")} if getattr(a0, "tables", None) else {}),
             "bounds": [[round(x, 3) for x in frame.unity(b)] for b in a0.body.bounds_lift()],
             "dims": a0.dims,
             # a fixed-grip terminal's two heads, one shown at a time (liftkit/swap.py): its pivots and sockets
