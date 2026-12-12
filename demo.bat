@@ -618,6 +618,10 @@ echo        place and narrow at a bend gets a smooth centreline, and the Swing a
 echo   Bug Bash 2, BB36: remove one trail, built ground stays once saved (save v21; rebuilds the game)
 echo    186 The stretch and saved-ground tests (.NET), then the game on a copy of your newest save: Remove takes out
 echo        only the trail you pick, and saved grading and clearing stay when a trail, lift or pond goes.
+echo   Bug Bash 2, grooming batch: BB41 BB42 BB54 BB55 BB57 BB58 BB102 (rebuilds the game)
+echo    187 The grooming tests (.NET), then the game on a copy of your newest save: the "piles keep this run closed"
+echo        warning under any order, no second push for a Light push's rise, the nightly till keeps 12 in, and a
+echo        trail made with Edit run grooms and pushes every run it holds part of.
 echo.
 echo     Q  Quit
 echo.
@@ -825,6 +829,7 @@ if /i "%CHOICE%"=="139" goto snowtab416
 if /i "%CHOICE%"=="183" goto push437
 if /i "%CHOICE%"=="185" goto bb2major
 if /i "%CHOICE%"=="186" goto bb36ground
+if /i "%CHOICE%"=="187" goto bb2groom
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3519,6 +3524,44 @@ echo   5. Build something, save the game, then remove it and undo past the save:
 pause
 start "" "%GAME%" -data "%BB36G%" -offline -continue
 :bb36groundend
+pause
+goto menu
+
+:bb2groom
+rem Bug Bash 2 grooming batch: BB54 warning from the trail's state, BB42 two pushes at once, BB55 worked snow is no pile, BB58 the till's floor.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, a few minutes): the piles warning under every order but Push; two trails pushed at once end
+echo   exactly as each pushed alone; a Light push's rise offers no second push; a till never leaves the snow it
+echo   works under 12 in; the narrowing run and the round end stay pinned.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~BB54|FullyQualifiedName~BB42|FullyQualifiedName~BB55|FullyQualifiedName~BB58|FullyQualifiedName~BB102" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "BB2GR=%LOCALAPPDATA%\SkiAreaDesignChallenge-bb2groom"
+if exist "%BB2GR%" rmdir /s /q "%BB2GR%"
+mkdir "%BB2GR%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-newest-save.ps1" -Scratch "%BB2GR%"
+set /p PICK=<"%BB2GR%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves has a simulation yet: save a game once the clock has run, then try again.
+if "%PICK%"=="none" goto bb2groomend
+echo.
+echo   A scratch copy of %PICK%: your own saves stay untouched. Then try:
+echo   1. Snowmaking: make a big pile on a thin closed trail. Grooming tab: set that trail to Skip, then Till.
+echo      Either way it still warns that deep snow keeps the run closed. Close a covered trail yourself: no warning.
+echo   2. Push that trail at Light and let it finish. The gentle rise it leaves no longer reads as deep snow and
+echo      offers no second push. A new pile up the run still does.
+echo   3. Push two trails side by side at the same time: both finish and neither undoes the other.
+echo   4. Let a few nights run on a groomed trail with fresh powder beside older snow: no groomed cell drops
+echo      under 12 in (the snow card's depth).
+echo   5. BB102: a trail you built with Edit run out of parts of other runs. Grooming tab: set it to Every night,
+echo      or Push it. Every run it holds part of is groomed or pushed, the parts you added included (whole runs:
+echo      a run another trail also holds is worked all the way down).
+pause
+start "" "%GAME%" -data "%BB2GR%" -offline -continue
+:bb2groomend
 pause
 goto menu
 

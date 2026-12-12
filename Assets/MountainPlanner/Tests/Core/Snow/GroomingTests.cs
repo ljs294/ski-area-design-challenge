@@ -146,6 +146,41 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>
+        /// Bug Bash 2, BB54 (review round 1, G12): "piles keep this run closed" was raised only under some settings: not
+        /// for a trail with a Skip or a Till order. It is told from the trail's own state now, whatever the order: the
+        /// same thin run with a fresh whale warns under each order but Push, and a run covered enough to open never does.
+        /// </summary>
+        [TestCase(GroomOrder.None)]
+        [TestCase(GroomOrder.Skip)]
+        [TestCase(GroomOrder.Till)]
+        [TestCase(GroomOrder.Push)]
+        public void BB54_ThePilesWarningIsToldWhateverTheOrder(GroomOrder order)
+        {
+            bool Warned(int seedMm, out GroomView v)
+            {
+                var w = TrailSnowWorldTests.World(seedMm, null, null, GuestFixture.OneDouble());
+                var layout = TrailSnowWorldTests.GroomedLayout(w);
+                w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0, layout));
+                TrailSnowWorldTests.Groomers(w, layout, 2, GroomerModel.S800W, GroomSetting.Autopilot);
+                w.JoinSnow();
+                To(w, 12);
+                TrailSnowWorldTests.Whale(w, 300_000, 330_000, 4);
+                w.RateTrailsNow();
+                if (order != GroomOrder.None)
+                    w.ApplyNow(SimCommand.Of(SimCommandKind.SetGrooming, 1, new SimGroomOrder(w.FineSnow.Layout.TrailId[0], order)));
+                To(w, 18);
+                v = View(w);
+                for (int i = 0; i < v.WarningCount; i++)
+                    if (v.WarningKind[i] == GroomWarningKind.WhalesBlockOpening && v.WarningTrail[i] == 0) return true;
+                return false;
+            }
+            bool thin = Warned(60, out var view);
+            Say($"[BB54] order {order}: thin run warned {thin}, job {view.Job[0]}, line {view.PushLine[0]} {view.PushLine[1]} {view.PushLine[2]}");
+            Assert.That(thin, Is.EqualTo(order != GroomOrder.Push), "warned under every order but Push");
+            Assert.That(Warned(600, out _), Is.False, "a run covered enough to open is not kept closed by its piles");
+        }
+
+        /// <summary>
         /// SN-23 v6 on a run that is already covered (the review pictures of 2026-12-03: three nights of "Push" and the
         /// piles still stood, because the piles were only evened when the whole push was finished, and a push longer than a
         /// night never was). Every hour of pushing lowers the piles: a push too long for one groomer's night has the pile
