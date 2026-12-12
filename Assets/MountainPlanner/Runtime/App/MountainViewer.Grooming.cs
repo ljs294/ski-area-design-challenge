@@ -83,7 +83,8 @@ namespace MountainPlanner.App
 
         /// <summary>
         /// The worker's grooming for <paramref name="doc"/>: its fleet (with the dev tool's), and each built run's grooming:
-        /// that of the shaped trail on the run's middle, else the run's own.
+        /// the most of every trail that holds part of it (BB102: a stretch Edit run gave another trail was groomed only by
+        /// the trail on the run's middle), else the run's own.
         /// </summary>
         internal static SimGrooming GroomingFor(DesignDocument doc, TrailSections sections, ITrailGeometry geometry)
         {
@@ -108,14 +109,7 @@ namespace MountainPlanner.App
 
         static TrailGrooming GroomingOn(DesignDocument doc, TrailSections sections, ITrailGeometry geometry, Trail run)
         {
-            if (sections != null)
-            {
-                int mid = geometry != null ? Math.Max(0, geometry.CentrelineLengthMm(run) / 2) : 0;
-                var seg = sections.SegmentAt(run.Id, mid);
-                var resolved = seg != null ? sections.TrailOf(seg) : sections.TrailOf(run.Id);
-                if (resolved?.Line != null && doc.FindLine(resolved.Line.Id) is TrailLine line) return line.Grooming;
-            }
-            return run.Grooming;
+            return TrailGrooming.OfRun(doc, sections, run);
         }
 
         static List<Groomer> _devGroomers;

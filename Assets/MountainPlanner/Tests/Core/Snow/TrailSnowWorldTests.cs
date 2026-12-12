@@ -431,7 +431,7 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>A run along a polyline (mm), its mask stamped from the same line, one segment on the network trail's edge.</summary>
-        static TrailSnowInput Line(SimWorld w, int width, params PointMm[] pts)
+        internal static TrailSnowInput Line(SimWorld w, int width, params PointMm[] pts)
         {
             var net = w.Design.Network;
             int edge = -1;
@@ -450,7 +450,7 @@ namespace MountainPlanner.Tests
             };
         }
 
-        static SimWorld LineWorld(int seedMm, params TrailSnowInput[] runs)
+        internal static SimWorld LineWorld(int seedMm, params TrailSnowInput[] runs)
         {
             var w = World(seedMm, null, design: GuestFixture.OneDouble());
             w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0,
@@ -913,6 +913,8 @@ namespace MountainPlanner.Tests
                 fine.Density[f] = (ushort)((long)fine.Swe[f] * 1000 * FineSnow.DensityOne / depth);
                 fine.Type[f] = (byte)SnowType.MM;
                 fine.Age[f] = 0;
+                // New gun snow on pushed snow takes its mark away, as a gun's landing does (SN-23 v9): a raw pile again.
+                fine.Flags[f] = (byte)(fine.Flags[f] & ~FineSnow.Pushed);
             }
         }
 

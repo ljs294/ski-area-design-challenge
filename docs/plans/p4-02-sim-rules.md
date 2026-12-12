@@ -876,6 +876,33 @@ density, so water and snow balance (SI-10).
     selection, and every 8 m cell's grade is kept (review round 1, P12: three levels in 0.2 to 0.5 ms for a run of
     31,744 fine cells; it was 1.4 to 4.2 ms a level).
   `TJ01` to `TJ10`, `TP07`, `TP09`, `TP10`, `TP11`.
+- **SN-23 v10, deep snow, worked snow and the till's floor (Bug Bash 2, BB41 BB54 BB55 BB57 BB58; owner
+  2026-12-10).** v9 stands, with these changes:
+  - **Deep snow gives, whatever made it (BB41).** v9's "only piles give" means any snow standing more than
+    `PushPileRiseMm` over the run's own level, gun pile or weather drift alike: the game keeps no record of which snow a
+    gun made, and the screens call both "deep snow". The run's own level still never gives.
+  - **Snow a push has worked is no pile once that push is over (BB55).** A cell marked `Pushed` gives nothing to a new
+    push and counts for no pile on the Grooming tab, so the gentle rise a Light push leaves is the nightly groom's to even
+    and does not offer a second push. Gun snow landing on it takes the mark away, as in v9. A push in hand that changes
+    level reads its own worked snow as it lies.
+  - **The till keeps the floor (BB58, review round 1 M6).** v2's pass evens water, so a dense cell beside light snow
+    was given less water than held it at the 12 in floor. A till never takes a cell it works under `GroomMinDepthMm`:
+    the cell keeps the water that holds the floor at its own density, and the packing stops at the floor (as a push's
+    does, D4). Every worked cell stood at the floor, so the trail's water stays exact.
+  - **Accepted and pinned (M7, M8):** the step where a run's round end stops (about 2 in in review round 1) and the
+    evening where a run narrows (12 in over 100 ft against 8 in in one pass then; 13.1 in either way since v9's wide
+    spread, after a Light push and a week of nights) stay, with a test that fails if either grows (over 14 in, over 3 in).
+  - **"Piles keep this run closed" (BB54, G12)** is told from the trail itself: closed by the snow board, a pile on it,
+    and a whole-run push would lay the line, whatever its setting, order or the night's weather; not for a trail in Push.
+  - **GO-05 stands for a push (BB57, M23):** a push chosen after the day shift waits for the night crew; the run is
+    ready by morning either way.
+  - **A run several trails hold is groomed whole (BB102, owner 2026-12-11).** The worker grooms and pushes by run, and a
+    run took the grooming of the trail on its middle, so a stretch Edit run gave another trail was never groomed or
+    pushed by that trail. Now a run is worked by the most of every trail that holds part of it (`TrailGrooming.Most`:
+    Every night, Unless snowing, Autopilot, When ordered, Never; the higher priority), and an order from the Grooming
+    tab goes to every run the trail holds part of. Such a run is groomed or pushed whole, the other trail's part too:
+    the owner's choice over working each stretch apart.
+  `BB42`, `BB54`, `BB55`, `BB58` tests (Core); `BB102` in `TrailLineTests`.
 - **SN-23 v8, a push has a level: Light, Medium or High (task 4.37, owner 2026-12-07: "more of a moving average approach
   to make it smoother ... users should be able to choose how aggressive their push is (and how much time and resources
   to put into it)"; approved 2026-12-07: "Looks correct.").** The level is the push's **reach** along the run:
