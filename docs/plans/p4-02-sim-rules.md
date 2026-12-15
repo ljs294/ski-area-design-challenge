@@ -1159,6 +1159,14 @@ density, so water and snow balance (SI-10).
     with the blade floating and the tiller down and turning; pushing with the blade down and angled and the tiller
     raised. A W machine working a pitch steeper than 70 % swings its boom up the hill (no rope is drawn).
   - Its lamps are on whenever it is not parked (the lenses glow at night).
+  - **Its lamps light the mountain at night.** The front floodlights throw one long, even pool up to about 40 m
+    ahead; the rear work lamps a short, wide one over the tiller. The light lies on snow, cliffs, trees, lift steel,
+    buildings and the machine itself, and tilts with the machine. It fades in with the building lamps at dusk and
+    is not there by day. No shadows; skiers, snow gun plumes and falling snow are not lit.
+  - **Its beacons flash twice a second**, each machine on its own beat, by day as well. At night each flash washes
+    the cab roof and about 12 m of snow in amber.
+  - A lit machine has a small glare from far away, as a building lamp has. A machine put on a far run has its lamps
+    dip for a blink.
   - At the depot each groomer has its own place: rows across the run centred on its line, 8 m apart, as many to a
     row as the run is wide there (six at most), the next row 12 m up the run, every machine facing down the run. (v1's dots took the next free place, so a
     drive ended at a different place from the one the dot then parked in.)

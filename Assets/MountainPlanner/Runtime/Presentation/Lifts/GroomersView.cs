@@ -97,6 +97,7 @@ namespace MountainPlanner.Presentation.Lifts
             var cat = Snowcat.Assemble(go, winchPrefab);
             if (cat == null) { Kill(go); _shown[i] = null; return false; }
             _materials?.Apply(go, Snowcat.Red);   // after the winch is on, so it takes the red too
+            cat.SetBeat(GroomerLights.Beat(i));
             go.SetActive(false);
             _motion[i].HalfGauge = cat.HalfGauge;
             _shown[i] = new Shown { Go = go, Cat = cat, Winch = winch, Jumps = -1 };

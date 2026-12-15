@@ -67,6 +67,7 @@ namespace MountainPlanner.App
             layer.ExposureEv = exposure;
             layer.NearFadeMetres = mode == GlareMode.Bloom ? FarDotsFrom : 0f;
             layer.Gather(night, sun);
+            _groomerLights?.AddHalos(layer, night, Time.timeSinceLevelLoad);   // task 4.33 Gate 4: a working fleet's far glare
             layer.Draw(cam);
         }
 

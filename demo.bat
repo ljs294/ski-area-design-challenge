@@ -483,6 +483,8 @@ echo     191 The groomers as their machines on the mountain: the drawn resort at
 echo        free Skogkatt 800 W groomers, paused. Press play and zoom in on one: it drives its passes, turns
 echo        on the spot at each end, raises its blade and tiller to drive and lowers them to work, and parks
 echo        in the depot's row in the morning. From far off each is still its amber dot.
+echo     192 The groomers' floodlights and strobes: the same night with the machines' lamps lighting the snow,
+echo        a long pool ahead and a short one over the tiller, and amber beacons flashing (task 4.33 Gate 4)
 echo   4.32 building placement: place buildings CS2-style (rebuilds the game)
 echo     166 Rebuilds the game (close the editor first) and opens the test mountain in summer by the open
 echo        grass. Toolbox, Infrastructure: Garage or Patrol hut rides the pointer, green or red with its
@@ -808,6 +810,7 @@ if /i "%CHOICE%"=="174" goto fangunlab433
 if /i "%CHOICE%"=="180" goto fantowerlab433
 if /i "%CHOICE%"=="190" goto snowcatlab433
 if /i "%CHOICE%"=="191" goto groomers433
+if /i "%CHOICE%"=="192" goto groomlights433
 if /i "%CHOICE%"=="142" goto crashnotice
 if /i "%CHOICE%"=="143" goto typing
 if /i "%CHOICE%"=="140" goto trailcards
@@ -3691,9 +3694,39 @@ echo      the sim has got: when its job moves to a far run it is put there.
 echo   5. Hover a machine: its label names the groomer, its model and its job, as the dot's did.
 echo   6. Skip to morning (or wait): the machines stand in the depot's row at the foot of the lowest lift, each in
 echo      its own place, facing down the run, lamps off.
-echo   The floodlight pools on the snow and the flashing beacons come next, in demo 192.
+echo   The floodlight pools on the snow and the flashing beacons are demo 192.
 pause
 start "" "%GAME%" -data "%GM191%" -notitle -package "%DEMOPKG%" -offline -drawnresort -groomers 8 -simopen -simto 01-04 -simhour 20
+pause
+goto menu
+
+:groomlights433
+rem Task 4.33 Gate 4 PR B (GO-13 v2): the groomers' floodlights and strobes. A scratch data root.
+chcp 65001 >nul
+call :buildplayer
+if not exist "%GAME%" goto done
+rem The built-in Jackson Hole demo: without -package -notitle opens your own library's newest Jackson Hole, or its first area.
+set "DEMOPKG="
+for /d %%P in ("%~dp0Builds\Windows\SkiAreaDesignChallenge_Data\StreamingAssets\Demo\*") do set "DEMOPKG=%%P"
+if not defined DEMOPKG (echo   This build has no Jackson Hole demo inside it. & goto done)
+set "GM192=%LOCALAPPDATA%\SkiAreaDesignChallenge-groomers192"
+if exist "%GM192%" rmdir /s /q "%GM192%"
+mkdir "%GM192%"
+echo.
+echo   The game opens on the drawn test resort (a scratch copy: your saves stay untouched) with eight free Skogkatt
+echo   800 W groomers from the dev tool. It skips to January 4 and runs that day on to 8 PM, then pauses (about
+echo   five minutes). Press play at 1x and wait for the swing shift to drive out. Then look for:
+echo   1. Each working machine throws a long white pool of light up the run ahead of it and a short one behind,
+echo      over its tiller. The light lies on the snow, the moguls, the trees and the lift steel, and follows the slope.
+echo   2. The amber beacons on the cab roof flash twice a second, each machine on its own beat, and each flash
+echo      washes the roof and the snow around the machine in amber.
+echo   3. The machine's own blade and hood are lit by its lamps.
+echo   4. Zoom far out: a working fleet reads as moving lights on the hill, each with a small glare.
+echo   5. A parked machine is dark. A machine put on a far run has its lamps dip for a blink.
+echo   6. Building lamps look as they did (the base area's pools).
+echo   Not in this one: shadows from the floodlights, and light on skiers, snow gun plumes and falling snow.
+pause
+start "" "%GAME%" -data "%GM192%" -notitle -package "%DEMOPKG%" -offline -drawnresort -groomers 8 -simopen -simto 01-04 -simhour 20
 pause
 goto menu
 

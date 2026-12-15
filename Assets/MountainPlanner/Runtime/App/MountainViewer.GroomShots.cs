@@ -26,6 +26,14 @@ namespace MountainPlanner.App
             if (i >= 0 && i + 1 < args.Length) StartCoroutine(GroomShots(args[i + 1]));
             int d = Array.IndexOf(args, "-groomdots");
             if (d >= 0 && d + 1 < args.Length) StartCoroutine(GroomDots(args[d + 1]));
+            int gl = Array.IndexOf(args, "-groomlights");   // task 4.33 Gate 4 PR B
+            if (gl >= 0 && gl + 1 < args.Length) StartCoroutine(GroomLightShots(args[gl + 1]));
+            int gc = Array.IndexOf(args, "-groomlightcost");
+            if (gc >= 0 && gc + 1 < args.Length)
+            {
+                GroomerLightsOff = true;   // no lamp until the check's first lights-on round, at full speed: the log's first-light trace (the warm-up at load)
+                StartCoroutine(GroomLightCost(args[gc + 1]));
+            }
             int gm = Array.IndexOf(args, "-groommovie");   // task 4.33 Gate 4
             if (gm >= 0 && gm + 1 < args.Length) StartCoroutine(GroomMovie(args[gm + 1]));
             int gt = Array.IndexOf(args, "-groomtab");   // task 4.25 PR B
@@ -188,6 +196,124 @@ namespace MountainPlanner.App
             }
             SendSim(SimCommandKind.SetSpeed, 1);
             for (float end = Time.unscaledTime + on; Time.unscaledTime < end;) yield return null;
+        }
+
+        /// <summary>The first groomer at work whose machine has its lamps on, or −1.</summary>
+        int LitWorkingGroomer()
+        {
+            var g = _simNow.Grooming;
+            for (int i = 0; i < g.GroomerCount; i++)
+                if (g.AtJob[i] != GroomJob.None && g.AtTrailA[i] >= 0 && _groomerView != null && _groomerView.Lit(i)) return i;
+            return -1;
+        }
+
+        /// <summary>
+        /// -groomlights &lt;folder&gt; (task 4.33 Gate 4 PR B review), with -drawnresort -simto -groomers N: a working night,
+        /// the clock stopped, then one machine's lamps from above with its light off and on (the same view), its pool from
+        /// behind and beside, the fleet from far, and the whole resort. The log says what each picture should show.
+        /// </summary>
+        IEnumerator GroomLightShots(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            StartCoroutine(QuitAfter(1500));
+            yield return NightWork("[GroomLights]", 2, 8);
+            SendSim(SimCommandKind.Pause);
+            for (int i = 0; i < 90; i++) yield return null;
+            int w = LitWorkingGroomer();
+            if (w < 0) { Debug.LogError("[GroomLights] no lit machine at work"); Application.Quit(1); yield break; }
+            var motion = _groomerView.Motion(w);
+            var at = new Vector2(_groomerShown[w].x, _groomerShown[w].z);
+            float yaw = motion.Yaw;
+            var ahead = new Vector2(Mathf.Sin(yaw * Mathf.Deg2Rad), Mathf.Cos(yaw * Mathf.Deg2Rad));
+            Debug.Log($"[GroomLights] groomer {_simNow.Grooming.Number[w]} ({_groomerView.WorkOf(w)}) at {at.x:F0},{at.y:F0}, heading {yaw:F0}°; " +
+                      $"{GroomerLightsLit} machines lit; sun {Lighting.CurrentLight.SunElevation:F0}°");
+            GroomerLightsOff = true;
+            LookAt(at + ahead * 14f, 75f, yaw + 150f, 34f);
+            yield return Shot(dir, "01-lights-off");
+            GroomerLightsOff = false;
+            yield return Shot(dir, "01-lights-on");
+            LookAt(at + ahead * 16f, 42f, yaw, 20f);
+            yield return Shot(dir, "02-pool-from-behind");
+            LookAt(at + ahead * 6f, 30f, yaw + 100f, 12f);
+            yield return Shot(dir, "03-pool-beside");
+            LookAt(at + ahead * 4f, 38f, yaw + 205f, 26f);
+            yield return Shot(dir, "04-facing-the-lamps");
+            LookAt(at, 420f, yaw + 150f, 38f);
+            yield return Shot(dir, "05-fleet-far");
+            var core = _resort.Core;
+            LookAt(core.center, Mathf.Max(core.width, core.height) * 0.75f, 0, 55);
+            yield return Shot(dir, "06-resort");
+            Debug.Log(BuildingLightsReport());
+            Debug.Log("[GroomLights] done");
+            Application.Quit(0);
+        }
+
+        /// <summary>
+        /// -groomlightcost &lt;file.json&gt; (task 4.33 Gate 4 PR B), with -drawnresort -simto -groomers N -benchres: what the
+        /// machines' light costs a frame with 32 lit machines (the working ones, the rest stand-ins,
+        /// <see cref="GroomerLightStandIns"/>), laid out two ways: spread along the runs (a big night) and in a 150 m
+        /// cluster (the worst case), all at places fixed by the resort so every run sees the same (pinned). A working night, the clock stopped; for each layout, at
+        /// three views (beside a machine, the run from above, the whole resort) the light is switched off and on four
+        /// times, 240 frames each with vsync off, and the frame times of each state are pooled. Measure lane.
+        /// </summary>
+        IEnumerator GroomLightCost(string file)
+        {
+            StartCoroutine(QuitAfter(1500));
+            yield return NightWork("[GroomLightCost]", 2, 10);
+            SendSim(SimCommandKind.Pause);
+            GroomerLightStandIns = GroomerLights.Cap;
+            GroomerStandInsOnly = true;   // pinned: every lamp at a place fixed by the resort, the views on the first one
+            for (int i = 0; i < 90; i++) yield return null;
+            var places = StandInPlaces();
+            if (places.Length == 0) { Debug.LogError("[GroomLightCost] no built run for the lamps"); Application.Quit(1); yield break; }
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            var at = new Vector2(places[0].at.x, places[0].at.z);
+            float yaw = places[0].turn.eulerAngles.y;
+            Debug.Log($"[GroomLightCost] pinned on the first stand-in place {at.x:F1},{at.y:F1}, heading {yaw:F1}");
+            var core = _resort.Core;
+            var views = new (string name, Vector2 at, float dist, float yaw, float pitch)[]
+            {
+                ("beside a machine", at, 30f, yaw + 100f, 12f),
+                ("the run from above", at, 260f, yaw + 150f, 38f),
+                ("the whole resort", core.center, Mathf.Max(core.width, core.height) * 0.75f, 0f, 55f),
+            };
+            var off = new List<float>(1024);
+            var on = new List<float>(1024);
+            var json = new System.Text.StringBuilder();
+            json.Append($"{{\n  \"width\": {Screen.width}, \"height\": {Screen.height}, \"quality\": \"{QualitySettings.names[QualitySettings.GetQualityLevel()]}\", " +
+                        $"\"groomers\": {_simNow.Grooming.GroomerCount}, \"lit\": {GroomerLightsLit},\n  \"views\": [");
+            int rows = 0;
+            foreach (bool clustered in new[] { false, true })
+            for (int v = 0; v < views.Length; v++)
+            {
+                GroomerStandInsClustered = clustered;
+                LookAt(views[v].at, views[v].dist, views[v].yaw, views[v].pitch);
+                for (int i = 0; i < 60; i++) yield return null;
+                off.Clear(); on.Clear();
+                for (int round = 0; round < 8; round++)
+                {
+                    GroomerLightsOff = round % 2 == 0;
+                    for (int i = 0; i < 30; i++) yield return null;
+                    for (int i = 0; i < 240; i++)
+                    {
+                        yield return null;
+                        (GroomerLightsOff ? off : on).Add(Time.unscaledDeltaTime * 1000f);
+                    }
+                }
+                GroomerLightsOff = false;
+                off.Sort(); on.Sort();
+                float Mean(List<float> a) { double s = 0; foreach (float x in a) s += x; return (float)(s / a.Count); }
+                float P(List<float> a, float p) => a[Mathf.Min(a.Count - 1, (int)(a.Count * p))];
+                string row = $"{{ \"layout\": \"{(clustered ? "cluster" : "spread")}\", \"lit\": {GroomerLightsLit}, \"view\": \"{views[v].name}\", \"offMeanMs\": {Mean(off):F3}, \"onMeanMs\": {Mean(on):F3}, \"offMedianMs\": {P(off, 0.5f):F3}, " +
+                             $"\"onMedianMs\": {P(on, 0.5f):F3}, \"offP95Ms\": {P(off, 0.95f):F3}, \"onP95Ms\": {P(on, 0.95f):F3} }}";
+                Debug.Log("[GroomLightCost] " + row);
+                json.Append((rows++ > 0 ? "," : "") + "\n    " + row);
+            }
+            json.Append("\n  ]\n}\n");
+            File.WriteAllText(file, json.ToString());
+            Debug.Log("[GroomLightCost] done");
+            Application.Quit(0);
         }
 
         IEnumerator GroomShots(string dir)

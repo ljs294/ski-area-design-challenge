@@ -40,6 +40,7 @@ Shader "MountainPlanner/LiftStructure"
         _LampGlow ("Lamp lens glow (mask 3)", Float) = 0
         _WindowGlow ("Window glow (mask 4)", Float) = 0
         _TrackRoll ("Track roll, in bars (_TRACK_ROLL)", Float) = 0
+        _LensBeat ("Beacon beat, 0 to 1 (per machine)", Float) = 0
     }
     SubShader
     {
@@ -64,10 +65,12 @@ Shader "MountainPlanner/LiftStructure"
             float4 _AccentColor;
             float _LampGlow;     // task 4.50 slice 3, after _AccentColor (BB7)
             float _WindowGlow;
-            float _TrackRoll;    // task 4.33 build 4, last (BB7); set per track by a property block (Snowcat)
+            float _TrackRoll;    // task 4.33 build 4 (BB7); set per track by a property block (Snowcat)
+            float _LensBeat;     // task 4.33 Gate 4, last (BB7): a machine's beacon beat, by a property block (Snowcat)
         CBUFFER_END
         float _BuildingNight;    // globals (task 4.50 slice 3): the night's weight and the failing light, each over exp2(exposure)
         float _BuildingDim;
+        float _BeaconGlow;       // task 4.33 Gate 4: a working machine's beacon lenses, by day as well (GroomerLights)
 
         // Task 4.33 build 4: a track's grouser bars. Each bar moves toward the next bar's place by the fraction of
         // _TrackRoll, so at a whole number the track looks as it does at rest and the roll never shows a seam. The model's
@@ -127,6 +130,7 @@ Shader "MountainPlanner/LiftStructure"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_fragment _ WX_AIR WX_KEEP   // task 4.06: the weather's fog while something's in the air; WX_KEEP while the screen pass draws the air and skips this (WeatherView)
+            #pragma multi_compile_fragment _ GROOMER_LAMPS   // task 4.33 Gate 4: the groomers' lamps, only while a machine is lit (GroomerLights); off, the code is as it was before them
             #pragma shader_feature_local_fragment _LIFT_GLASS
             #pragma shader_feature_local_vertex _TRACK_ROLL
             #if defined(_LIFT_GLASS)
@@ -285,9 +289,13 @@ Shader "MountainPlanner/LiftStructure"
                 half lens = step(2.5h, (half)i.data.y) * (1.0h - step(3.5h, (half)i.data.y));
                 half pane = step(3.5h, (half)i.data.y) * (1.0h - ownLens);
                 color.rgb += lens * (half)(_LampGlow * _BuildingNight) * half3(1.0h, 0.64h, 0.37h);
-                // Task 4.33 build 4: a groomer's lenses in their own colour; mark 6 (a beacon) flashes, 0.4 s in every 0.8.
-                half flash = lerp(1.0h, (half)step(frac(_Time.y * 1.25), 0.5), step(5.5h, (half)i.data.y));
-                color.rgb += ownLens * flash * (half)(_LampGlow * _BuildingNight) * pal.rgb;
+                // Task 4.33 build 4: a groomer's lenses in their own colour. Mark 6 (a beacon) flashes twice a second on
+                // its machine's beat (Gate 4: BeaconFlash, the same flash its light on the snow makes), by day as well
+                // (_BeaconGlow, GroomerLights).
+                half beacon = step(5.5h, (half)i.data.y);
+                half flash = lerp(1.0h, (half)BeaconFlash(_LensBeat), beacon);
+                half glowNight = lerp((half)_BuildingNight, max((half)_BuildingNight, (half)_BeaconGlow), beacon);
+                color.rgb += ownLens * flash * (half)_LampGlow * glowNight * pal.rgb;
                 UNITY_BRANCH
                 if (pane * _WindowGlow * _BuildingDim > 0.001)
                     color.rgb += pane * (half)(_WindowGlow * _BuildingDim) * WindowLook(i.positionWS, input.viewDirectionWS) * half3(1.0h, 0.60h, 0.31h);

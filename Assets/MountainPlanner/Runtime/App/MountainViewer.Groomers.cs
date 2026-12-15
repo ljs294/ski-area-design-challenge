@@ -83,6 +83,7 @@ namespace MountainPlanner.App
             {
                 if (_groomerDots != null) _groomerDots.Begin();
                 if (g == null || g.GroomerCount == 0) _groomerView?.Trim(0);
+                _groomerLights?.Clear();
                 HideGroomerTip();
                 return;
             }
@@ -139,6 +140,7 @@ namespace MountainPlanner.App
                 layer.Add(_groomerShown[i], i == _groomerHover, busy ? night : 0, dot, hit);
             }
             view?.Trim(n);
+            PushGroomerLights(view, n, night, real);
             layer.Draw(cam);
             UpdateGroomerHover(g, n);
         }

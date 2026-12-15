@@ -319,6 +319,7 @@ Shader "MountainPlanner/Terrain"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_fragment _ WX_AIR WX_VEIL   // task 4.06: the weather's fog while something's in the air; only its snow-line veil while the screen pass draws the air (WeatherView)
+            #pragma multi_compile_fragment _ GROOMER_LAMPS   // task 4.33 Gate 4: the groomers' lamps, only while a machine is lit (GroomerLights); off, the code is as it was before them
             #pragma multi_compile_fragment _ SNOW_SPARKLE   // task 4.08 PR B: the snow's twinkle in direct sun (WeatherView; was 4.06's WX_GLINT)
             #pragma multi_compile_fragment _ SNOW_MOGULS   // task 4.08 B2a: the moguls, only while the fine snow holds any (FineSnowAtlas); off, the code is as it was before them
             #pragma multi_compile_local _ _SNOW_SHELL   // task 4.07 PR A3 round 3: the snow shell over the ground (TerrainTiles)
