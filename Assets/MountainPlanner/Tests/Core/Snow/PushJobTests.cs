@@ -566,6 +566,123 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>
+        /// Bug Bash 2, BB55 (review round 1, M1; owner 2026-12-10): the gentle rise a Light push leaves is snow the push has
+        /// worked, so it is no pile: the run offers no second push for it, at any level, and the nightly groom evens it
+        /// (TJ06). A raw pile beside it that nobody pushed still offers its push.
+        /// </summary>
+        [Test]
+        public void BB55_TheRiseALightPushLeavesOffersNoSecondPush()
+        {
+            var w = PushPictureDump.DecemberRun(2);
+            PushPictureDump.ToHour(w, 12);
+            TrailSnowWorldTests.Whale(w, 300_000, 330_000, 4);
+            PushPictureDump.ToHour(w, 18);
+            w.PushRun(0, 0, long.MaxValue, false, out long first, out _, out _);
+            Order(w, GroomOrder.Push, PushLevel.Light);
+            int clock = 0;
+            while (w.TrailPushed(0) && clock < 200) { PushPictureDump.StepHour(w); clock++; }
+            Assert.That(w.TrailPushed(0), Is.False, "the push finished");
+            long rise = Rise(w);
+            bool again = w.PushRun(0, 0, long.MaxValue, false, out long cost, out _, out _);
+            Say($"[BB55] a Light push of a 13 ft whale ({first / 1e6:F0} m³·haul) leaves a {rise / 25400.0:F0} in rise, {Marked(w)} cells marked pushed; a second push offered {again} ({cost / 1e6:F0} m³·haul)");
+            Assert.That(rise, Is.GreaterThan(w.Pacing.PushPileRiseMm * 1000L), "a rise over the pile height is left");
+            // (The guns ran all the while: their new snow just past the edge is a pile of its own, a small one.)
+            Assert.That(cost, Is.LessThan(first / 10), "the worked rise offers no second push: what is offered is the guns' new snow");
+            // A raw pile up the run, which the Light push's reach did not touch, still does.
+            TrailSnowWorldTests.Whale(w, 600_000, 620_000, 3);
+            Assert.That(w.PushRun(0, 0, long.MaxValue, false, out _, out _, out _), Is.True, "a raw pile still offers its push");
+        }
+
+        /// <summary>
+        /// Bug Bash 2, BB58 (review round 1, M6; owner 2026-12-10): the nightly till evens water, so where light and dense
+        /// snow lie side by side at one depth the dense snow was given the mean's water and stood under the 12 in floor it
+        /// was worked at. Now no cell a till works ends under the floor, every µm of water stays, and the snow still evens.
+        /// </summary>
+        [Test]
+        public void BB58_ATillNeverTakesTheSnowItWorksUnderTheFloor()
+        {
+            var w = TrailSnowWorldTests.World(600, TrailSnowWorldTests.Layout(TrailSnowWorldTests.Run(11, 150_000, neverGroom: true)));
+            w.JoinSnow();
+            var fine = w.FineSnow; var L = fine.Layout;
+            long floor = w.Pacing.GroomMinDepthMm * 1000L, depth = floor + 25_400;   // 13 in
+            for (int f = 0; f < fine.Cells; f++)
+            {
+                if (L.Owner[f] != 0) continue;
+                int kg = (L.AlongMm[f] / 10_000) % 2 == 0 ? 100 : 450;   // light and dense snow by turns, 10 m each
+                fine.Density[f] = (ushort)(kg * FineSnow.DensityOne);
+                fine.Swe[f] = (int)(depth * kg / 1000);
+            }
+            long water = Water(w);
+            int under = 0, worked = 0;
+            long spreadBefore = Spread(w);
+            for (int night = 0; night < 5; night++)
+            {
+                Assert.That(w.GroomTrail(0, GroomStrength.Light(w.Pacing)), Is.True);
+                for (int f = 0; f < fine.Cells; f++)
+                {
+                    if (L.Owner[f] != 0 || (fine.Flags[f] & FineSnow.GroomMask) == 0) continue;
+                    if (night == 0) worked++;
+                    if (fine.DepthUm(f) < floor) under++;
+                }
+            }
+            Say($"[BB58] light and dense snow at 13 in: {worked} cells worked, {under} under the floor after five tills; water spread {spreadBefore} -> {Spread(w)} µm");
+            Assert.That(worked, Is.GreaterThan(0));
+            Assert.That(under, Is.Zero, "no worked cell under the floor");
+            Assert.That(Water(w), Is.EqualTo(water), "every µm of water stays");
+            Assert.That(Spread(w), Is.LessThan(spreadBefore), "and the water still evens");
+        }
+
+        static long Spread(SimWorld w)
+        {
+            var fine = w.FineSnow; long lo = long.MaxValue, hi = 0;
+            for (int f = 0; f < fine.Cells; f++) if (fine.Layout.Owner[f] == 0 && fine.Swe[f] > 0) { lo = Math.Min(lo, fine.Swe[f]); hi = Math.Max(hi, fine.Swe[f]); }
+            return hi - lo;
+        }
+
+        /// <summary>
+        /// Bug Bash 2, BB58 (review round 1, M7 and M8; owner 2026-12-10: accepted, pinned so neither gets worse): a Light
+        /// push on a run that narrows from 60 m to 24 m, then a week of the game's nights (passes side by side, each its
+        /// own band, then the wide spread on pushed snow). Pinned: the steepest change of a row's mean depth over 100 ft
+        /// (M8: review round 1 measured 12 in against 8 in for one pass the whole width; since the wide spread on pushed
+        /// snow, 13.1 in either way, 2026-12-10) and the largest step a row in the run's last 100 ft (M7, round 1: about
+        /// 2 in; 0.0 in on this run).
+        /// </summary>
+        [Test]
+        public void BB58_ANarrowingRunAndItsRoundEndAfterAWeekOfNights()
+        {
+            long Steepest(int bands, out long endStep)
+            {
+                var w = TrailSnowWorldTests.World(600, TrailSnowWorldTests.Layout(PushPictureDump.TaperedRun(11)));
+                w.JoinSnow();
+                TrailSnowWorldTests.Whale(w, 300_000, 330_000, 4);
+                w.PushRun(0, 0, long.MaxValue, true, out _, out _, out _, out _, w.PushReachMm(PushLevel.Light));
+                var s = GroomStrength.Light(w.Pacing);
+                for (int night = 0; night < 7; night++)
+                {
+                    for (int b = 0; b < bands; b++) w.GroomTrail(0, s, -1, -1, b * (1_000_000 / bands), b == bands - 1 ? int.MaxValue : (b + 1) * (1_000_000 / bands));
+                    w.GroomPushedSpread(0, 0);
+                }
+                var fine = w.FineSnow; var L = fine.Layout;
+                int rows = 0;
+                for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) rows = Math.Max(rows, L.AlongMm[f] / 1000 + 1);
+                var sum = new long[rows]; var n = new int[rows];
+                for (int f = 0; f < fine.Cells; f++) if (L.Owner[f] == 0) { int r = L.AlongMm[f] / 1000; sum[r] += fine.DepthUm(f); n[r]++; }
+                var mean = new long[rows];
+                for (int r = 0; r < rows; r++) mean[r] = n[r] > 0 ? sum[r] / n[r] : -1;
+                long steep = 0;
+                for (int r = 0; r + 30 < rows; r++) if (mean[r] >= 0 && mean[r + 30] >= 0) steep = Math.Max(steep, Math.Abs(mean[r + 30] - mean[r]));
+                // M7: the largest one-row step in the last 30 m (the round end).
+                endStep = 0;
+                for (int r = Math.Max(1, rows - 30); r < rows; r++) if (mean[r] >= 0 && mean[r - 1] >= 0) endStep = Math.Max(endStep, Math.Abs(mean[r] - mean[r - 1]));
+                return steep;
+            }
+            long whole = Steepest(1, out long endWhole), banded = Steepest(3, out long endBanded);
+            Say($"[BB58] narrowing run after a week: steepest over 100 ft {banded / 25400.0:F1} in in three passes, {whole / 25400.0:F1} in in one; round end step {endBanded / 25400.0:F1} in ({endWhole / 25400.0:F1} in)");
+            Assert.That(banded, Is.LessThanOrEqualTo(14 * 25_400), "M8: no steeper than 14 in over 100 ft");
+            Assert.That(endBanded, Is.LessThanOrEqualTo(3 * 25_400), "M7: the round end's step stays under 3 in");
+        }
+
+        /// <summary>
         /// Owner 2026-12-07: the nightly groom is wide only on snow a push has worked. A raw pile nobody pushed keeps the
         /// local groom (15 ft, SN-23 v2), so it still stands after five nights and still needs its push; no cell is marked.
         /// </summary>
@@ -672,6 +789,77 @@ namespace MountainPlanner.Tests
             clockMs.Restart();
             for (int i = 0; i < 50; i++) bare.PushEstimates(0, bare.Pacing.GroomWinchGrade);
             Say($"[view] three levels' estimates for a run of {w.FineSnow.Cells} fine cells: {withPile:F2} ms with piles on it, {clockMs.Elapsed.TotalMilliseconds / 50:F2} ms with none");
+        }
+
+        /// <summary>
+        /// Bug Bash 2, BB42 (review round 2, G5): two trails side by side, 2 m apart, pushed at the same time, might share
+        /// their edge cells, so one job's kept figures could write over or clear the other's. They don't: no cell is held
+        /// by both jobs (parallel, crossing and touching runs), and the two pushes worked hour slice by hour slice in turn
+        /// leave the snow exactly as each worked to its end alone, one after the other.
+        /// </summary>
+        [Test]
+        public void BB42_TwoTrailsPushedAtOnceKeepTheirOwnJobs()
+        {
+            var probe = TrailSnowWorldTests.World(356, null, design: GuestFixture.OneDouble());
+            var cases = new (string name, Func<SimWorld, TrailSnowInput[]> runs)[]
+            {
+                ("side by side, 2 m apart", w =>
+                {
+                    var a = TrailSnowWorldTests.Line(w, 30_000, new PointMm(-16_000, 380_000), new PointMm(-16_000, -380_000));
+                    var b = TrailSnowWorldTests.Line(w, 30_000, new PointMm(16_000, 380_000), new PointMm(16_000, -380_000)); b.Id = 999;
+                    return new[] { a, b };
+                }),
+                ("touching", w =>
+                {
+                    var a = TrailSnowWorldTests.Line(w, 30_000, new PointMm(-15_000, 380_000), new PointMm(-15_000, -380_000));
+                    var b = TrailSnowWorldTests.Line(w, 30_000, new PointMm(15_000, 380_000), new PointMm(15_000, -380_000)); b.Id = 999;
+                    return new[] { a, b };
+                }),
+                ("crossed", w =>
+                {
+                    var a = TrailSnowWorldTests.Line(w, 30_000, new PointMm(0, 380_000), new PointMm(0, -380_000));
+                    var b = TrailSnowWorldTests.Line(w, 30_000, new PointMm(-300_000, 0), new PointMm(300_000, 10_000)); b.Id = 999;
+                    return new[] { a, b };
+                }),
+            };
+            foreach (var (name, runs) in cases)
+            {
+                SimWorld Make()
+                {
+                    var w = TrailSnowWorldTests.LineWorld(356, runs(probe));
+                    var L = w.FineSnow.Layout;
+                    // A whale over both runs and the strip between them.
+                    TrailSnowWorldTests.Whale(w, 0, 0, 4, f => Math.Abs(L.AlongMm[f] - 100_000) < 15_000 || L.Owner[f] < 0 && f % 7 == 0);
+                    return w;
+                }
+                var both = Make();
+                Assert.That(both.PushCellsHeldTwice(), Is.EqualTo(0), $"{name}: no cell is held by both jobs");
+                var alone = Make();
+                long water = Water(both);
+                // At once: an hour's slice of each in turn, until neither has anything left.
+                const long slice = 2_000_000_000;
+                bool going = true;
+                for (int i = 0; i < 500 && going; i++)
+                {
+                    going = false;
+                    for (int t = 0; t < 2; t++) going |= both.PushRun(t, 0, slice, true, out _, out _, out _);
+                }
+                // One after the other, each to its end.
+                for (int t = 0; t < 2; t++) alone.PushRun(t, 0, long.MaxValue, true, out _, out _, out _);
+                var before = Make();
+                int moved = 0, pushed0 = 0, pushed1 = 0;
+                for (int f = 0; f < both.FineSnow.Cells; f++)
+                {
+                    if (both.FineSnow.Swe[f] != alone.FineSnow.Swe[f]) moved++;
+                    if (both.FineSnow.Swe[f] == before.FineSnow.Swe[f]) continue;
+                    if (both.FineSnow.Layout.Owner[f] == 0) pushed0++;
+                    if (both.FineSnow.Layout.Owner[f] == 1) pushed1++;
+                }
+                Say($"[BB42] {name}: {both.FineSnow.Cells} cells, {pushed0} + {pushed1} pushed, {moved} differ between at-once and one-by-one");
+                Assert.That(pushed0 > 0 && pushed1 > 0, Is.True, $"{name}: both pushes moved snow");
+                Assert.That(Water(both), Is.EqualTo(water), $"{name}: every µm of water stays");
+                Assert.That(moved, Is.EqualTo(0), $"{name}: the same snow, cell for cell, as each pushed alone");
+            }
         }
 
         /// <summary>

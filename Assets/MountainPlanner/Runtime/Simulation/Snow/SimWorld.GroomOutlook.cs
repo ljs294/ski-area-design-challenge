@@ -15,7 +15,7 @@ namespace MountainPlanner.Simulation
     public sealed partial class SimWorld
     {
         readonly GroomPlanSet _gOutSet = new GroomPlanSet();
-        bool _oOn, _oMore, _gOutlooking;
+        bool _oOn, _oMore, _oDrivesCut, _gOutlooking;
         int _oZero, _oSegs, _oWork, _oTransitLo, _oWant, _oFit, _oTillShort, _oPushCarry, _oCost;
         readonly int[] _oSegShift = new int[GroomView.MaxOutSegs], _oSegFrom = new int[GroomView.MaxOutSegs], _oSegTo = new int[GroomView.MaxOutSegs],
                        _oSegCrews = new int[GroomView.MaxOutSegs];
@@ -41,7 +41,7 @@ namespace MountainPlanner.Simulation
             Array.Clear(_oGotT, 0, n); Array.Clear(_oLeftT, 0, n); Array.Clear(_oFinT, 0, n); Array.Clear(_oJobT, 0, n);
             for (int t = 0; t < n; t++) _oDoneT[t] = -1;
             int now = (int)Math.Min(int.MaxValue - 4000, FaceMs / 60_000), end = now + 1440, today = now / 1440;
-            _oZero = now; _oSegs = 0; _oWork = 0; _oTransitLo = GroomView.MaxOut - 1; _oMore = false; _oCost = 0;
+            _oZero = now; _oSegs = 0; _oWork = 0; _oTransitLo = GroomView.MaxOut - 1; _oMore = false; _oDrivesCut = false; _oCost = 0;
             for (int d = today - 1; d <= today + 1; d++)
             {
                 DayTimes(d, out int dayStart, out int dayEnd);
@@ -71,6 +71,7 @@ namespace MountainPlanner.Simulation
                 for (int p = 0; p < _oWork; p++) if (_oTrail[p] == k && (last < 0 || _oTo[p] > _oTo[last])) last = p;
                 if (last < 0)
                 {
+                    if (_oWork > _oTransitLo) CutDrives();
                     if (_oWork > _oTransitLo) { _oMore = true; continue; }
                     last = _oWork++;
                     _oLane[last] = 255; _oFrom[last] = now; _oTo[last] = now; _oTrail[last] = k; _oFlags[last] = (byte)(push ? 1 : 0);
@@ -150,9 +151,19 @@ namespace MountainPlanner.Simulation
                     if (b <= a) continue;
                     got += b - a;
                     if (k < 0) continue;
+                    // BB66 (Bug Bash 2): a piece that goes on from the last one (the same groomer, trail and job, no gap)
+                    // joins it, so the view holds the 24 hours with far fewer pieces; the picture is the same.
+                    byte lane = (byte)(_pLane[p] / 3), flags = (byte)(push ? 1 : 0);
+                    if (_oWork > 0 && _oLane[_oWork - 1] == lane && _oTrail[_oWork - 1] == k && _oFlags[_oWork - 1] == flags && _oTo[_oWork - 1] == a)
+                    {
+                        _oTo[_oWork - 1] = b;
+                        continue;
+                    }
+                    // Work comes first: the drives give up their room (drawn as gaps; their hours stay in the totals).
+                    if (_oWork > _oTransitLo) CutDrives();
                     if (_oWork > _oTransitLo) { _oMore = true; continue; }
                     int o = _oWork++;
-                    _oLane[o] = (byte)(_pLane[p] / 3); _oFrom[o] = a; _oTo[o] = b; _oTrail[o] = k; _oFlags[o] = (byte)(push ? 1 : 0); _oLeft[o] = 0;
+                    _oLane[o] = lane; _oFrom[o] = a; _oTo[o] = b; _oTrail[o] = k; _oFlags[o] = flags; _oLeft[o] = 0;
                 }
                 if (!any && _kDone[i] >= 1_000_000) continue;   // done by an earlier plan: not this one's
                 int done = (int)Math.Min(1_000_000, _kDone[i] + sum);
@@ -171,16 +182,28 @@ namespace MountainPlanner.Simulation
                 if (_pTask[p] != TransitTask) continue;
                 int a = Math.Max(_pFrom[p], now), b = Math.Min(_pTo[p], end);
                 if (b <= a) continue;
-                if (_oTransitLo < _oWork) { _oMore = true; break; }
+                if (_oDrivesCut) break;
+                byte lane = (byte)(_pLane[p] / 3);
+                int last = _oTransitLo + 1;
+                if (last < GroomView.MaxOut && _oLane[last] == lane && _oTo[last] == a) { _oTo[last] = b; continue; }
+                if (_oTransitLo < _oWork) { CutDrives(); break; }
                 int o = _oTransitLo--;
-                _oLane[o] = (byte)(_pLane[p] / 3); _oFrom[o] = a; _oTo[o] = b; _oTrail[o] = -1; _oFlags[o] = 0; _oLeft[o] = 0;
+                _oLane[o] = lane; _oFrom[o] = a; _oTo[o] = b; _oTrail[o] = -1; _oFlags[o] = 0; _oLeft[o] = 0;
             }
+        }
+
+        /// <summary>BB66: more pieces than the view holds: the drives go (none drawn, so no lane shows some and not others),
+        /// and the work keeps the 24 hours on the tab; the screen says the drives aren't drawn.</summary>
+        void CutDrives()
+        {
+            _oDrivesCut = true;
+            _oTransitLo = GroomView.MaxOut - 1;
         }
 
         /// <summary>The outlook into the snapshot's view: minutes from its zero (the minute it was made).</summary>
         void WriteOutlook(GroomView v)
         {
-            v.OutOn = _oOn; v.OutMore = _oMore; v.OutZeroAbsMin = _oZero;
+            v.OutOn = _oOn; v.OutMore = _oMore; v.OutDrivesCut = _oOn && _oDrivesCut; v.OutZeroAbsMin = _oZero;
             v.OutSegCount = _oOn ? _oSegs : 0; v.OutCount = 0;
             v.OutWantMin = _oWant; v.OutFitMin = _oFit; v.OutTillShortMin = _oTillShort; v.OutPushCarryMin = _oPushCarry; v.OutCostUsd = _oCost;
             if (!_oOn) return;

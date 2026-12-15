@@ -32,6 +32,37 @@ namespace MountainPlanner.Domain.Design
             Setting != GroomSetting.Default ? Setting : kind == TrailKind.Run ? GroomSetting.Autopilot : GroomSetting.Never;
 
         public bool IsDefault => Setting == GroomSetting.Default && Priority == GroomPriority.Normal;
+
+        /// <summary>
+        /// Bug Bash 2, BB102 (owner 2026-12-11): a run several player's trails hold parts of (Edit run) is groomed as a
+        /// whole by the most of them: the setting that grooms most (Every night, Unless snowing, Autopilot, When ordered,
+        /// Never) and the highest priority. Both resolved for a run of <paramref name="kind"/>.
+        /// </summary>
+        public static TrailGrooming Most(TrailGrooming a, TrailGrooming b, TrailKind kind)
+        {
+            GroomSetting sa = a.Resolve(kind), sb = b.Resolve(kind);
+            return new TrailGrooming(Rank(sa) >= Rank(sb) ? sa : sb, Rank(a.Priority) >= Rank(b.Priority) ? a.Priority : b.Priority);
+        }
+
+        /// <summary>BB102: the grooming built run <paramref name="run"/> is worked by: <see cref="Most"/> of every trail that
+        /// holds part of it (a shaped trail's own, else the run's), or the run's own with no sections.</summary>
+        public static TrailGrooming OfRun(DesignDocument doc, TrailSections sections, Trail run)
+        {
+            if (sections == null || run == null) return run?.Grooming ?? default;
+            TrailGrooming? most = null;
+            foreach (var seg in sections.SegmentsOf(run.Id))
+            {
+                var resolved = sections.TrailOf(seg);
+                var g = resolved?.Line != null && doc.FindLine(resolved.Line.Id) is TrailLine line ? line.Grooming : run.Grooming;
+                most = most.HasValue ? Most(most.Value, g, run.Settings.Kind) : g;
+            }
+            return most ?? run.Grooming;
+        }
+
+        static int Rank(GroomSetting s) => s == GroomSetting.EveryNight ? 4 : s == GroomSetting.UnlessSnowing ? 3 : s == GroomSetting.Autopilot ? 2
+                                         : s == GroomSetting.WhenOrdered ? 1 : 0;
+
+        static int Rank(GroomPriority p) => p == GroomPriority.High ? 2 : p == GroomPriority.Normal ? 1 : 0;
         public bool Equals(TrailGrooming o) => Setting == o.Setting && Priority == o.Priority;
         public override bool Equals(object obj) => obj is TrailGrooming o && Equals(o);
         public override int GetHashCode() => (int)Setting * 8 + (int)Priority;

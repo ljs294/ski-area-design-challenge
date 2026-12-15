@@ -146,6 +146,41 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>
+        /// Bug Bash 2, BB54 (review round 1, G12): "piles keep this run closed" was raised only under some settings: not
+        /// for a trail with a Skip or a Till order. It is told from the trail's own state now, whatever the order: the
+        /// same thin run with a fresh whale warns under each order but Push, and a run covered enough to open never does.
+        /// </summary>
+        [TestCase(GroomOrder.None)]
+        [TestCase(GroomOrder.Skip)]
+        [TestCase(GroomOrder.Till)]
+        [TestCase(GroomOrder.Push)]
+        public void BB54_ThePilesWarningIsToldWhateverTheOrder(GroomOrder order)
+        {
+            bool Warned(int seedMm, out GroomView v)
+            {
+                var w = TrailSnowWorldTests.World(seedMm, null, null, GuestFixture.OneDouble());
+                var layout = TrailSnowWorldTests.GroomedLayout(w);
+                w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0, layout));
+                TrailSnowWorldTests.Groomers(w, layout, 2, GroomerModel.S800W, GroomSetting.Autopilot);
+                w.JoinSnow();
+                To(w, 12);
+                TrailSnowWorldTests.Whale(w, 300_000, 330_000, 4);
+                w.RateTrailsNow();
+                if (order != GroomOrder.None)
+                    w.ApplyNow(SimCommand.Of(SimCommandKind.SetGrooming, 1, new SimGroomOrder(w.FineSnow.Layout.TrailId[0], order)));
+                To(w, 18);
+                v = View(w);
+                for (int i = 0; i < v.WarningCount; i++)
+                    if (v.WarningKind[i] == GroomWarningKind.WhalesBlockOpening && v.WarningTrail[i] == 0) return true;
+                return false;
+            }
+            bool thin = Warned(60, out var view);
+            Say($"[BB54] order {order}: thin run warned {thin}, job {view.Job[0]}, line {view.PushLine[0]} {view.PushLine[1]} {view.PushLine[2]}");
+            Assert.That(thin, Is.EqualTo(order != GroomOrder.Push), "warned under every order but Push");
+            Assert.That(Warned(600, out _), Is.False, "a run covered enough to open is not kept closed by its piles");
+        }
+
+        /// <summary>
         /// SN-23 v6 on a run that is already covered (the review pictures of 2026-12-03: three nights of "Push" and the
         /// piles still stood, because the piles were only evened when the whole push was finished, and a push longer than a
         /// night never was). Every hour of pushing lowers the piles: a push too long for one groomer's night has the pile
@@ -348,6 +383,74 @@ namespace MountainPlanner.Tests
             Assert.That(v.OutWantMin, Is.EqualTo(v.OutFitMin + v.OutTillShortMin + v.OutPushCarryMin));
             for (int h = 0; h < 30; h++) { Hour(w); Hour(off); View(w); }
             Assert.That(w.Hash(), Is.EqualTo(off.Hash()), "screen only: it changes nothing");
+        }
+
+        /// <summary>A generated resort of <paramref name="pods"/> lifts and twice as many groomed runs side by side across the
+        /// small mountain, every run Every night, with <paramref name="groomers"/> groomers (crews by Auto).</summary>
+        static SimWorld Busy(int pods, int groomers, int seedMm = 600)
+        {
+            var design = GuestFixture.Big(pods, out var net);
+            var w = TrailSnowWorldTests.World(seedMm, null, TrailSnowWorldTests.Steep, design);
+            int n = net.TrailIds.Length, gap = 760_000 / n;
+            var runs = new TrailSnowInput[n];
+            for (int t = 0; t < n; t++)
+            {
+                runs[t] = TrailSnowWorldTests.Run(net.TrailIds[t], -400_000 + t * gap, false, Math.Min(30_000, gap - 10_000));
+                int edge = 0;
+                for (int e = 0; e < net.EdgeTrail.Length; e++) if (net.EdgeTrail[e] == t) { edge = e; break; }
+                runs[t].SegmentEdge = new[] { edge };
+            }
+            var layout = TrailSnowLayout.Build(TrailSnowWorldTests.W, TrailSnowWorldTests.D, TrailSnowWorldTests.Origin, TrailSnowWorldTests.Origin,
+                                               runs, Pacing.Default.FineCellCap, net.ShapeHash);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0, layout));
+            var nums = new int[groomers]; var models = new GroomerModel[groomers]; var drives = new GroomerDrive[groomers]; var tillers = new bool[groomers];
+            for (int i = 0; i < groomers; i++) { nums[i] = i + 1; models[i] = i % 2 == 0 ? GroomerModel.S800W : GroomerModel.S400; drives[i] = GroomerDrive.Diesel; }
+            var set = new GroomSetting[n]; var pri = new GroomPriority[n];
+            for (int t = 0; t < n; t++) set[t] = GroomSetting.EveryNight;
+            var ids = (ulong[])net.TrailIds.Clone();
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetGrooming, 0, new SimGrooming(nums, models, drives, tillers, -1, -1, -1, ids, set, pri)));
+            w.JoinSnow();
+            return w;
+        }
+
+        /// <summary>
+        /// Bug Bash 2, BB66 and BB71: the 24-hour plan was never seen in play. The view held 64 pieces, drives included, and
+        /// one more sent the tab back to tonight's plan without a word. A busy resort (12 runs and 8 groomers, or 24 and 16;
+        /// a third of the runs in Push from 1 PM) keeps its next 24 hours on the tab: pieces that go on from the last one are one piece, and the
+        /// drives give their room to the work before the view ever gives up. Every minute of work is still on a lane.
+        /// </summary>
+        [Test]
+        public void BB66_ABusyResortKeepsItsNext24HoursOnTheTab([Values(6, 12)] int pods)
+        {
+            var w = Busy(pods, pods * 4 / 3);
+            To(w, 12); To(w, 13);
+            var L = w.FineSnow.Layout;
+            for (int t = 0; t < pods * 2 / 3; t++)
+            {
+                int trail = t * 3;
+                TrailSnowWorldTests.Whale(w, 0, 0, 6, f => L.Owner[f] == trail && L.AlongMm[f] >= 300_000 && L.AlongMm[f] < 340_000);
+                Push(w, GroomOrder.Push, trail);
+            }
+            foreach (int hour in new[] { 13, 17, 23, 5 })
+            {
+                if (hour != 13) To(w, hour);
+                var v = View(w);
+                int work = 0, drives = 0, workMin = 0, joinable = 0;
+                for (int p = 0; p < v.OutCount; p++)
+                {
+                    if (v.OutTrail[p] < 0) { drives++; continue; }
+                    work++;
+                    if (v.OutLane[p] != 255) workMin += v.OutTo[p] - v.OutFrom[p];
+                    for (int q = 0; q < v.OutCount; q++)
+                        if (q != p && v.OutTrail[q] == v.OutTrail[p] && v.OutLane[q] == v.OutLane[p] && v.OutFlags[q] == v.OutFlags[p] && v.OutFrom[q] == v.OutTo[p]) joinable++;
+                }
+                Say($"[BB66] {pods * 2} runs, {pods * 4 / 3} groomers, {hour}:00: {work} work pieces, {drives} drives of {GroomView.MaxOut}; more {v.OutMore}, drives cut {v.OutDrivesCut}; " +
+                    $"{v.OutFitMin} min of work fits, {workMin} on the lanes; {v.OutSegCount} shifts");
+                Assert.That(v.OutOn, Is.True, $"{hour}:00: the 24 hours are made");
+                Assert.That(v.OutMore, Is.False, $"{hour}:00: and the tab shows them");
+                Assert.That(workMin, Is.EqualTo(v.OutFitMin), $"{hour}:00: every minute of work that fits is on a lane");
+                Assert.That(joinable, Is.Zero, $"{hour}:00: no piece goes on from another of the same groomer, trail and job");
+            }
         }
 
         /// <summary>

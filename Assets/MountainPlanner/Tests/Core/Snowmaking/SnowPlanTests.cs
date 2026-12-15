@@ -236,6 +236,37 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(off.MeanDepthTenthsIn[e2], Is.GreaterThan(480));
         }
 
+        /// <summary>
+        /// BB103 (v0.3.5, a time skip crashed in a thaw): the hour step launches the hour's snow on the crew's threads and then
+        /// moves the Auto latches, which read every trail cell's depth. They read it only once the snow is done, so the
+        /// figures are exactly the hour's snow (before, they read cells mid-write, and a cell melting out between DepthUm's
+        /// check and its divide threw).
+        /// </summary>
+        [Test]
+        public void BB103_TheAutoLatchesReadTheTrailSnowOnlyOnceTheHoursSnowIsDone()
+        {
+            var w = Bare(out var layout, 600);
+            GunSnowTests.Send(w, Net(out _, (EastGunFt, 0, 9_000, GunOverride.Auto)));
+            Plan(w, Run(East, TrailSnowmaking.Default.WithTarget(36)));
+            int east = TrailIndex(layout, East);
+            Assert.That(P.SnowLandFaceMs, Is.GreaterThan(0), "the hour's snow lands later in the hour, so its job runs beside the hour step");
+            for (int h = 0; h < 12; h++)
+            {
+                long hour = w.HourIndex;
+                while (w.HourIndex == hour) w.Step(1);
+                Assert.That(w.SnowJobRunning, Is.False, $"hour {w.HourIndex}: the latches waited for the hour's snow");
+                var fine = w.FineSnow;
+                var L = fine.Layout;
+                long sum = 0;
+                int n = 0;
+                for (int f = 0; f < L.FineCells; f++) if (L.Owner[f] == east) { sum += fine.DepthUm(f); n++; }
+                var live = w.TrailSnowmaking;
+                Assert.That(n, Is.GreaterThan(0));
+                Assert.That(live.MeanDepthTenthsIn[live.IndexOf(East)], Is.EqualTo((int)(sum / n / 2_540)),
+                            $"hour {w.HourIndex}: the figures are the hour's snow, read whole");
+            }
+        }
+
         [Test]
         public void SG07_EveryGunAsksAtItsTrailsPriority()
         {

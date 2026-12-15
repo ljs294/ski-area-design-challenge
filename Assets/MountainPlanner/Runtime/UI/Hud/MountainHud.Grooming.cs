@@ -239,6 +239,8 @@ namespace MountainPlanner.UI
             if (_trailCardGroomMenus.Exists(d => d.Open) || _trailCardSnowMenus.Exists(d => d.Open)) return;
             _groomDirty = false;
             if (_analysisTab == "grooming") FillGrooming();
+            // BB65: the key says what the tab shows (tonight, the next 24 hours, last night): redrawn when that changes
+            if (_groomView && GroomKeyWhen() != _groomKeyWhen) ShowGroomKey();
             if (_groomCardNumber != 0) FillGroomerCard();
             if (_trailCardId != 0) FillTrailCard();
         }
@@ -934,14 +936,22 @@ namespace MountainPlanner.UI
 
         // ---------- the map's key while the tab is open ----------
 
+        int _groomKeyWhen = -1;
+
+        /// <summary>What the map's colours show: 0 tonight's plan (or today's), 1 the next 24 hours, 2 last night.</summary>
+        int GroomKeyWhen() => _groomLast ? 2 : _groomModel != null && _groomModel.Outlook ? 1 : 0;
+
         void ShowGroomKey()
         {
             _legendBody.Clear();
-            _legendTitle.text = _groomLast ? "Grooming last night" : "Grooming tonight";
-            _legendBody.Add(LegendRow(GroomMapPlanned, false, _groomLast ? "Groomed" : "Groomed tonight", ""));
+            // BB65 (Bug Bash 2): with the 24 hours on the strip, the map's colours are theirs (GroomingTabModel.ApplyOutlook)
+            int when = _groomKeyWhen = GroomKeyWhen();
+            string span = when == 1 ? "in the next 24 h" : _groomModel != null && _groomModel.DayShift ? "today" : "tonight";
+            _legendTitle.text = when == 2 ? "Grooming last night" : when == 1 ? "Grooming · next 24 h" : "Grooming " + span;
+            _legendBody.Add(LegendRow(GroomMapPlanned, false, when == 2 ? "Groomed" : "Groomed " + span, ""));
             _legendBody.Add(LegendRow(GroomMapNeeds, false, "Needs you", ""));
             _legendBody.Add(LegendRow(GroomMapBad, false, "Not reached", ""));
-            _legendBody.Add(LegendRow(GroomMapIdle, false, _groomLast ? "Not groomed" : "Nothing tonight", ""));
+            _legendBody.Add(LegendRow(GroomMapIdle, false, when == 2 ? "Not groomed" : "Nothing " + span, ""));
             _legendBody.Add(LegendRow(GroomMapNever, false, "Never", ""));
             _legendBody.Add(Note("Hover a block on the strip to find its trail."));
             ShowLegend();

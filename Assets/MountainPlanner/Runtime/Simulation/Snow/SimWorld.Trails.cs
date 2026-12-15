@@ -42,6 +42,8 @@ namespace MountainPlanner.Simulation
         // difference in along order, µm of water a cell).
         long[] _groomSpread = Array.Empty<long>();
         int[] _groomTarget = Array.Empty<int>();
+        // Bug Bash 2, BB58 (review round 1, M6): the water a worked cell keeps so a till leaves it at the depth floor.
+        int[] _groomKeep = Array.Empty<int>();
         bool[] _blockTouched = Array.Empty<bool>();
         /// <summary>The blocks the last night's pass worked (the readout's "groomed last night"), and how many trails.</summary>
         bool[] _blockWorked = Array.Empty<bool>();
@@ -125,6 +127,7 @@ namespace MountainPlanner.Simulation
                            Comparer.For(along));
             _groomPrefix = new long[_trailOrder.Length + 1];
             _groomTarget = new int[_trailOrder.Length];
+            _groomKeep = new int[_trailOrder.Length];
             _groomCount = new int[_trailOrder.Length + 1];
             _groomSpread = new long[_trailOrder.Length + 1];
             AllocReadiness(layout);
@@ -493,6 +496,7 @@ namespace MountainPlanner.Simulation
             // SN-23 v6 (task 4.16 round 3): the push's laying is PushRun's; here it evens the snow at or over the floor where
             // it stands (over thinner cells it would smear the ribbon it just laid back under the floor).
             long pushFloor = push ? PushFloorUm(t) : 0;
+            long floorUm = Pacing.GroomMinDepthMm * 1000L;
             // SN-23 v9 (task 4.37, owner 2026-12-07): snow a push has worked is groomed however deep it stands (a pushed
             // rise over the till's 10 ft limit stood for good: review round 1, M2). Its wide spread is the night's last
             // step, over the whole width at once (GroomPushedSpread).
@@ -541,6 +545,14 @@ namespace MountainPlanner.Simulation
                     long sum = _groomPrefix[hi] - _groomPrefix[lo];
                     int cnt = _groomCount[hi] - _groomCount[lo];
                     long next = fine.Swe[f] + (sum / cnt - fine.Swe[f]) * strength.Blend / 1000;
+                    // Bug Bash 2, BB58 (review round 1, M6): the pass evens water, so a light cell given the mean's water
+                    // stood shallower than its neighbours and could end under the floor it was worked at. A till never
+                    // takes a cell it works under the depth floor: it keeps the water that holds the floor at its own
+                    // density (and the packing below stops there too). Every worked cell stood at the floor or over, so
+                    // the trail's total is always found among them. A push lays and evens by its own rules (SN-23 v6).
+                    // (rounded up: a µm short reads under the floor)
+                    _groomKeep[k] = push ? 0 : (int)Math.Min(fine.Swe[f], (floorUm * fine.Density[f] + 1000L * FineSnow.DensityOne - 1) / (1000L * FineSnow.DensityOne));
+                    if (next < _groomKeep[k]) next = _groomKeep[k];
                     _groomTarget[k] = (int)next;
                     moved += next - fine.Swe[f];
                 }
@@ -549,15 +561,15 @@ namespace MountainPlanner.Simulation
                 while (moved != 0)
                 {
                     int eligible = 0;
-                    for (int k = a; k < z; k++) if (_groomTarget[k] > 0 || (moved < 0 && _groomTarget[k] == 0)) eligible++;
+                    for (int k = a; k < z; k++) if (moved > 0 ? _groomTarget[k] > _groomKeep[k] : _groomTarget[k] >= 0) eligible++;
                     if (eligible == 0) break;
                     long per = moved / eligible;
                     for (int k = a; k < z && moved != 0; k++)
                     {
                         int v = _groomTarget[k];
-                        if (v < 0 || (moved > 0 && v == 0)) continue;
+                        if (v < 0 || (moved > 0 && v <= _groomKeep[k])) continue;
                         long take = per != 0 ? per : Math.Sign(moved);
-                        if (take > v) take = v;
+                        if (take > v - _groomKeep[k]) take = v - _groomKeep[k];
                         _groomTarget[k] = (int)(v - take);
                         moved -= take;
                     }
@@ -577,7 +589,13 @@ namespace MountainPlanner.Simulation
                         fine.Density[f] = (ushort)Math.Max(1, Math.Min(917 * FineSnow.DensityOne, (long)fine.Swe[f] * 1000 * FineSnow.DensityOne / Math.Max(1, depth)));
                     }
                     long d = fine.Density[f], want = (long)Pacing.GroomedDensity * FineSnow.DensityOne;
-                    if (d < want) fine.Density[f] = (ushort)(d + (want - d) * strength.Pack / 1000);
+                    if (d < want)
+                    {
+                        long packed = d + (want - d) * strength.Pack / 1000;
+                        // BB58: packed no further than the floor (as a push packs, review round 1, D4).
+                        if (!push && oldDepth >= floorUm) packed = Math.Min(packed, Math.Max(d, (long)fine.Swe[f] * 1000 * FineSnow.DensityOne / floorUm));
+                        fine.Density[f] = (ushort)packed;
+                    }
                     GroomMark(f, push);
                 }
             }
