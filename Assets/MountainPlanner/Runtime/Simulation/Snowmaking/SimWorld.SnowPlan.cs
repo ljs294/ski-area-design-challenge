@@ -269,6 +269,10 @@ namespace MountainPlanner.Simulation
             var L = _trailLayout;
             if (anyGun && L != null && _fine != null && _fine.Cells == L.FineCells)
             {
+                // BB103: the hour step launched this hour's snow a moment ago, and its job writes these fine cells on the snow
+                // crew's threads (a cell that melts out drops to density 0 between DepthUm's check and its divide). Read them
+                // once it is done, as grooming and painting do; it keeps its landing tick.
+                JoinSnow();
                 for (int f = 0; f < L.FineCells; f++)
                 {
                     int o = L.Owner[f];

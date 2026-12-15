@@ -622,6 +622,9 @@ echo   Bug Bash 2, grooming batch: BB41 BB42 BB54 BB55 BB57 BB58 BB102 (rebuilds
 echo    187 The grooming tests (.NET), then the game on a copy of your newest save: the "piles keep this run closed"
 echo        warning under any order, no second push for a Light push's rise, the nightly till keeps 12 in, and a
 echo        trail made with Edit run grooms and pushes every run it holds part of.
+echo   Bug Bash 2, Grooming tab batch + the skip crash: BB65 BB66 BB71 BB73 BB99 BB103 (rebuilds the game)
+echo    188 The tests (.NET), then the game on copies of all your saves: the tab keeps the next 24 hours on a busy
+echo        night, the map's key says what the tab shows, and a skip with Auto guns in a thaw no longer crashes.
 echo.
 echo     Q  Quit
 echo.
@@ -830,6 +833,7 @@ if /i "%CHOICE%"=="183" goto push437
 if /i "%CHOICE%"=="185" goto bb2major
 if /i "%CHOICE%"=="186" goto bb36ground
 if /i "%CHOICE%"=="187" goto bb2groom
+if /i "%CHOICE%"=="188" goto bb2groomtab
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3562,6 +3566,44 @@ echo      a run another trail also holds is worked all the way down).
 pause
 start "" "%GAME%" -data "%BB2GR%" -offline -continue
 :bb2groomend
+pause
+goto menu
+
+:bb2groomtab
+rem Bug Bash 2 Grooming tab batch: BB66/BB71 the next 24 hours on a busy resort, BB65 the key's words, BB99 GQ05's hang, BB73 BG02.
+rem BB103: v0.3.5's skip crash (the Auto guns read the trail snow while the hour's snow was still writing it).
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, a few minutes): a busy resort keeps its next 24 hours on the tab (24 runs, 16 groomers); the
+echo   view still fits its 24 KB; the snow's hour allocates nothing, counted on the snow's own threads; GQ05 with
+echo   the other grooming tests (BB99 was never a hang: the hour-long TP11 beside it tripped the hang guard); the
+echo   Auto guns read the trail snow only once the hour's snow is done (BB103), and the snowmaking tests.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "(FullyQualifiedName~BB66|FullyQualifiedName~BB73|FullyQualifiedName~BG02|FullyQualifiedName~GO24|FullyQualifiedName~GO08|FullyQualifiedName~GroomingTests|FullyQualifiedName~SnowPlanTests)&TestCategory!=Heavy" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+rem Copies of all your saves in a demo folder that lasts: games you save in a demo stay for the next one.
+set "BB2GT=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB2GT%"
+set /p PICK=<"%BB2GT%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2groomtabend
+echo.
+echo   The game opens at the title with copies of your %PICK%: pick any save under your area, and Save game
+echo   as you like. Your own saves stay untouched; what you save here stays for later demos. Then try:
+echo   0. BB103: on a game with Auto snow guns, skip ahead (a few days, through a warm spell). It no longer crashes.
+echo   1. Analysis, Grooming. The strip says "Next 24 h" and runs from now through tomorrow: tonight's swing and
+echo      night, and the day shift, with every groomer's work on its lane.
+echo   2. The map's key reads "Grooming · next 24 h", "Groomed in the next 24 h" and "Nothing in the next 24 h".
+echo      Switch to Last night: the key says last night.
+echo   3. Make it busy: buy a few groomers, Push three or four trails. The tab still shows the next 24 hours. If
+echo      ever it can't, the budget line says "the next 24 h are too full to draw" instead of switching quietly.
+echo   4. Hover the budget line: if the drives between runs were too many to draw, it says so (gaps on the lanes).
+pause
+start "" "%GAME%" -data "%BB2GT%" -offline
+:bb2groomtabend
 pause
 goto menu
 

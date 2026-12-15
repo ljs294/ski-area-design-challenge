@@ -95,7 +95,11 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>The review's random run (the same generator, so the four states that hung are among them: numbers 23,687,
-        /// 32,799, 98,604 and 116,512): every made-up run's dry push comes back.</summary>
+        /// 32,799, 98,604 and 116,512): every made-up run's dry push comes back.
+        /// Bug Bash 2, BB99: 120,000 runs take about ten minutes on CI (Release) and over an hour in a local Debug build, with
+        /// no test finishing meanwhile, so a local filter that takes in this fixture trips `--blame-hang` and names whatever
+        /// else is in flight (GQ05 on Dec 9: it was never hung). Locally, add `&amp;TestCategory!=Heavy` as CI's fast tier
+        /// does, or set P1_TRIALS; the progress line every 10,000 runs shows it is working.</summary>
         [Test, Category("Heavy")]
         public void TP11_EveryMadeUpRunsPushComesBack()
         {
@@ -132,6 +136,7 @@ namespace MountainPlanner.Tests
                 if (!Returns(w, false, reach, 5000, out bool moved))
                     Assert.Fail($"made-up run {trial}: the dry push never came back (kind {kind}, {piles} piles, reach {reach} mm)");
                 if (moved) movedRuns++;
+                if ((trial + 1) % 10_000 == 0) TestContext.Progress.WriteLine($"[TP11] {trial + 1:N0} of {limit:N0} made-up runs came back");
             }
             Assert.That(movedRuns, Is.GreaterThan(limit / 4), "the made-up runs are mostly ones with snow to move");
         }

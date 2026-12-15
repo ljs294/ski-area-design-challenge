@@ -23,6 +23,8 @@ namespace MountainPlanner.Simulation
         SnowTerrain _snowTerrain;
         SnowHour _snowJob;
         bool _snowRunning;
+        /// <summary>Tests (BB103): an hour's snow job is still writing the snow on the crew's threads.</summary>
+        internal bool SnowJobRunning => _snowRunning;
         /// <summary>The face ms the hour in flight lands at, or −1; and that hour.</summary>
         long _snowLandAt = -1, _snowHour = -1;
         SnowLedger _snowToday, _snowLastDay, _snowPending;

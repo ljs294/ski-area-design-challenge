@@ -36,6 +36,14 @@ namespace MountainPlanner.Simulation
         static readonly List<SnowJob> Jobs = new List<SnowJob>(64);
         static int _threads;
 
+        /// <summary>
+        /// Bug Bash 2, BB73: tests only (null in the game): the bytes the calling thread has allocated so far. When set, the
+        /// crew adds what its threads allocate in each unit and phase end to <see cref="Allocated"/>, so BG-02 counts the
+        /// snow's own garbage and nothing else in the process (a timer or task another test left running).
+        /// </summary>
+        internal static Func<long> ThreadBytes;
+        internal static long Allocated;
+
         /// <summary>Starts the job's current phase (Units, Threads set; Next, Active, Finished are reset here).</summary>
         internal static void Run(SnowJob job)
         {
@@ -94,6 +102,8 @@ namespace MountainPlanner.Simulation
                         if (!Monitor.Wait(Gate, IdleMs) && !AnyWork()) { _threads--; return; }
                     }
                 }
+                var bytes = ThreadBytes;
+                long b0 = bytes != null ? bytes() : 0;
                 try { if (job.Error == null) job.RunUnit(unit); }
                 catch (Exception e) { job.Error = e; }
                 bool last;
@@ -109,6 +119,7 @@ namespace MountainPlanner.Simulation
                     if (job.Error != null) job.Done.Set();
                     else Finish(job);
                 }
+                if (bytes != null) Interlocked.Add(ref Allocated, bytes() - b0);
             }
         }
 
