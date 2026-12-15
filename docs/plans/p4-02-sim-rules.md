@@ -1140,6 +1140,29 @@ density, so water and snow balance (SI-10).
   - At night a working or driving dot carries a headlight glow.
   - Hovering a dot names the groomer, its model and its job.
   - The dots are drawn only; nothing is saved and no rule changes.
+- **GO-13 v2, groomers are their machines (owner 2026-12-10; task 4.33 Gate 4).** Each groomer is drawn as its
+  machine, the Skogkatt 800 (a W model with its winch), in red until a groomer's colour can be chosen. The 400 and
+  400 W show as the 800 and 800 W until they have a model of their own.
+  - The dot stays for the far view: it fades out as the machine grows from 20 to 32 pixels long on screen, and still
+    takes the pointer, so hovering a machine names it as hovering its dot did.
+  - **Its pace is its own.** The night's clock runs 240 times faster than real time (TM-02 v2), far faster than a
+    machine can be watched driving. A machine drives at 24 km/h on the motion clock (TM-01; twice a real groomer's,
+    as the skiers are), faster with the game's speed and stopped while paused. Its trail, its first pass and its job
+    are the sim's; how far along the pass it is, is for show. The groomed band still comes from the sim each face
+    hour (GO-14), so it can run ahead of the machine.
+  - Working, it joins its trail where the sim has it and drives the passes from there, down one and up the next,
+    turning on the spot at each end.
+  - Between pieces it drives the last 30 m of the sim's route (all of a route under 60 m), then waits. When its next
+    place is farther than 60 m it is put there.
+  - It stands on the drawn snow, tilted to the slope under its tracks.
+  - Its pose is its job's: parked with blade and tiller on the snow; driving with both raised and folded; tilling
+    with the blade floating and the tiller down and turning; pushing with the blade down and angled and the tiller
+    raised. A W machine working a pitch steeper than 70 % swings its boom up the hill (no rope is drawn).
+  - Its lamps are on whenever it is not parked (the lenses glow at night).
+  - At the depot each groomer has its own place: rows across the run centred on its line, 8 m apart, as many to a
+    row as the run is wide there (six at most), the next row 12 m up the run, every machine facing down the run. (v1's dots took the next free place, so a
+    drive ended at a different place from the one the dot then parked in.)
+  - Drawn only, as v1: nothing is saved and no rule changes.
 - **GO-15, transit (4.25 PR B, owner 2026-11-21).** Groomers park at the depot: the foot of the lowest built lift (a
   parking area the player places comes later). They drive over the trails only, downhill or up, at full speed
   (`GroomTransitKmh = 20`), on the shortest path, so cat tracks and work roads shorten the drives. Each lane drives

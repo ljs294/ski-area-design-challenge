@@ -56,6 +56,8 @@ CLASSES = [
     ("groomer_glass", "#1A2C40", 0, 0.90),
     ("lens_amber", "#F07A12", 0, 0.85),         # its beacons' amber lenses
     ("lens_red", "#E2231A", 0, 0.85),           # its tail lamps' red lenses
+    # its grouser bars: worn track aluminium (owner 2026-12-10: bare `aluminium` read white on the snow at night)
+    ("track_alu", "#72777C", 1, 0.35),
 ]
 INDEX = {name: i for i, (name, *_) in enumerate(CLASSES)}
 

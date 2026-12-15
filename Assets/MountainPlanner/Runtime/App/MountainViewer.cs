@@ -694,6 +694,7 @@ namespace MountainPlanner.App
             StopSimulation();
             _skiers?.Dispose();
             _groomerDots?.Dispose(); _groomerDots = null;
+            DisposeGroomerMachines();
             DisposeBuildingLights();
             _skiers = null;
             _figures?.Dispose();

@@ -25,6 +25,7 @@ namespace MountainPlanner.Presentation.Guests
         readonly Material _material;
         readonly Vector4[] _dots = new Vector4[Cap];
         readonly Vector3[] _screen = new Vector3[Cap];
+        readonly float[] _hit = new float[Cap];
         GraphicsBuffer _buffer;
         int _count;
         static readonly int DotsId = Shader.PropertyToID("_Dots"), PixelsId = Shader.PropertyToID("_DotPixels"),
@@ -48,12 +49,16 @@ namespace MountainPlanner.Presentation.Guests
         /// <summary>Starts a frame's dots.</summary>
         public void Begin() => _count = 0;
 
-        /// <summary>Adds a dot standing at <paramref name="at"/>; <paramref name="glow"/> 0–1 (headlights).</summary>
-        public void Add(Vector3 at, bool hovered, float glow)
+        /// <summary>Adds a dot standing at <paramref name="at"/>; <paramref name="glow"/> 0–1 (headlights).
+        /// Task 4.33 Gate 4: <paramref name="share"/> is how much of the dot shows (0: its machine is big enough on screen
+        /// to stand for it; the dot still takes the pointer), and <paramref name="hitPixels"/> widens its hit radius to
+        /// the machine's size on screen.</summary>
+        public void Add(Vector3 at, bool hovered, float glow, float share = 1f, float hitPixels = 0f)
         {
             if (_count >= Cap) return;
-            int g = Mathf.Clamp(Mathf.RoundToInt(glow * 255), 0, 255);
-            _dots[_count++] = new Vector4(at.x, at.y, at.z, (hovered ? 1 : 0) | (g > 0 ? 2 : 0) | (g << 2));
+            int g = Mathf.Clamp(Mathf.RoundToInt(glow * 255), 0, 255), a = Mathf.Clamp(Mathf.RoundToInt(share * 255), 0, 255);
+            _hit[_count] = hitPixels;
+            _dots[_count++] = new Vector4(at.x, at.y, at.z, (hovered ? 1 : 0) | (g > 0 ? 2 : 0) | (g << 2) | (a << 10));
         }
 
         /// <summary>Uploads the frame's dots and draws them (after <see cref="Add"/>), and keeps their screen points for picking.</summary>
@@ -92,14 +97,15 @@ namespace MountainPlanner.Presentation.Guests
         public int Pick(Vector2 pointer)
         {
             if (!Visible) return -1;
-            float r = Math.Max(HitPixels, DotPixels * 0.75f + 2f) * UiScale, best = r * r;
+            float r = Math.Max(HitPixels, DotPixels * 0.75f + 2f) * UiScale, best = float.MaxValue;
             int found = -1;
             for (int i = 0; i < _count; i++)
             {
                 var s = _screen[i];
                 if (s.z <= 0) continue;
+                float reach = Math.Max(r, _hit[i]);
                 float dx = s.x - pointer.x, dy = s.y - pointer.y, d = dx * dx + dy * dy;
-                if (d <= best) { best = d; found = i; }
+                if (d <= reach * reach && d < best) { best = d; found = i; }
             }
             return found;
         }
