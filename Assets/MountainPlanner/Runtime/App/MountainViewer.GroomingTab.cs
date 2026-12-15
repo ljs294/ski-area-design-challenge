@@ -31,6 +31,8 @@ namespace MountainPlanner.App
         readonly List<GroomTrailInfo> _groomInfos = new List<GroomTrailInfo>();
         readonly List<int> _groomRowOfK = new List<int>();
         readonly Dictionary<ulong, int> _groomInfoAt = new Dictionary<ulong, int>();
+        // BB102: every run each player's trail holds part of (by the trail's id), so an order reaches them all.
+        readonly Dictionary<ulong, HashSet<ulong>> _groomRunsOf = new Dictionary<ulong, HashSet<ulong>>();
         object _groomInfoDoc, _groomInfoSections;
         long _groomInfoKey = long.MinValue;
         int _groomInfoVersion;
@@ -142,6 +144,7 @@ namespace MountainPlanner.App
             _groomInfos.Clear();
             _groomRowOfK.Clear();
             _groomInfoAt.Clear();
+            _groomRunsOf.Clear();
             if (doc == null) return;
             if (_sections != null)
                 foreach (var t in _sections.Trails)
@@ -150,6 +153,9 @@ namespace MountainPlanner.App
                     var g = GroomingOfRow(doc, t);
                     if (!g.HasValue) continue;
                     _groomInfoAt[t.Id.Value] = _groomInfos.Count;
+                    var runs = new HashSet<ulong>();
+                    foreach (var seg in t.Segments) runs.Add(seg.Piece.Value);
+                    _groomRunsOf[t.Id.Value] = runs;
                     _groomInfos.Add(new GroomTrailInfo
                     {
                         Id = t.Id.Value, Name = t.Name, Symbol = t.Posted.HasValue ? MountainPlanner.UI.Tools.TrailTool.Symbol(t.Posted.Value) : "",
@@ -251,8 +257,11 @@ namespace MountainPlanner.App
             int count = s != null && s.TrailsKnown ? Math.Min(s.TrailCount, _groomRowOfK.Count) : 0;
             if (!_groomInfoAt.TryGetValue(id, out int at)) return "That trail isn't groomed by the simulation yet.";
             int sent = 0;
+            // BB102 (owner 2026-12-11): the order goes to every run the trail holds part of, not only the runs whose middle
+            // it holds; such a run is worked whole.
+            _groomRunsOf.TryGetValue(id, out var held);
             for (int k = 0; k < count; k++)
-                if (_groomRowOfK[k] == at && SendGroomOrder(s.TrailIds[k], order, level)) sent++;
+                if ((_groomRowOfK[k] == at || held != null && held.Contains(s.TrailIds[k])) && SendGroomOrder(s.TrailIds[k], order, level)) sent++;
             _groomForce = true;
             return sent > 0 ? null : "The order didn't reach the simulation: try again.";
         }

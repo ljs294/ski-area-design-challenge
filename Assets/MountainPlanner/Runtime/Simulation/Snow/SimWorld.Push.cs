@@ -425,13 +425,17 @@ namespace MountainPlanner.Simulation
             if (!_pushNatHeld) PushNatural(t);
             var nat = _pushNat;
             bool Steep(int f) => maxGrade > 0 && GradeAt(L.BlockCell[f / bc]) > maxGrade;
+            bool worked = (t >= _gPushLevel.Length || _gPushLevel[t] == 0) && !PushHeld(t);   // no push in hand: what one worked is no pile
             // A cell's water and depth as the job so far leaves them (a cell laid on is packed in with what lay there).
             long Water(int f) => (long)fine.Swe[f] + plan[f];
             long Depth(int f) => plan[f] > 0 ? PushPacked(f, Water(f)) : fine.DepthUm(f);
             // A pile's cell (read from the snow as it lies, so it gives all it has over its level), and what it has left to give.
             long Surplus(int f, int r)
             {
-                if (Steep(f) || PushPacked(f, fine.Swe[f]) <= Math.Max(layUm, nat[r] + riseUm)) return 0;
+                // Snow a push has worked is no pile once that push is over (Bug Bash 2, BB55: the gentle rise a Light push
+                // leaves offered a second push; the nightly groom evens it, SN-23 v9). Gun snow landing on it clears the
+                // mark. A push in hand changing level reads its own worked snow as it lies.
+                if (Steep(f) || worked && (fine.Flags[f] & FineSnow.Pushed) != 0 || PushPacked(f, fine.Swe[f]) <= Math.Max(layUm, nat[r] + riseUm)) return 0;
                 return Math.Max(0, Water(f) - PushKeep(f, Math.Max(layUm, nat[r])));
             }
             // What a cell under the floor lacks of a share of the push depth (at its own density if it is denser than groomed
@@ -1104,6 +1108,19 @@ namespace MountainPlanner.Simulation
             return any;
         }
 
+        /// <summary>Whether trail <paramref name="t"/> has a job kept in its cells (as <see cref="PushLoad"/>, nothing read
+        /// into the job in hand).</summary>
+        bool PushHeld(int t)
+        {
+            var fine = _fine;
+            if (fine == null || t < 0 || _pushRow0.Length <= t + 1) return false;
+            int r0 = _pushRow0[t], r1 = _pushRow0[t + 1];
+            var m = fine.Machine;
+            for (int x = _pushRowAt[r0]; x < _pushRowAt[r1]; x++) if (Figure(m, _rowCells[x]) != 0) return true;
+            for (int x = _pushApron0[r0]; x < _pushApron0[r1]; x++) if (Figure(m, _pushApron[x]) != 0) return true;
+            return false;
+        }
+
         static int Figure(byte[] m, int f)
         {
             int v = m[f * 3] | m[f * 3 + 1] << 8 | m[f * 3 + 2] << 16;
@@ -1125,6 +1142,25 @@ namespace MountainPlanner.Simulation
             v = Math.Max(-PushPlanMax, Math.Min(PushPlanMax, v));
             fine.Machine[f * 3] = (byte)v; fine.Machine[f * 3 + 1] = (byte)(v >> 8); fine.Machine[f * 3 + 2] = (byte)(v >> 16);
             if (mark) fine.Flags[f] = (byte)(v < 0 ? fine.Flags[f] | FineSnow.PushPile : fine.Flags[f] & ~FineSnow.PushPile);
+        }
+
+        /// <summary>Bug Bash 2, BB42 (review round 2, G5), for tests: how many fine cells more than one trail's job holds (its
+        /// rows' cells and its apron). A push keeps its figures and marks in its own cells only, so two trails pushed at
+        /// once can't write over each other's job while this is 0: a cell has one owner, and an apron cell no owner and
+        /// one row.</summary>
+        internal int PushCellsHeldTwice()
+        {
+            var fine = _fine;
+            if (fine == null) return 0;
+            var seen = new byte[fine.Cells];
+            int twice = 0;
+            for (int t = 0; t + 1 < _pushRow0.Length; t++)
+            {
+                int r0 = _pushRow0[t], r1 = _pushRow0[t + 1];
+                for (int x = _pushRowAt[r0]; x < _pushRowAt[r1]; x++) if (seen[_rowCells[x]]++ > 0) twice++;
+                for (int x = _pushApron0[r0]; x < _pushApron0[r1]; x++) if (seen[_pushApron[x]]++ > 0) twice++;
+            }
+            return twice;
         }
 
         /// <summary>Drops trail <paramref name="t"/>'s job (done, or the order taken back): its figures and its piles' marks.</summary>

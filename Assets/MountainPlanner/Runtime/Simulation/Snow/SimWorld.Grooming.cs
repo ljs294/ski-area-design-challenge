@@ -850,26 +850,28 @@ namespace MountainPlanner.Simulation
                 // What a push at each level would take, were it chosen now, for every trail it would move snow on (hours
                 // were told only with a pile 3 ft over the trail's mean: review round 1, D3).
                 else if (!_gOutlooking) PushEstimates(t, anyWinch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
+                // G12 (Bug Bash 2, BB54): "piles keep this run closed" is told from the trail's own state, whatever its
+                // setting, order or the night's weather: the snow board has it closed, it has a pile, and a whole-run push
+                // would lay the line (so the piles are the reason). A trail closed by its switch, or already in Push, isn't
+                // warned. (It was raised only under some settings, and for any closed trail with a pile.)
+                if (order != GroomOrder.Push && pile && k >= 0 && k < _trailOpenNet.Length && _trailOpenNet[k] == 0
+                    && t * 3 + (int)PushLevel.High < _gPushLine.Length && _gPushLine[t * 3 + (int)PushLevel.High] == 100)
+                    Warn(t, GroomWarningKind.WhalesBlockOpening);
                 if (order == GroomOrder.Skip) state = GroomRowState.Skipped;
                 else if (setting == GroomSetting.Never && order == GroomOrder.None)
                 {
                     state = GroomRowState.Never;
-                    if (pile && !open) Warn(t, GroomWarningKind.WhalesBlockOpening);
                 }
                 else if (order == GroomOrder.Push) job = GroomJob.Push;
                 else if (order == GroomOrder.Till) job = GroomJob.Till;
-                else if (setting == GroomSetting.WhenOrdered)
-                {
-                    if (pile && !open) Warn(t, GroomWarningKind.WhalesBlockOpening);
-                }
+                else if (setting == GroomSetting.WhenOrdered) { }
                 else if (setting == GroomSetting.UnlessSnowing && _gSnowing) state = GroomRowState.None;
                 else
                 {
                     bool scheduled = setting == GroomSetting.EveryNight || setting == GroomSetting.UnlessSnowing;
                     // SN-22 v5 (task 4.37, owner 2026-12-06): only the owner starts a push. Autopilot grooms a trail with
                     // piles as any other; what a push would take is told (GO-14 v4), and piles that keep a trail closed are
-                    // a warning, as under the settings that never groom by themselves.
-                    if (pile && !open) Warn(t, GroomWarningKind.WhalesBlockOpening);
+                    // a warning (raised above for every setting and order).
                     if (scheduled) job = GroomJob.Till;
                     // GO-16 v2 (owner 2026-11-21): a job left part done is finished by a later shift
                     else if (passes > 0 || newUm >= Pacing.GroomNewSnowUm || icy || _gCarryPpm[t] != 0) job = GroomJob.Till;
@@ -973,6 +975,7 @@ namespace MountainPlanner.Simulation
             for (int i = a; i < z; i++)
             {
                 int f = _trailOrder[i];
+                if ((fine.Flags[f] & FineSnow.Pushed) != 0) continue;   // worked by a push: no pile (BB55)
                 long over = fine.DepthUm(f) - mean - rise;
                 if (over <= 0) continue;
                 pileMm3 += over / 1000 * cellM2;
@@ -983,6 +986,7 @@ namespace MountainPlanner.Simulation
                 for (int x = _pushApron0[_pushRow0[t]]; x < _pushApron0[_pushRow0[t + 1]]; x++)
                 {
                     int f = _pushApron[x];
+                    if ((fine.Flags[f] & FineSnow.Pushed) != 0) continue;   // worked by a push: no pile (BB55)
                     long over = fine.DepthUm(f) - mean - rise;
                     if (over <= 0) continue;
                     pileMm3 += over / 1000 * cellM2;

@@ -17,7 +17,7 @@ namespace MountainPlanner.Tests
     /// </summary>
     public sealed class PushPictureDump
     {
-        static TrailSnowInput TaperedRun(ulong id)
+        internal static TrailSnowInput TaperedRun(ulong id)
         {
             const int x = 150_000;
             var upper = new Stroke(60_000, false, new[] { new PointMm(x, 380_000), new PointMm(x, 0) });

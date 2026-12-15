@@ -105,6 +105,51 @@ namespace MountainPlanner.Tests
             Assert.That(ts.TrailOf(ts.SegmentsOf(cornice)[2]), Is.SameAs(ts.TrailOf(chute)));
         }
 
+        /// <summary>
+        /// Bug Bash 2, BB102 (owner 2026-12-11: "the latter"): Chute rerouted down Cornice holds Cornice's middle and bottom;
+        /// what's left of Cornice is its top. A run is groomed whole by the most of every trail that holds part of it, so
+        /// Cornice's top, set to groom every night, is groomed though Chute (on Cornice's middle) is set to Never; and a
+        /// Push on Chute reaches the Cornice run too (the Grooming tab sends it to every run a trail holds).
+        /// </summary>
+        [Test]
+        public void BB102_ARunIsGroomedByTheMostOfTheTrailsThatHoldIt()
+        {
+            var (h, g, cornice, chute, run2) = Cornice();
+            var ts = Sections(h.Document, g);
+            var chuteTrail = ts.TrailOf(chute);
+            var bottom = ts.SegmentsOf(cornice)[2];
+            Submit(h, TrailSectionsEdit.Add(h.Document, h.Revision, ts, chuteTrail, TrailSectionsEdit.Route(ts, chuteTrail, bottom)));
+            ts = Sections(h.Document, g);
+            Submit(h, SetTrailGrooming.For(h.Revision, ts.TrailOf(chute), GroomSetting.Never, GroomPriority.Low));
+            ts = Sections(h.Document, g);
+            Submit(h, SetTrailGrooming.For(h.Revision, ts.TrailOf(cornice), GroomSetting.EveryNight, GroomPriority.Normal));
+            ts = Sections(h.Document, g);
+            var doc = h.Document;
+            Assert.That(ts.TrailOf(ts.SegmentsOf(cornice)[1]), Is.SameAs(ts.TrailOf(chute)), "Chute holds Cornice's middle");
+            var corniceRun = TrailGrooming.OfRun(doc, ts, doc.FindTrail(cornice));
+            Assert.That(corniceRun.Setting, Is.EqualTo(GroomSetting.EveryNight), "Cornice's top grooms every night, so the whole Cornice run is");
+            Assert.That(corniceRun.Priority, Is.EqualTo(GroomPriority.Normal), "at the higher of the two priorities");
+            Assert.That(TrailGrooming.OfRun(doc, ts, doc.FindTrail(chute)).Resolve(TrailKind.Run), Is.EqualTo(GroomSetting.Never),
+                "Chute's own run is held by Chute alone");
+            Assert.That(TrailGrooming.OfRun(doc, ts, doc.FindTrail(run2)).Resolve(TrailKind.Run), Is.EqualTo(GroomSetting.Autopilot),
+                "a run no one changed keeps its default");
+        }
+
+        [Test]
+        public void BB102_TheMostGroomingWins()
+        {
+            var order = new[] { GroomSetting.Never, GroomSetting.WhenOrdered, GroomSetting.Autopilot, GroomSetting.UnlessSnowing, GroomSetting.EveryNight };
+            for (int a = 0; a < order.Length; a++)
+                for (int b = 0; b < order.Length; b++)
+                {
+                    var m = TrailGrooming.Most(new TrailGrooming(order[a], GroomPriority.Low), new TrailGrooming(order[b], GroomPriority.High), TrailKind.Run);
+                    Assert.That(m.Setting, Is.EqualTo(order[System.Math.Max(a, b)]), $"{order[a]} and {order[b]}");
+                    Assert.That(m.Priority, Is.EqualTo(GroomPriority.High));
+                }
+            Assert.That(TrailGrooming.Most(default, new TrailGrooming(GroomSetting.Never, GroomPriority.Normal), TrailKind.Run).Setting,
+                Is.EqualTo(GroomSetting.Autopilot), "a run's default is Autopilot");
+        }
+
         [Test]
         public void NT35_NoRouteForkingOffTheMiddle()
         {

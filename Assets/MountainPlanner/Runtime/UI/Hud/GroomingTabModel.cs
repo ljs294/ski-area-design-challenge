@@ -323,7 +323,7 @@ namespace MountainPlanner.UI.Hud
                     Mix(v.Push[k] | ((long)v.PushTime[k * 3] << 8) | ((long)v.PushTime[k * 3 + 1] << 16) | ((long)v.PushTime[k * 3 + 2] << 24)
                         | ((long)v.PushLine[k * 3] << 32) | ((long)v.PushLine[k * 3 + 1] << 40) | ((long)v.PushLine[k * 3 + 2] << 48));
                 }
-                Mix(v.OutOn ? 1 : 0); Mix(v.OutMore ? 1 : 0); Mix(v.OutZeroAbsMin); Mix(v.OutSegCount); Mix(v.OutCount);
+                Mix(v.OutOn ? 1 : 0); Mix(v.OutMore ? 1 : 0); Mix(v.OutDrivesCut ? 1 : 0); Mix(v.OutZeroAbsMin); Mix(v.OutSegCount); Mix(v.OutCount);
                 Mix(v.OutWantMin); Mix(v.OutFitMin); Mix(v.OutTillShortMin); Mix(v.OutPushCarryMin); Mix(v.OutCostUsd);
                 for (int s = 0; s < v.OutSegCount && s < GroomView.MaxOutSegs; s++)
                     Mix(v.OutSegShift[s] | ((long)v.OutSegCrews[s] << 8) | ((long)(ushort)v.OutSegFrom[s] << 16) | ((long)(ushort)v.OutSegTo[s] << 32) ^ ((long)v.OutSegLanes[s] << 20));
@@ -778,6 +778,9 @@ namespace MountainPlanner.UI.Hud
                 m.ShortMin = Math.Max(0, v.ShortMinutes);
                 m.WorkMin = m.UsedMin + m.ShortMin;
                 string what = m.Preview ? "Tonight's plan (preview)" : m.DayShift ? "Today's plan" : "Tonight's plan";
+                // BB66 (Bug Bash 2): the next 24 hours hold more work than the view can carry: this plan stands in, and says so
+                bool tooFull = !lastNight && v.OutOn && v.OutMore;
+                if (tooFull) what += " (the next 24 h are too full to draw)";
                 m.Budget = $"{what} · {H(m.WorkMin)} h of work · {H(m.UsedMin)} h fits";
                 // SN-23 v6 (finding F6): a push longer than the night carries on; its hours past tonight aren't work that
                 // "won't" be done.
@@ -793,7 +796,8 @@ namespace MountainPlanner.UI.Hud
                               (m.BudgetWarn ? $", and {H(wont)} h that no groomer can fit in: crew another shift or buy a groomer" : "") +
                               (pushLater > 0 ? $", and {H(pushLater)} h of pushing that carries on over the next nights" : "") +
                               $". The crews are out {H(m.CrewedMin)} h in all" +
-                              (m.Preview ? ". A preview: the night is planned at the swing's start, as it stands then." : ".");
+                              (m.Preview ? ". A preview: the night is planned at the swing's start, as it stands then." : ".") +
+                              (tooFull ? " The next 24 hours have more pieces of work than the tab can draw, so it shows this plan instead." : "");
                 m.BudgetShown = true;
             }
             // each lane's hours: its grooming and driving of its own hours tonight ("Idle" when crewed with nothing it can do)
@@ -947,7 +951,8 @@ namespace MountainPlanner.UI.Hud
             m.BudgetTip = $"The crews you have set, over the next 24 hours: {H(m.GroomMin)} h grooming and pushing and {H(m.DriveMin)} h driving between the runs" +
                           (wont > 0 ? $", and {H(wont)} h of tilling that no groomer can fit in: crew another shift or buy a groomer" : "") +
                           (carry > 0 ? $", and {H(carry)} h of pushing that carries on after them" : "") +
-                          $". The crews are out {H(m.CrewedMin)} h in all.";
+                          $". The crews are out {H(m.CrewedMin)} h in all." +
+                          (v.OutDrivesCut ? " The drives between the runs are too many to draw: the strip shows them as gaps." : "");
             m.BudgetShown = true;
             m.Header = $"Next 24 h · from {Hour(zero)} · {crewed} groomer{(crewed == 1 ? "" : "s")} out";
         }
