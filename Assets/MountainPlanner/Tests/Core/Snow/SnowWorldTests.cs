@@ -242,20 +242,16 @@ namespace MountainPlanner.Tests
             }
         }
 
-        /// <summary>Every thread's allocations so far (CoreCLR's GC.GetTotalAllocatedBytes; Unity's Mono hasn't it: −1).</summary>
-        static long TotalAllocated()
-        {
-            var m = typeof(GC).GetMethod("GetTotalAllocatedBytes", new[] { typeof(bool) });
-            return m == null ? -1 : (long)m.Invoke(null, new object[] { true });
-        }
-
-        [Test, Parallelizable(ParallelScope.None)] // task 0.4: counts the whole process's allocations; see AssemblyInfo.cs
+        [Test, Parallelizable(ParallelScope.None)] // task 0.4, BB73: the snow crew's threads are shared by every world, so nothing runs beside it; see AssemblyInfo.cs
         public void BG02_TheSnowsHoursAllocateNothingOnceWarm()
         {
-            if (TotalAllocated() < 0) Assert.Ignore("needs CoreCLR's GC.GetTotalAllocatedBytes (the .NET test run has it)");
-            // The hour runs on the snow's crew threads, so this counts the whole process: a face day of snowy December hours
-            // (shedding, drifting, melting) after a warm-up day, against the same world without the snow's inputs (its weather,
-            // events and snapshots allocate what they allocate; the snow adds nothing).
+            var threadBytes = ThreadBytes();
+            if (threadBytes == null) Assert.Ignore("needs CoreCLR's GC.GetAllocatedBytesForCurrentThread (the .NET test run has it)");
+            // A face day of snowy December hours (shedding, drifting, melting) after a warm-up day, against the same world
+            // without the snow's inputs (its weather, events and snapshots allocate what they allocate; the snow adds nothing).
+            // Bug Bash 2, BB73: counted on the threads that do the snow's work, this one and the snow crew's (SnowCrew.ThreadBytes),
+            // not the whole process: a timer or task an earlier test left running added 38 KB in a full run (208 bytes alone),
+            // and keeping the lower of two readings to hide it would have hidden a real first-day allocation too.
             long Bytes(bool snow, out long water)
             {
                 var w = new SimWorld(Pacing.Default, SeasonRunner.GoldenDesign(1, false), SnowFieldTests.Site, 2026, weather: SimWeatherTests.Golden());
@@ -264,21 +260,61 @@ namespace MountainPlanner.Tests
                 long end = w.FaceMs + SimWorld.DayMs;
                 while (w.FaceMs < end) w.Step(Pacing.Default.IdleTickFactor);
                 w.JoinSnow();
-                long before = TotalAllocated();
-                end = w.FaceMs + SimWorld.DayMs;
-                while (w.FaceMs < end) w.Step(Pacing.Default.IdleTickFactor);
-                w.JoinSnow();
-                long bytes = TotalAllocated() - before;
-                water = w.SnowToday.End;
-                return bytes;
+                SnowCrew.ThreadBytes = threadBytes;
+                try
+                {
+                    long crew = System.Threading.Interlocked.Read(ref SnowCrew.Allocated), mine = threadBytes();
+                    end = w.FaceMs + SimWorld.DayMs;
+                    while (w.FaceMs < end) w.Step(Pacing.Default.IdleTickFactor);
+                    w.JoinSnow();
+                    long bytes = threadBytes() - mine + (System.Threading.Interlocked.Read(ref SnowCrew.Allocated) - crew);
+                    water = w.SnowToday.End;
+                    return bytes;
+                }
+                finally { SnowCrew.ThreadBytes = null; }
             }
-            // Measured twice, the lower kept: the counter is the whole process's, and work left over from the tests before
-            // this one (38 KB in CI on PR #227, 208 bytes alone) only ever adds to it. The snow's own garbage would be in both.
-            long with = Math.Min(Bytes(true, out long water), Bytes(true, out _)), without = Bytes(false, out _);
+            long with = Bytes(true, out long water), without = Bytes(false, out _);
             Say($"[alloc] a snowy face day on {W} × {D} cells: {with:N0} bytes allocated with the snow, {without:N0} without it " +
-                $"({(with - without) / 24.0:N0} a face hour for the snow); {water / 1e6 / (W * D) * 1000:F0} mm of water a cell");
+                $"({(with - without) / 24.0:N0} a face hour for the snow), on the world's and the snow crew's threads; " +
+                $"{water / 1e6 / (W * D) * 1000:F0} mm of water a cell");
             Assert.That(water, Is.GreaterThan(0), "snow to work on");
-            Assert.That((with - without) / 24, Is.LessThan(256), "BG-02: the snow's hour allocates nothing (the test runner's noise aside)");
+            Assert.That((with - without) / 24, Is.LessThan(256), "BG-02: the snow's hour allocates nothing");
+        }
+
+        /// <summary>A job of 64 units, each allocating <see cref="Bytes"/> bytes on whichever crew thread runs it.</summary>
+        sealed class GarbageJob : SnowJob
+        {
+            internal int Bytes;
+            internal static object Sink;
+            internal override void RunUnit(int unit) => Sink = new byte[Bytes];
+            internal override bool PhaseDone() => true;
+        }
+
+        /// <summary>BB73: BG02's counter sees what the snow crew's threads allocate (so a zero there is a real zero).</summary>
+        [Test, Parallelizable(ParallelScope.None)] // the snow crew's threads are shared by every world; see AssemblyInfo.cs
+        public void BB73_TheSnowCrewCountsWhatItsThreadsAllocate()
+        {
+            var threadBytes = ThreadBytes();
+            if (threadBytes == null) Assert.Ignore("needs CoreCLR's GC.GetAllocatedBytesForCurrentThread (the .NET test run has it)");
+            var job = new GarbageJob { Units = 64, Threads = 4, Bytes = 10_000 };
+            SnowCrew.ThreadBytes = threadBytes;
+            try
+            {
+                long before = System.Threading.Interlocked.Read(ref SnowCrew.Allocated);
+                SnowCrew.Start(job);
+                job.Done.Wait();
+                long counted = System.Threading.Interlocked.Read(ref SnowCrew.Allocated) - before;
+                Say($"[alloc] 64 units of 10,000 bytes on the snow crew: {counted:N0} bytes counted");
+                Assert.That(counted, Is.InRange(64 * 10_000L, 64 * 10_000L + 64 * 1_000L), "every unit's garbage, on whatever thread ran it");
+            }
+            finally { SnowCrew.ThreadBytes = null; }
+        }
+
+        /// <summary>BB73: the calling thread's allocated bytes (CoreCLR's GC.GetAllocatedBytesForCurrentThread), or null.</summary>
+        static Func<long> ThreadBytes()
+        {
+            var m = typeof(GC).GetMethod("GetAllocatedBytesForCurrentThread", Type.EmptyTypes);
+            return m == null ? null : (Func<long>)Delegate.CreateDelegate(typeof(Func<long>), m);
         }
 
         [Test, Category("Nightly"), Explicit("A whole season on the 2 km crop: the nightly job (repo-checks.yml sim-nightly)")]

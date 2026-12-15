@@ -279,11 +279,12 @@ namespace MountainPlanner.Simulation
         /// with their crews; then the pieces: the groomer's index in the fleet (255: none), from and to, the network
         /// trail worked (-1: a drive), bit 0 of the flags a push, and on a trail's last piece the minutes of its job the
         /// 24 hours leave over (a push carries on; a till is short). A trail with work and no hours has one empty piece.
-        /// <see cref="OutMore"/>: more pieces than the view holds. <see cref="OutSegLanes"/>: per shift, bit g set when
+        /// <see cref="OutMore"/>: more work pieces than the view holds (BB66: the tab says so). <see cref="OutDrivesCut"/>: the
+        /// drives gave up their room to the work, and none is drawn. <see cref="OutSegLanes"/>: per shift, bit g set when
         /// groomer g (its index in the fleet) has a crew in it. Screen only.
         /// </summary>
-        public const int MaxOut = 64, MaxOutSegs = 4;
-        public bool OutOn, OutMore;
+        public const int MaxOut = 90, MaxOutSegs = 4;   // BB66: 64 sent a busy resort back to tonight; 90 fits GO08's 24 KB
+        public bool OutOn, OutMore, OutDrivesCut;
         public int OutZeroAbsMin, OutSegCount, OutCount, OutWantMin, OutFitMin, OutTillShortMin, OutPushCarryMin, OutCostUsd;
         public readonly byte[] OutSegShift = new byte[MaxOutSegs], OutSegCrews = new byte[MaxOutSegs];
         public readonly short[] OutSegFrom = new short[MaxOutSegs], OutSegTo = new short[MaxOutSegs];
@@ -311,6 +312,6 @@ namespace MountainPlanner.Simulation
             WarningKind = new GroomWarningKind[MaxWarnings]; WarningTrail = new short[MaxWarnings];
         }
 
-        public int SizeBytes => 122 + Job.Length * (1 + 1 + 1 + 1 + 2 + 2 + 2 + 4 + 1 + 3 + 3) + Number.Length * (4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 4 * 4 + 1 + 1 + 2 + 3 * 2 * 2) + MaxTransit * 7 + MaxWarnings * 3 + 34 + MaxOutSegs * 10 + MaxOut * 10;
+        public int SizeBytes => 122 + Job.Length * (1 + 1 + 1 + 1 + 2 + 2 + 2 + 4 + 1 + 3 + 3) + Number.Length * (4 + 4 + 1 + 1 + 1 + 1 + 2 + 2 + 4 * 4 + 1 + 1 + 2 + 3 * 2 * 2) + MaxTransit * 7 + MaxWarnings * 3 + 35 + MaxOutSegs * 10 + MaxOut * 10;
     }
 }

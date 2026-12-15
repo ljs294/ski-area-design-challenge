@@ -1206,6 +1206,15 @@ density, so water and snow balance (SI-10).
     available" per shift and in all. The Day column shows only when a day shift is crewed or has work. One crews line
     says "Auto staffs just enough", or "Set by you" with Back to Auto (every shift, one undo step); a tick still sets that
     shift's crews. The season's hours are on the groomer's card.
+- **GO-14 v7, the next 24 hours fit (Bug Bash 2, BB65, BB66, BB71; 2026-12-14).** The view holds up to 90 pieces (24,521
+  bytes at 1,024 trails, inside 0.0's 24 KB). A piece that goes on from the last one (the same groomer, trail and job,
+  no gap) joins it, and so does a drive that goes on from the groomer's last drive. Work comes first: when the pieces
+  don't fit, the drives give up their room and none is drawn (the lanes show gaps, the hours stay in the totals and the
+  budget line's tip says so). Only when the work alone doesn't fit does the tab show tonight's plan, and its budget
+  line then says "(the next 24 h are too full to draw)". On main's 64 pieces a resort of 24 runs and 16 groomers with
+  a third of its runs in Push fell back to tonight's plan without a word; it now shows its 24 hours with 55 work pieces
+  and every drive (test BB66). The map's key says what the colours show: "Grooming · next 24 h", "Groomed in the next
+  24 h" and "Nothing in the next 24 h"; tonight's (or today's) words with tonight's plan, last night's with Last night.
 - **GO-14 v6, the next 24 hours of the crews (task 4.37, R7; owner 2026-12-06: "the budget graphic should show the
   crews you have chosen over the next 24 hours").** Screen only: nothing here is hashed or saved, and a world that
   never makes it ends the same (test GO24_01). With tonight's preview the worker makes a look-ahead from now over
@@ -1217,7 +1226,7 @@ density, so water and snow balance (SI-10).
   won't" (amber) and "Y h of pushing carries on" (a push that goes on is not short); the strip runs from "Now" with
   a part for each shift ("Swing 2 crews"), "No crew" where a groomer has none, and a dashed line at the next
   opening; the table's plan column is "Next 24 h" ("G1 · by 3 AM", "G1 · 5.0 h carries on", "No hours yet"). Last night keeps its own strip. Limits: with more than 64 pieces the tab shows tonight's plan as
-  before; a trail whose push finishes inside the 24 hours is not shown tilled afterwards; needs-you, the Equipment
+  before (v7: 90, drives first, and said); a trail whose push finishes inside the 24 hours is not shown tilled afterwards; needs-you, the Equipment
   page and the trail card still read the plan in hand.
 - **GO-14 v5, three levels' hours before choosing, and one price (task 4.37, owner 2026-12-07).** For every trail a push
   would move snow on (v4 told hours only with a pile 3 ft over the trail's mean: review round 1, D3) each plan reads
@@ -2000,6 +2009,13 @@ model, any number of steps) and `GunYield`.
   priority 3), so v4's "on no trail: set it On to run" goes. A gun placed where its patch lands on a trail with Make
   snow off starts Off. The gun → trail map (SM-01 v2) is published with every solve (`SimGunTrails`), not only on the
   hour, so the card counts a gun placed a moment ago. Nothing new is saved.
+- **SM-02 v8, the latches read the hour's snow once it is done (Bug Bash 2 BB103; owner 2026-12-14: "Wait for the
+  snow").** v7's latch and figures, read at a fixed point. The hour step launches the hour's snow on the snow crew's
+  threads (it lands `SnowLandFaceMs` later) and then moves the Auto latches, which read every trail cell's depth; in
+  v0.3.5 they read the cells while the job was writing them, so the latches and the dashboard's figures could differ
+  run to run, and a cell melting out between `DepthUm`'s check and its divide crashed a time skip. Now the latches wait
+  for the hour's snow first (`JoinSnow`, as grooming, painting and trail edits do; it keeps its landing tick), so they
+  read exactly the hour's snow. Only an hour step with a gun on a trail waits. Nothing new is saved. `BB103`.
 - **SM-02 v7, snow already made counts toward the target (task 4.37, review round 1, D7; owner 2026-12-07: "Fix here
   please.").** v6's latch, with the share it reads changed. Since only the owner starts a push (SN-22 v5), piles
   stand under the guns until then, and "75 % of the trail's cells at target depth" was never reached by piles: an
