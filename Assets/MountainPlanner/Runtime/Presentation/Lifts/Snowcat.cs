@@ -364,6 +364,19 @@ namespace MountainPlanner.Presentation.Lifts
             _drum.localRotation = _drumRest * Quaternion.AngleAxis(_drumTurn, _drumAxis);
         }
 
+        static readonly int LensBeatId = Shader.PropertyToID("_LensBeat");
+
+        /// <summary>The machine's beacon beat, 0 to 1 (Gate 4: LiftStructure's _LensBeat, so a fleet's beacons do not
+        /// flash together and each lens flashes with its own light on the snow): one property block on every renderer
+        /// but the tracks', whose block is their roll. Once a machine, not every frame.</summary>
+        public void SetBeat(float beat)
+        {
+            var block = new MaterialPropertyBlock();
+            block.SetFloat(LensBeatId, beat);
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+                if (System.Array.IndexOf(_leftTrack, r) < 0 && System.Array.IndexOf(_rightTrack, r) < 0) r.SetPropertyBlock(block);
+        }
+
         /// <summary>Lamps on or off (its lenses glow at night, LiftStructure's marks 5 and 6): swaps the machine's materials
         /// for their lit twins (<see cref="LiftMaterials.SetLamps"/>), so call it after the livery is applied, and only
         /// when it changes.</summary>

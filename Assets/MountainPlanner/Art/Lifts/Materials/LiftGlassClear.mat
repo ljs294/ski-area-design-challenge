@@ -44,9 +44,13 @@ Material:
     - _DstBlend: 10
     - _Glass: 1
     - _GlassAlpha: 0.45
+    - _LampGlow: 0
+    - _LensBeat: 0
     - _SnowLoad: 1
     - _SnowSmoothness: 0.3
     - _SrcBlend: 1
+    - _TrackRoll: 0
+    - _WindowGlow: 0
     - _ZWrite: 0
     m_Colors:
     - _AccentColor: {r: 0.12999997, g: 0.13999996, b: 0.14999998, a: 1}
