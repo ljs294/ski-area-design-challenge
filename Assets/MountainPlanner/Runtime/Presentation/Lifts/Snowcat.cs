@@ -55,6 +55,28 @@ namespace MountainPlanner.Presentation.Lifts
         /// <summary>A part's plain name, for a readout.</summary>
         public static string Name(Part part) => Names[(int)part];
 
+        /// <summary>What a groomer on the mountain is doing (task 4.33 Gate 4, GO-13 v2).</summary>
+        public enum Work : byte { Parked, Travel, Till, Push }
+
+        /// <summary>Where the blade's wings are usually held, degrees forward of straight (owner 2026-12-10: the blade
+        /// has a bit of a curve by default): every machine starts with them there, and holds them there parked,
+        /// tilling and pushing, so the blade is a shallow cup and not a straight wall.</summary>
+        public const float WingSet = 25f;
+
+        // The pose a driver holds for each job, degrees a part (the winch's two aside; Set keeps each inside its stops):
+        // parked with the blade and tiller on the snow; travelling with both raised and folded; tilling with the blade
+        // floating just clear and the tiller down; pushing with the blade down and angled, the tiller raised.
+        static readonly float[][] WorkPoses =
+        {
+            new float[] { 0f, 0f, 0f, WingSet, WingSet, 0f, 0f, 0f, 0f },
+            new float[] { 24f, 0f, 0f, 90f, 90f, 36f, 0f, 90f, 90f },
+            new float[] { 5f, 0f, 0f, WingSet, WingSet, 0f, 0f, 0f, 0f },
+            new float[] { 0f, 14f, 0f, WingSet, WingSet, 36f, 0f, 90f, 90f },
+        };
+
+        /// <summary>Where a driver holds <paramref name="part"/> for <paramref name="work"/>, degrees (0 for the winch's parts).</summary>
+        public static float WorkPose(Work work, Part part) => (int)part < WorkPoses[(int)work].Length ? WorkPoses[(int)work][(int)part] : 0f;
+
         static readonly int TrackRollId = Shader.PropertyToID("_TrackRoll");
         static MaterialPropertyBlock _block;
 
@@ -64,6 +86,8 @@ namespace MountainPlanner.Presentation.Lifts
         public bool HasWinch => WinchRig != null;
         /// <summary>The bars' mean pitch round the track, m.</summary>
         public float Pitch { get; private set; }
+        /// <summary>Half the distance between the two tracks' middles, m.</summary>
+        public float HalfGauge { get; private set; } = 1.289f;
         /// <summary>How far each track has run, in bars, held in one turn of the sprocket (left, right).</summary>
         public float LeftBars { get; private set; }
         public float RightBars { get; private set; }
@@ -173,6 +197,7 @@ namespace MountainPlanner.Presentation.Lifts
             _aimed = new Aimed[aimed];
             _wheels = new Spinner[wheels];
             Pitch = rig.Dim("grouserPitch", 181.5f) * 0.001f;
+            HalfGauge = Mathf.Max(0.3f, (rig.Dim("overTracks", 4226f) - rig.Dim("trackWidth", 1648f)) * 0.0005f);
             _radius = Mathf.Max(0.01f, rig.Dim("wheelRadius", 285.8f) * 0.001f);
             _teeth = Mathf.Max(1, Mathf.RoundToInt(rig.Dim("sprocketTeeth", 14f)));
             for (int i = 0, a = 0, w = 0; i < rig.Pivots.Length; i++)
@@ -206,6 +231,8 @@ namespace MountainPlanner.Presentation.Lifts
             }
             _leftTrack = TrackRenderers(rig.Pivot("track_l"));
             _rightTrack = TrackRenderers(rig.Pivot("track_r"));
+            Set(Part.WingLeft, WingSet);   // the blade's usual curve
+            Set(Part.WingRight, WingSet);
             Apply();
             Roll();
         }

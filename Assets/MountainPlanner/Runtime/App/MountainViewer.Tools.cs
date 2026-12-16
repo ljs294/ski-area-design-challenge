@@ -158,6 +158,7 @@ namespace MountainPlanner.App
             DisposeSnowIcons();     // task 4.16 commit 3
             DisposeBuildingsView(); // task 4.32
             DisposeSnowGuns();      // task 4.16
+            DisposeGroomerMachines();   // task 4.33 Gate 4
             DisposeCatchment();
             DisposeGroomMap();      // task 4.25 PR B
             _tools = null;

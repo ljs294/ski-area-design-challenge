@@ -2,6 +2,8 @@
 // instance as the skiers' dots are: an amber disc a little bigger than a skier's (14 px at 100%, never under 8 px, never
 // more than 4 m across in the world) with a 1 px dark rim, depth-tested with a small pull towards the camera. At night a
 // working groomer carries a soft warm glow round it (its headlights); a hovered one has a white ring.
+// Task 4.33 Gate 4 (GO-13 v2): a groomer is its machine now, and its dot fades out as the machine grows big enough on
+// screen to stand for it (the dot's share, 0-255, from the caller).
 Shader "MountainPlanner/GroomerDot"
 {
     Properties
@@ -24,7 +26,8 @@ Shader "MountainPlanner/GroomerDot"
             #pragma target 4.5
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            // xyz: where the groomer stands; w: < 0 hidden, else bit 0 hovered, bit 1 headlights, bits 2+ the glow (0-255)
+            // xyz: where the groomer stands; w: < 0 hidden, else bit 0 hovered, bit 1 headlights, bits 2-9 the glow (0-255),
+            // bits 10-17 how much of the dot shows (0-255)
             StructuredBuffer<float4> _Dots;
             float _DotPixels, _DotMetres, _MinDotPixels, _DotLift, _PullMax, _PullShare, _GlowScale;
             // the scene's post exposure (EV, SceneLighting): the dot is divided by it, so the night's +1.1 EV keeps it amber
@@ -39,6 +42,7 @@ Shader "MountainPlanner/GroomerDot"
                 nointerpolation float scale : TEXCOORD2;    // the quad's size over the dot's (the glow's reach)
                 nointerpolation float ring : TEXCOORD3;
                 nointerpolation float glow : TEXCOORD4;
+                nointerpolation float share : TEXCOORD5;
             };
 
             static const float2 Corners[6] = { float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1) };
@@ -49,13 +53,15 @@ Shader "MountainPlanner/GroomerDot"
                 float4 d = _Dots[instanceID];
                 float2 corner = Corners[vertexID % 6];
                 o.corner = corner;
-                if (d.w < 0)
+                uint packed = (uint)max(d.w, 0);
+                float share = ((packed >> 10) & 255) / 255.0;
+                o.share = share;
+                if (d.w < 0 || share <= 0)
                 {
                     o.positionCS = float4(2, 2, 2, 1);
                     o.pixels = 1; o.scale = 1; o.ring = 0; o.glow = 0;
                     return o;
                 }
-                uint packed = (uint)d.w;
                 float glow = ((packed >> 2) & 255) / 255.0;
                 float3 world = d.xyz + float3(0, _DotLift, 0);
                 float3 toCamera = GetCameraPositionWS() - world;
@@ -90,7 +96,7 @@ Shader "MountainPlanner/GroomerDot"
                 half3 dotColour = lerp(amber, rim, inRim);
                 half3 light = half3(1.0, 0.92, 0.70);
                 half3 c = (disc > 0 ? dotColour : light) * exp2(-_ExposureEv);
-                return half4(c, max(disc, halo));
+                return half4(c, max(disc, halo) * i.share);
             }
             ENDHLSL
         }
