@@ -49,6 +49,48 @@ namespace MountainPlanner.Tests.Snowmaking
 
         static void Send(SimWorld w, SimSnowNetwork net) => w.ApplyNow(SimCommand.Of(SimCommandKind.SetSnowNetwork, 0, net));
 
+        /// <summary>The house, a line 2,000 ft up a hill to a hydrant and its gun, and a booster half way, facing as told.</summary>
+        static SimSnowNetwork Boosted(bool forward, int hp = 250)
+        {
+            var n = new SnowNet { GroundFt = (x, y) => 6499 + 0.5 * x }.Water(DamId, 6510);
+            var house = n.House(0, 0, DamId, PumpSpec.House);
+            var h = n.Node(SnowNodeKind.Hydrant, 2000, 0);
+            var line = n.Pipe(house, h, 8);
+            n.Tap(SnowNodeKind.Pump, line, 1000, 0, forward: forward, pump: new PumpSpec(hp, 850, 300, true));
+            n.Gun(h, GunOverride.On);
+            return new SimSnowNetwork(n.Compile(MountainPlanner.Domain.Design.SnowRules.BuryMm));
+        }
+
+        /// <summary>
+        /// Owner 2026-12-16: "if they start the wrong way then flip they don't work". A booster placed facing the water
+        /// holds it back; flipped in the running game it must work exactly like one placed the right way, and a change
+        /// of its horsepower (BB121) must reach the solve too.
+        /// </summary>
+        [Test]
+        public void ABoosterFlippedInTheRunningGameWorksLikeOnePlacedRight()
+        {
+            var w = World();
+            var wrong = Boosted(forward: false);
+            Send(w, wrong);
+            Ticks(w, P.SolveLatencyTicks);
+            float psiWrong = w.SnowSolution.GunPsi[0];
+            var flipped = Boosted(forward: true);
+            Assert.That(flipped.Hash, Is.Not.EqualTo(wrong.Hash), "a flip is another network to the clock");
+            Send(w, flipped);
+            Ticks(w, P.SolveLatencyTicks);
+            Assert.That(w.SnowSolution.Graph, Is.SameAs(flipped.Graph), "the answer is for the flipped network");
+            float psiFlipped = w.SnowSolution.GunPsi[0];
+
+            var right = World();
+            Send(right, Boosted(forward: true));
+            Ticks(right, P.SolveLatencyTicks);
+            Assert.That(psiFlipped, Is.EqualTo(right.SnowSolution.GunPsi[0]), "flipped = placed the right way");
+            Assert.That(float.IsNaN(psiWrong) || psiFlipped > psiWrong + 100, Is.True, $"facing the water it gave {psiWrong}, flipped {psiFlipped}");
+            Assert.That(w.SnowSolution.GunStates[0], Is.EqualTo(right.SnowSolution.GunStates[0]));
+
+            Assert.That(Boosted(true, 500).Hash, Is.Not.EqualTo(flipped.Hash), "a new horsepower is another network too");
+        }
+
         [Test]
         public void HY08_ASolveLandsItsFixedLatencyAfterTheAsk()
         {

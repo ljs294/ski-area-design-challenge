@@ -11,6 +11,10 @@ namespace MountainPlanner.UI.Tools
     /// Task 4.15's Inline pump tool (I; HY-05 v2; the approved mockup's snowpump): click a water line to put a 250 hp booster
     /// on it, adding 300 psi. It pushes away from the nearest pump house by default (<see cref="SnowRoutes.AwayFromSource"/>),
     /// shown as an arrow; Enter flips it before you click. Each click is its own command (one undo step).
+    /// <para>
+    /// BB132 (2026-12-16): the message says what a booster at the spot under the pointer would add ("Adds 300 psi here",
+    /// or "Adds only 200 psi here" with what holds it back), from the network solved with the booster on it.
+    /// </para>
     /// </summary>
     public sealed class InlinePumpTool : IDesignTool
     {
@@ -19,14 +23,19 @@ namespace MountainPlanner.UI.Tools
 
         ToolContext _ctx;
         bool _flip;
+        // Owner 2026-12-16: the horsepower and the direction are chosen before placing. The size stays for the next one.
+        int _hp = PumpSpec.Booster.Hp;
+        Action<int, string> _setHp;
+        Action<int> _setDir;
         SnowSnapHit _hover;
         bool _forward;
         readonly Vector2[] _arrow = new Vector2[5];
-        // The loop warning for the spot under the pointer (diagnostic 24), worked out again only when the spot moves on.
-        SnowId _loopPipe;
-        long _loopAt = -1, _loopRevision = -1;
-        bool _loopForward;
-        string _loop, _loopShown;
+        // What a booster at the spot under the pointer would add (BB132), worked out again only when the spot moves on.
+        SnowId _givesPipe;
+        long _givesAt = -1, _givesRevision = -1;
+        bool _givesForward;
+        int _givesHp;
+        string _gives, _givesShown;
 
         public string Id => ToolId;
         public string Name => "Inline pump";
@@ -42,15 +51,35 @@ namespace MountainPlanner.UI.Tools
             w.SetPlanShown(false);
             w.SetCommit(false, false);
             w.SetNext(false, false);
-            w.SetHint("Click a water line to put a booster on it: 250 hp, adding 300 psi. It pushes away from the pump house; the arrow shows which way.");
+            w.SetHint("Choose its horsepower and which way it pushes, then click a water line to put the booster on it; it is set to add 300 psi. The message says what it adds at the spot under the pointer, and the arrow shows which way it pushes.");
             w.SetKeys((GameAction.ToolNext, "flip"));
             w.SetMessage(null);
+            w.RemoveOption("hp");
+            w.RemoveOption("dir");
+            _setHp = w.AddSlider("hp", "Horsepower", SnowRules.MinBoosterHp, SnowRules.MaxBoosterHp, SnowRules.BoosterHpStep, _hp,
+                v => { _hp = v; _setHp(v, Hp(v)); Card(); }, "BB121: more horsepower holds the boost for more water; its card changes it later");
+            _setHp(_hp, Hp(_hp));
+            _setDir = w.AddSwitch("dir", "Pushes", new[] { "Away from the house", "Towards it" }, _flip ? 1 : 0,
+                i => { _flip = i == 1; Card(); }, "HY-05: a booster passes water one way only. Enter flips it too.");
+            Card();
+        }
+
+        static string Hp(int hp) => hp.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " hp";
+
+        /// <summary>The booster the next click places: the chosen horsepower, the standard boost.</summary>
+        public PumpSpec Spec => new PumpSpec(_hp, PumpSpec.Booster.EfficiencyPermille, PumpSpec.Booster.BoostPsi, true);
+
+        /// <summary>For tests and captures: the horsepower the next booster gets (a step of the slider).</summary>
+        public void SetHp(int hp)
+        {
+            _hp = Math.Max(SnowRules.MinBoosterHp, Math.Min(SnowRules.MaxBoosterHp, hp / SnowRules.BoosterHpStep * SnowRules.BoosterHpStep));
+            _setHp?.Invoke(_hp, Hp(_hp));
             Card();
         }
 
         public void Tick(in ToolInput input)
         {
-            if (input.Pressed(ToolKeys.Next)) { _flip = !_flip; Card(); }
+            if (input.Pressed(ToolKeys.Next)) { _flip = !_flip; _setDir?.Invoke(_flip ? 1 : 0); Card(); }
             var p = _ctx.Preview;
             if (!input.HasGround || input.OverPanel) { p.Hide(RingSlot); p.Hide(ArrowSlot); return; }
             var net = _ctx.History.Document.Snow;
@@ -62,50 +91,74 @@ namespace MountainPlanner.UI.Tools
             _forward = SnowRoutes.AwayFromSource(net, pipe.Id, on.ChainageMm) ^ _flip;
             p.Ring(RingSlot, SnowSnap.Xz(_hover.At), 4, problem == null ? PreviewInk.Ok : PreviewInk.Bad);
             DrawArrow(pipe, on);
-            string loop = problem == null ? LoopHere(pipe, (long)on.ChainageMm) : null;
+            string gives = problem == null ? GivesHere(pipe, (long)on.ChainageMm) : null;
             if (!input.Click)
             {
                 // Only when it changes: a refused click's reason stays up until the pointer moves on to another answer.
-                if (loop != _loopShown) { _ctx.Window.SetMessage(loop, false); _loopShown = loop; }
+                if (gives != _givesShown) { _ctx.Window.SetMessage(gives, false); _givesShown = gives; }
                 return;
             }
             if (problem != null) { _ctx.Window.SetMessage(problem, true); return; }
-            var r = _ctx.Submit?.Invoke(new AddSnowTap(_ctx.History.Revision, SnowNodeKind.Pump, pipe.Id, _hover.At, _forward, PumpSpec.Booster), null);
+            var r = _ctx.Submit?.Invoke(new AddSnowTap(_ctx.History.Revision, SnowNodeKind.Pump, pipe.Id, _hover.At, _forward, Spec), null);
             if (r != null && !r.Accepted) { _ctx.Window.SetMessage(r.Reason, true); return; }
             _ctx.Window.SetMessage(null);
-            _ctx.Notice?.Invoke(loop == null ? "Booster placed on " + SnowSnap.Name(pipe)
-                : "Booster placed on " + SnowSnap.Name(pipe) + ": its water runs round a loop, its card has the valve to close");
+            _ctx.Notice?.Invoke("Booster placed on " + SnowSnap.Name(pipe));
             _flip = false;
-            _loopRevision = -1;
+            _setDir?.Invoke(0);
+            _givesRevision = -1;
+            _givesShown = null;
             Card();
         }
 
         /// <summary>
-        /// Bug Bash 2 (the boosters' loop): what a booster here would be told, before it is placed. The network is built
-        /// with the booster on it and read for diagnostic 24; the answer holds for 10 m of line, a direction and a design.
+        /// BB132: what a booster here would add, before it is placed. The network is built and solved with the booster on
+        /// it (the guns as they are set) and the new pump read; the answer holds for 10 m of line, a direction and a design.
         /// </summary>
-        string LoopHere(SnowPipe pipe, long chainageMm)
+        string GivesHere(SnowPipe pipe, long chainageMm)
         {
             long at = chainageMm / 10_000;
             long revision = _ctx.History.Revision;
-            if (pipe.Id == _loopPipe && at == _loopAt && _forward == _loopForward && revision == _loopRevision) return _loop;
-            _loopPipe = pipe.Id; _loopAt = at; _loopForward = _forward; _loopRevision = revision;
-            _loop = null;
+            if (pipe.Id == _givesPipe && at == _givesAt && _forward == _givesForward && _hp == _givesHp && revision == _givesRevision) return _gives;
+            _givesPipe = pipe.Id; _givesAt = at; _givesForward = _forward; _givesHp = _hp; _givesRevision = revision;
+            _gives = null;
             var service = _ctx.Snow?.Invoke();
             if (service == null) return null;
             var doc = _ctx.History.Document;
-            var tried = new AddSnowTap(revision, SnowNodeKind.Pump, pipe.Id, _hover.At, _forward, PumpSpec.Booster).Apply(doc);
+            var tried = new AddSnowTap(revision, SnowNodeKind.Pump, pipe.Id, _hover.At, _forward, Spec).Apply(doc);
             if (!tried.Accepted) return null;
             var draft = tried.Document.Snow;
-            foreach (var d in service.Compile(draft).Diagnostics)
+            SnowNode added = null;
+            foreach (var n in draft.Nodes)
+                if (n.Kind == SnowNodeKind.Pump && doc.Snow.FindNode(n.Id) == null) { added = n; break; }
+            if (added == null) return null;
+            var graph = service.Compile(draft);
+            bool loop = false;
+            foreach (var d in graph.Diagnostics) if (d.Code == 24 && d.On == added.Id) loop = true;
+            var sol = service.Solve(graph, false);
+            _gives = Gives(SnowPumps.Read(sol, SnowPumps.LinkOf(graph, added.Id)), sol.PipeLimitPsi, loop);
+            return _gives;
+        }
+
+        /// <summary>
+        /// The tool's line for a spot: what a booster there adds and, when that is under its setpoint, what holds it back
+        /// (null: nothing to say, the solve gave no figures). <paramref name="loop"/>: no one-way valve could be placed for
+        /// it (HY-09 24), so its water runs round to its own inlet.
+        /// </summary>
+        public static string Gives(PumpReading r, double pipeLimitPsi, bool loop)
+        {
+            switch (r.Held)
             {
-                if (d.Code != 24 || doc.Snow.FindNode(d.On) != null) continue;
-                var shut = draft.FindPipe(d.Other);
-                _loop = "A booster here pumps round a loop back to its own inlet, so it adds little"
-                    + (shut != null ? $": close the {(d.OtherFrom ? "start" : "end")} valve on {SnowSnap.Name(shut)} (its card offers it)." : ".");
-                break;
+                case PumpHeld.NoWater: return "No water reaches this spot: a booster here adds nothing.";
+                case PumpHeld.FacesAway: return "A booster here faces away from the water: Enter flips it.";
+                case PumpHeld.NoForwardFlow: return "A booster here can't push: the water past it stands higher.";
             }
-            return _loop;
+            if (!r.Known) return null;
+            string adds = SnowSnap.Psi(r.AddsPsi);
+            if (loop) return $"Adds only {adds} here: its water runs round a loop back to its own inlet.";
+            if (r.Short && r.Held == PumpHeld.PipeLimit)
+                return $"Adds only {adds} here: the line already carries {SnowSnap.Psi(r.InPsi)} and the pipe limit is {SnowSnap.Psi(pipeLimitPsi)}.";
+            if (r.Short) return $"Adds only {adds} here: it is at its power limit with the guns that are running.";
+            return $"Adds {adds} here: {SnowSnap.Psi(r.InPsi)} in, {SnowSnap.Psi(r.OutPsi)} out.";
         }
 
         void DrawArrow(SnowPipe pipe, SnowGeometry.OnRoute on)
@@ -126,11 +179,13 @@ namespace MountainPlanner.UI.Tools
 
         void Card()
         {
-            var spec = PumpSpec.Booster;
+            var spec = Spec;
             var r = new ReviewModel();
-            r.Add("Pump", $"{spec.Hp} hp at {spec.EfficiencyPermille / 10}% · adds {spec.BoostPsi} psi", "HY-05 v2: it holds its boost up to its power; set it on its card");
+            r.Add("Pump", $"{spec.Hp:N0} hp at {spec.EfficiencyPermille / 10}% · adds {spec.BoostPsi} psi", "HY-05 v2: it holds its boost up to its power; its card sets the boost and the horsepower");
+            r.Add("Holds it to", ToolFormat.Gpm(SnowPumps.HoldsGpm(spec)), "BB121: past this much water its power runs out and it adds less");
             r.Add("Direction", _flip ? "towards the pump house (flipped)" : "away from the pump house", "Enter flips it");
             r.Add("Check valve", "water passes one way only, also when it's off", "plan Q2");
+            r.Add("One-way valves", "placed by themselves where its water could run back to its inlet", "HY-06 v3: marked on the lines, listed on its card");
             r.Ready(false, false);
             _ctx.Window.ShowReview(r);
         }
@@ -142,10 +197,15 @@ namespace MountainPlanner.UI.Tools
         public void Disarm()
         {
             if (_ctx == null) return;
+            _ctx.Window.RemoveOption("hp");
+            _ctx.Window.RemoveOption("dir");
+            _setHp = null; _setDir = null;
             _ctx.Preview.Clear();
             _ctx = null;
         }
 
         public bool Forward => _forward;
+        /// <summary>The message on show for the spot under the pointer (null: none), for a picture run's log.</summary>
+        public string Message => _givesShown;
     }
 }

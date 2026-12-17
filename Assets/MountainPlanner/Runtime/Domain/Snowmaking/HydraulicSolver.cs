@@ -109,7 +109,8 @@ namespace MountainPlanner.Domain.Snowmaking
             if (double.IsNegativeInfinity(top)) top = 0;
             for (int i = 0; i < g.NodeCount; i++) if (g.Unknown[i] >= 0) H[i] = top + 0.5 * boost;
             Array.Clear(Q, 0, Q.Length);
-            for (int k = 0; k < Shut.Length; k++) Shut[k] = _forcedShut != null && _forcedShut[k];
+            // A one-way valve starts shut (its booster runs: HY-06 v3), so a cold solve never passes through the circling state.
+            for (int k = 0; k < Shut.Length; k++) Shut[k] = _forcedShut != null && _forcedShut[k] || OneWayLive(k);
 
             int n = g.NodeCount;
             var dist = new double[n];
@@ -129,6 +130,7 @@ namespace MountainPlanner.Domain.Snowmaking
                 {
                     bool forward = g.A[k] == x;
                     if (g.LinkKind[k] != HLinkKind.Pipe && !forward) continue;
+                    if (OneWayLive(k) && g.OneWay[k] > 0 != forward) continue;
                     int y = forward ? g.B[k] : g.A[k];
                     double wgt = g.LinkKind[k] == HLinkKind.Pipe ? Math.Max(g.R[k], 1e-12) * (g.ValveClosed[k] ? 1e12 : 1) : 1e-12;
                     if (d + wgt < dist[y])
@@ -300,15 +302,28 @@ namespace MountainPlanner.Domain.Snowmaking
             return qStar;
         }
 
-        // Check valves (pumps, intakes, outlets): an open one running backwards shuts; a shut one whose heads would push
-        // water forward opens. Returns true when any status changed (solve again).
+        // Check valves (pumps, intakes, outlets, and a pipe's one-way valve: HY-06 v3): an open one running backwards
+        // shuts; a shut one whose heads would push water forward opens. Returns true when any status changed (solve again).
         bool SettleValves()
         {
             var g = Graph;
             bool changed = false;
             for (int k = 0; k < g.LinkCount; k++)
             {
-                if (g.LinkKind[k] == HLinkKind.Pipe || g.ValveClosed[k]) continue;
+                if (g.ValveClosed[k]) continue;
+                if (g.LinkKind[k] == HLinkKind.Pipe)
+                {
+                    int way = g.OneWay[k];
+                    if (way == 0) continue;
+                    if (!OneWayLive(k)) { if (Shut[k]) { Shut[k] = false; changed = true; } continue; }
+                    int up = way > 0 ? g.A[k] : g.B[k], down = way > 0 ? g.B[k] : g.A[k];
+                    if (!Shut[k])
+                    {
+                        if (way * Q[k] < -ContinuityTolGpm) { Shut[k] = true; changed = true; }
+                    }
+                    else if (H[up] > H[down] + EnergyTolFt) { Shut[k] = false; changed = true; }
+                    continue;
+                }
                 if (_forcedShut != null && _forcedShut[k]) continue;
                 if (!Shut[k])
                 {
@@ -322,6 +337,10 @@ namespace MountainPlanner.Domain.Snowmaking
             }
             return changed;
         }
+
+        /// <summary>A pipe's one-way valve works while the pump it serves is switched on; with that pump off the pipe is a
+        /// plain pipe and the network solves as it does without the valve (HY-06 v3).</summary>
+        bool OneWayLive(int k) => Graph.OneWay[k] != 0 && Graph.Pump[Graph.OneWayPump[k]].On;
 
         bool[] _forcedShut;
 

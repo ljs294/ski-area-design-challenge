@@ -74,8 +74,8 @@ namespace MountainPlanner.Tests.Snowmaking
 
         public SnowNetwork Network() => SnowNetwork.From(Nodes, Pipes, Houses, Guns);
 
-        public HydraulicGraph Compile(int buryMm = 0, ISourceShores shores = null) =>
-            HydraulicGraph.Compile(Network(), new Ground(GroundFt), buryMm, 25_000, s => LevelsMm.TryGetValue(s, out int mm) ? mm : (int?)null, shores);
+        public HydraulicGraph Compile(int buryMm = 0, ISourceShores shores = null, OneWayRule oneWay = OneWayRule.BoosterHeight) =>
+            HydraulicGraph.Compile(Network(), new Ground(GroundFt), buryMm, 25_000, s => LevelsMm.TryGetValue(s, out int mm) ? mm : (int?)null, shores, oneWay);
 
         /// <summary>Task 4.16 HY-11: a pipe whose far end feeds the house's inlet.</summary>
         public SnowPipe PipeIntoInlet(SnowNode a, SnowNode house, int diameterIn)

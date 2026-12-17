@@ -63,9 +63,17 @@ namespace MountainPlanner.Tests
             public void Clear() => Cleared?.Invoke();
         }
 
+        /// <summary>A hill for the snow service: it climbs half a metre a metre to the east.</summary>
+        sealed class Rise : IGroundHeights
+        {
+            public bool TryHeightMm(PointMm p, out int heightMm) { heightMm = (int)Math.Round(0.5 * p.X); return true; }
+        }
+
         DesignHistory _design;
         ToolHost _host;
         bool _checkOn;
+        /// <summary>The snow service the tools are given (null: none, as before BB132's test).</summary>
+        SnowService _snow;
 
         [SetUp]
         public void SetUp()
@@ -75,6 +83,7 @@ namespace MountainPlanner.Tests
             KeyBindings.ClearClaims();
             _design = new DesignHistory(DesignDocument.Empty(0x5EED_0415));
             _checkOn = false;
+            _snow = null;
             Host(null);
         }
 
@@ -92,6 +101,7 @@ namespace MountainPlanner.Tests
                     return new SourceNear(Pond, "Pond 1", new PointMm(Math.Min(p.X, PondWater.X), p.Y), d, true);
                 };
                 c.SetSnowCheck = on => _checkOn = on;
+                c.Snow = () => _snow;
                 c.SnowAllGuns = () => _checkOn;
                 // SM-02 v5: a trail with Make snow off east of x = 60 m (its guns' patches land east of the gun).
                 c.OffTrailUnderGun = (p, aim, model) => _offTrailEast && p.X > 60_000 ? "Gun Run" : null;
@@ -227,6 +237,89 @@ namespace MountainPlanner.Tests
             Assert.That(_design.Undo(), Is.True);
             Assert.That(_design.Terrain, Is.SameAs(bare), "and the house's");
             Assert.That(withHouse, Is.Not.SameAs(bare));
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB132 (HY-05 v3): the Inline pump tool's message is the answer for the spot under the pointer. Up a
+        /// climbing line the line's own pressure falls, so the message changes as the pointer moves, comes back when the
+        /// pointer does, and hovering places nothing.
+        /// </summary>
+        [Test]
+        public void BB132_TheBoosterToolsMessageFollowsThePointer()
+        {
+            BuildHouse();
+            BuildLine();
+            _snow = new SnowService(new Rise(), _ => -20_000);
+            Assert.That(_host.Choose(InlinePumpTool.ToolId), Is.True);
+            var tool = (InlinePumpTool)_host.Active;
+            var said = new List<(float X, string Text)>();
+            for (float x = 20; x <= 190; x += 5)
+            {
+                _host.Tick(At(x, 0));
+                if (!string.IsNullOrEmpty(tool.Message)) said.Add((x, tool.Message));
+            }
+            Assert.That(said.Count, Is.GreaterThan(4), "a message at most spots along the line");
+            StringAssert.StartsWith("Adds 300 psi here: ", said[0].Text);
+            Assert.That(said[said.Count - 1].Text, Is.Not.EqualTo(said[0].Text), "higher up the line carries less: another answer");
+            Assert.That(said.Select(s => s.Text).Distinct().Count(), Is.GreaterThan(4), "and it changes along the way");
+            _host.Tick(At(said[0].X, 0));
+            Assert.That(tool.Message, Is.EqualTo(said[0].Text), "back at the first spot, the first answer");
+            Assert.That(Net.Nodes.Any(n => n.Kind == SnowNodeKind.Pump), Is.False, "hovering places nothing");
+        }
+
+        /// <summary>
+        /// Owner 2026-12-16: "user should get to choose horsepower prior to placing" and "ensure boosters can be flipped
+        /// prior to placing". The tool's horsepower and direction go into the booster the click places; the direction
+        /// goes back to "away" for the next one, the horsepower stays.
+        /// </summary>
+        [Test]
+        public void TheBoosterToolPlacesTheHorsepowerAndDirectionChosen()
+        {
+            BuildHouse();
+            BuildLine();
+            Assert.That(_host.Choose(InlinePumpTool.ToolId), Is.True);
+            var tool = (InlinePumpTool)_host.Active;
+            Assert.That(tool.Spec, Is.EqualTo(PumpSpec.Booster), "250 hp until another is chosen");
+            tool.SetHp(750);
+            _host.Tick(new ToolInput { Keys = ToolKeys.Next });   // Enter: flipped before placing
+            Click(85, 0);
+            var pump = Net.Nodes.SingleOrDefault(n => n.Kind == SnowNodeKind.Pump);
+            if (pump == null) { Click(100, 0); pump = Net.Nodes.SingleOrDefault(n => n.Kind == SnowNodeKind.Pump); }
+            Assert.That(pump, Is.Not.Null, "a booster on the line");
+            Assert.That(pump.Pump, Is.EqualTo(new PumpSpec(750, 850, 300, true)));
+            Assert.That(pump.Forward, Is.False, "flipped: it pushes towards the pump house");
+            Assert.That(tool.Spec.Hp, Is.EqualTo(750), "the size stays for the next booster");
+            tool.SetHp(99_999);
+            Assert.That(tool.Spec.Hp, Is.EqualTo(SnowRules.MaxBoosterHp));
+            tool.SetHp(0);
+            Assert.That(tool.Spec.Hp, Is.EqualTo(SnowRules.MinBoosterHp));
+        }
+
+        /// <summary>
+        /// Owner 2026-12-16: the pump house's pump is sized before placing; a bigger pump takes floor from the compressor
+        /// (HY-11). And the Water flow map's floor: under the least water one gun draws, a flow draws as no flow.
+        /// </summary>
+        [Test]
+        public void ThePumpHouseToolPlacesTheHorsepowerChosen()
+        {
+            Assert.That(_host.Choose(PumpHouseTool.ToolId), Is.True);
+            var tool = (PumpHouseTool)_host.Active;
+            Assert.That(tool.Spec, Is.EqualTo(PumpSpec.House));
+            tool.SetHp(4000);
+            Click(-40, 0);
+            Assert.That(tool.Reviewing, Is.True);
+            var r = _host.Confirm(WorkStage.Built);
+            Assert.That(r != null && r.Accepted, Is.True, r?.Reason);
+            var node = SnowRules.NodeOfHouse(Net, Net.Houses.Single().Id);
+            Assert.That(node.Pump, Is.EqualTo(new PumpSpec(4000, 850, 600, true)));
+            Assert.That(Net.Houses.Single().CompressorCfm, Is.LessThanOrEqualTo(SnowRules.MaxCfmFor(4000)), "the compressor came down to fit the floor");
+
+            int gun = GunCatalog.LeastStageGpm;
+            Assert.That(gun, Is.EqualTo(10), "the smallest gun's lowest stage");
+            var none = MountainPlanner.Presentation.Snowmaking.SnowMapColours.NoWater;
+            Assert.That(MountainPlanner.Presentation.Snowmaking.SnowMapColours.Flow(gun - 1, gun), Is.EqualTo(none));
+            Assert.That(MountainPlanner.Presentation.Snowmaking.SnowMapColours.Flow(gun, gun), Is.Not.EqualTo(none));
+            Assert.That(MountainPlanner.Presentation.Snowmaking.SnowMapColours.Flow(gun - 1), Is.Not.EqualTo(none), "All water: every flow draws");
         }
 
         [Test]

@@ -94,9 +94,10 @@ namespace MountainPlanner.Presentation.Snowmaking
         public static float FlowShare(float gpm) =>
             Mathf.Clamp01((Mathf.Log10(Mathf.Max(gpm, 1e-3f)) - Mathf.Log10(FlowLowGpm)) / (Mathf.Log10(FlowHighGpm) - Mathf.Log10(FlowLowGpm)));
 
-        public static Color Flow(float gpm)
+        /// <param name="floorGpm">Owner 2026-12-16: flows under this draw as no flow (the legend's Show choice).</param>
+        public static Color Flow(float gpm, float floorGpm = NoFlowGpm)
         {
-            if (float.IsNaN(gpm) || Mathf.Abs(gpm) < NoFlowGpm) return NoWater;
+            if (float.IsNaN(gpm) || Mathf.Abs(gpm) < Mathf.Max(NoFlowGpm, floorGpm)) return NoWater;
             return Along(FlowStops, FlowShare(Mathf.Abs(gpm)));
         }
 

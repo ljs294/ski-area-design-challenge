@@ -1855,11 +1855,55 @@ these beyond its height and reach limits):
   kept), **capped at a shut-off head of 1.5 × the head at the pump's rated flow** (`Pacing.PumpShutoff`; new: MapLibre's
   head went to infinity at low flow). Rated flow is the player's setting (default 1,000 gpm). A pump has a suction and
   a discharge end; an off pump passes water freely (kept).
+  **HY-05 v3 (Bug Bash 2 BB132, 2026-12-16), a booster says what it adds.** (v2, task 4.15, was built and never
+  written here: a pump holds a pressure setpoint as long as its power lasts, 600 psi for a pump house and 300 psi for a
+  booster, ±25 psi on its card; off, it passes water forward only.) The booster tool's message gives what a booster
+  would add at the spot under the pointer, from the network solved with the booster there and the guns as they are
+  set: "Adds 300 psi here: 611 psi in, 911 psi out", "Adds only 200 psi here: the line already carries 800 psi and
+  the pipe limit is 1,000 psi", or its power limit. A pump's card reads "+200 psi of 350 psi" when it adds less than
+  its setpoint.
+  **Booster size (Bug Bash 2 BB121, owner 2026-12-16: a horsepower choice on the card, not boosters side by side).**
+  A booster's card steps its horsepower by 250 between 250 and 2,000 hp (`SnowRules.BoosterHpStep`, `MinBoosterHp`,
+  `MaxBoosterHp`) and says how much water that size holds its setpoint for ("Holds it to 1,214 gpm" at 250 hp and
+  300 psi: 3,960 × hp × η ÷ head). The horsepower was already saved with each pump, so no saved format changes. A
+  pump costs nothing to build or run yet, at any size.
+  **The pump house too (owner 2026-12-16).** Its card and the Pump house tool size its pump the same way, 250 hp a
+  step from 250 to 5,000 hp (`SnowRules.HouseHpStep`, `MinHouseHp`, `MaxHouseHp`); HY-11's floor refuses a size its
+  compressor leaves no room for, and the tool's compressor slider comes down to fit a bigger pump.
+  **Line end not joined (HY-09 25, owner 2026-12-16).** A line's loose end within 50 ft (`SnowRules.NearMissMm`) of
+  a line it is not joined to is a warning that names both: "Line 21 ends 32 ft from Line 11 and is not joined to
+  it". The line it branches from does not count (a short stub off a main).
+  **Water flow map's floor (owner 2026-12-16).** The legend's Show choice, "10 gpm and up" by default, draws a pipe
+  carrying less than the least water any gun's stage draws (`GunCatalog.LeastStageGpm`) as no flow, with no arrows;
+  "All water" draws every flow. The readout under the pointer always gives the true flow.
+  **Before placing (owner 2026-12-16).** The Inline pump tool's window has the same horsepower choice (a slider; it
+  stays for the next booster) and a "Pushes" switch, Away from the house or Towards it (Enter flips it too; it goes
+  back to Away after each booster). The message under the pointer answers for the size and direction chosen.
 - **HY-06 v1, the solver.** The global gradient method (Todini's, a Newton scheme on heads and flows) with the
   continuation in pump power MapLibre used (0.1 → 1.0 in five stages), tolerances **0.01 gpm** and **0.01 ft**,
   100 iterations per stage, a halving line search; the derivative floor 0.01 gpm. MapLibre's non-positive-derivative
   guard, which returned from inside a loop and never aborted, is **fixed**: a non-positive derivative stops the stage.
   Guns are fixed demands per stage (SG-03), so the system is linear in the guns and the solve is well posed.
+  **HY-06 v3 (Bug Bash 2 BB131, owner 2026-12-16: "boosters appear to pump in loops without any source of water"),
+  a booster's one-way valves.** Where open lines lead from a running pump's outlet back to its own inlet, the pump
+  pushed water round them and added little past them (3,229 gpm round a loop on the owner's resort, none of it from
+  the reservoir). The compile now puts a one-way valve on every such way back. The player sets nothing.
+  - **Which lines.** For each running pump, highest inlet first: the shortest way back from its outlet to its inlet
+    over open lines (pumps, intakes and outlets one way only, never through the water) gets a valve; again until no
+    way back is left.
+  - **Where on the way back (the owner's pick, 2026-12-16).** Only on a stretch the way back runs against the supply,
+    towards the water as the network stands without that pump. A way back that climbs above the pump: the first such
+    stretch past its top that comes down below the pump's own height, so every gun above the pump is on its boosted
+    side and nothing below it takes its pressure. A way back that never climbs above the pump, or never comes back
+    below it: its last such stretch, where it rejoins the pump's supply. A valve that would cut anything off from the
+    water is not placed; the next stretch is tried. (The other rule tried, a valve at the top of the way back, cut the
+    highest guns off: 13 of the owner's 22 top guns ran where this rule runs 20.)
+  - **In the solve** it works like a pump's check valve: shut at the start while its pump runs, shut when water would
+    run back, open when the heads push water up it. Hydrants on the way back keep their water from whichever side
+    stands higher. A pump that is off has no valve, and the network solves as it did before.
+  - **Not saved.** The valves are worked out at each compile, so no saved format changes.
+  - **On screen.** A small arrow mark on the line, the way water may go; a click opens its booster, whose card lists
+    the lines ("One-way valves: Line 7, Line 11"). "Why this pressure" does not pass a shut valve.
 - **HY-07 v1, pressure limits.** A gun needs **200 psi** at its hydrant (kept). Pipes have a **1,000 psi** class
   (`Pacing.PipeClass`): a warning above 800, a refusal (the pump throttles to the limit) above 1,000 at any node or high
   point. Velocity above **15 ft/s** (Q ÷ (2.448 × D²)) warns. A high point below atmospheric (negative gauge) warns
@@ -1869,6 +1913,12 @@ these beyond its height and reach limits):
   already throttled to nothing, and the operating pumps that discharge into it throttle by the excess, counted from
   what they add at that moment (less than the setpoint at the power limit). v1 cut every operating pump on the
   network by the same amount, so a booster high on the mountain lowered the pump house's pressure on lines it never fed.
+  **HY-07 v3 (Bug Bash 2 BB132, 2026-12-16), from the water outward.** Each round, the over-limit node taken in a
+  network is the one the fewest running pumps from the water (ties: the highest pressure), not the worst anywhere; its
+  stretch's pumps give way as in v2. A pump house over the limit is therefore held before the booster above it, and
+  the booster is cut only by what is still over once the house is held. In v2 a throttle was never given back: a
+  booster was cut by 250 while the house still stood at 1,100, then the house was cut and the booster stayed cut,
+  adding 96 psi where 200 fits (a house set to 1,100 with a 350 psi booster 462 ft above it now ends at 1,000 and 200).
 - **HY-08 v2, when it solves.** A solve is **requested, not run**, in the tick in which the network, a schedule, a
   valve, a source level (by ≥ 1 ft) or the wet-bulb stage of any gun changed; it runs as a job on the band pool
   across ticks and its result applies at request tick + `Pacing.SolveLatencyTicks = 5` (fixed, so replay is exact),
@@ -1896,6 +1946,8 @@ these beyond its height and reach limits):
   round a loop of open lines back to its own inlet, so it adds little past it (a warning: it names the loop's lines
   and one end valve that ends the loop and cuts nothing off; Bug Bash 2, 2026-12-15). (1–11 are MapLibre's list, kept
   and renumbered; 12–24 are new.)
+  **24 since HY-06 v3 (2026-12-16):** raised only for a pump no one-way valve can be placed for; a booster on a loop
+  otherwise gets its valves and no warning.
   **Branches (task 4.16 round 3, owner 2026-12-02, finding F7).** A line may start or end on another line's
   junction or hydrant. Lines compile in ID order and IDs are keyed hashes, so a branch comes before its host about
   half the time: a junction's or hydrant's hydraulic node is made by whichever line needs it first (the compile
@@ -2238,6 +2290,9 @@ skiers and 500 guns:
     follow-up.
 - **BG-03 v2, the hydraulic solve:** a 500-gun, 200-pipe network ≤ 20 ms **as a job off the tick** (HY-08), its ≤ 10
   shut-off re-solves inside it.
+  **With boosters (HY-06 v3, 2026-12-16):** the same grid with three boosters half way up it is a second bench case.
+  The compile places 8 one-way valves; a cold solve takes about 2 ms and all 500 guns run (without the valves: about
+  3 ms, 459 run). Placing the valves adds to the compile, not the solve: about 2 ms on the owner's 360-node network.
 - **BG-04 v2, gun deposit:** 500 guns' stencils (SG-03) ≤ 0.5 ms per tick; uploads by dirty tile ≤ 0.2 ms per frame
   (snow doc §6).
 - **BG-05 v3, skips:** skip to morning finishes the night's remaining face hours within 3 s; skip to the next third

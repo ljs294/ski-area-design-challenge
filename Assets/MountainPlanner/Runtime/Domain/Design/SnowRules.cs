@@ -67,6 +67,12 @@ namespace MountainPlanner.Domain.Design
         public const int FloorHundredthsPerHp = 40, FloorHundredthsPerCfm = 13, FloorHundredths = 200_000;
 
         public const int MaxHp = 5_000;
+        /// <summary>HY-09 25: a line's loose end within this of a line it is not joined to is flagged (50 ft).</summary>
+        public const int NearMissMm = 15_240;
+        /// <summary>BB121 (owner 2026-12-16): a booster's size is chosen on its card, in these steps between these ends.</summary>
+        public const int BoosterHpStep = 250, MinBoosterHp = 250, MaxBoosterHp = 2_000;
+        /// <summary>Owner 2026-12-16: a pump house's pump is sized the same way, up to what its floor holds (HY-11).</summary>
+        public const int HouseHpStep = 250, MinHouseHp = 250, MaxHouseHp = MaxHp;
         public const int MaxBoostPsi = 1_500;
 
         public static bool ValidDiameter(int d) => Array.IndexOf(Diameters, d) >= 0;

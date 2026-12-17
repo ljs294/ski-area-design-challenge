@@ -48,7 +48,12 @@ namespace MountainPlanner.Domain.Snowmaking
 
         static PointMm Ft(double x, double y) => new PointMm((int)Math.Round(x * MmPerFt), (int)Math.Round(y * MmPerFt));
 
-        public static Bench Build()
+        /// <summary>The columns whose main between rows 4 and 5 carries a booster in <see cref="Build"/>'s booster case.</summary>
+        public static readonly int[] BoosterColumns = { 2, 5, 8 };
+
+        /// <param name="boosters">BG-03's booster case (BB131): a 250 hp, 300 psi booster half way up three of the grid's
+        /// mains, each on a loop many times over, so the compile places one-way valves across the grid at their height.</param>
+        public static Bench Build(bool boosters = false, OneWayRule oneWay = OneWayRule.BoosterHeight)
         {
             ulong next = 0x1000;
             SnowId Id() => new SnowId(next++);
@@ -106,8 +111,14 @@ namespace MountainPlanner.Domain.Snowmaking
                     guns.Add(new SnowGun(Id(), GunModel.Stick20, at, h.Id, 0, GunOverride.On));
                 }
             }
+            if (boosters)
+                foreach (int c in BoosterColumns)
+                {
+                    var host = mains[Rows * (Columns - 1) + c * (Rows - 1) + 4];   // column c, from row 4 up to row 5
+                    nodes.Add(new SnowNode(Id(), SnowNodeKind.Pump, Ft(c * SpacingFt, 4.5 * SpacingFt), nodes.Count + 1, 0, PumpSpec.Booster, host.Id, true));
+                }
             b.Network = SnowNetwork.From(nodes, pipes, houses, guns);
-            b.Graph = HydraulicGraph.Compile(b.Network, new Slope(), SnowRules.BuryMm, SnowRules.SampleMm, s => b.LevelsMm.TryGetValue(s, out int mm) ? mm : (int?)null);
+            b.Graph = HydraulicGraph.Compile(b.Network, new Slope(), SnowRules.BuryMm, SnowRules.SampleMm, s => b.LevelsMm.TryGetValue(s, out int mm) ? mm : (int?)null, null, oneWay);
             return b;
         }
     }

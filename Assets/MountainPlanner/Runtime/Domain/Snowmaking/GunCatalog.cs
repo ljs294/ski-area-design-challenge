@@ -166,6 +166,18 @@ namespace MountainPlanner.Domain.Snowmaking
             LeastMinPsi = least;
         }
 
+        /// <summary>The least water any gun's stage draws, gpm: under this a pipe's flow could not run one gun (the flow map's floor).</summary>
+        public static int LeastStageGpm
+        {
+            get
+            {
+                int least = int.MaxValue;
+                foreach (var m in Models)
+                    foreach (var s in m.Steps) if (s.WaterGpm > 0 && s.WaterGpm < least) least = s.WaterGpm;
+                return least == int.MaxValue ? 0 : least;
+            }
+        }
+
         public static GunSpec Spec(GunModel m) => (int)m >= 0 && (int)m < Models.Length ? Models[(int)m] : Models[(int)GunModel.Stick20];
     }
 }

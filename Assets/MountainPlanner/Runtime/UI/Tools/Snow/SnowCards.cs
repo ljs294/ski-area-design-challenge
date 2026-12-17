@@ -472,10 +472,19 @@ namespace MountainPlanner.UI.Tools
                 {
                     double pin = sol.GradePsi[g.A[k]], pout = sol.GradePsi[g.B[k]];
                     rows.Add(("In · out", $"{SnowSnap.Psi(pin)} → {SnowSnap.Psi(pout)}"));
-                    rows.Add(("Adds", "+" + SnowSnap.Psi(Math.Max(0, pout - pin))));
+                    // BB132: under its setpoint (the pipe limit or its power holds it), it says of how much.
+                    rows.Add(("Adds", "+" + SnowSnap.Psi(Math.Max(0, pout - pin)) + (SnowPumps.Read(sol, k).Short ? " of " + SnowSnap.Psi(n.Pump.BoostPsi) : "")));
                 }
             }
             rows.Add(("Setpoint", $"+{SnowSnap.Psi(n.Pump.BoostPsi)} · {n.Pump.Hp:N0} hp at {n.Pump.EfficiencyPermille / 10}%"));
+            // BB121 (owner 2026-12-16): its size is a choice here; this is what the size buys.
+            rows.Add(("Holds it to", ToolFormat.Gpm(SnowPumps.HoldsGpm(n.Pump))));
+            // BB131 (HY-06 v3): the one-way valves that keep its water from running back to its inlet, by their lines.
+            if (sol != null && OneWayLines(net, sol.Graph, n.Id) is string valves)
+            {
+                rows.Add(("One-way valves", valves));
+                hint = Join(hint, "One-way valves on those lines keep its water from running back to its inlet; water can still go up them.");
+            }
             // Bug Bash 2 (the boosters' loop): a pump whose water finds a way round to its own inlet says so, with the valve that ends it.
             if (Loop(sol, n.Id) is SnowDiagnostic loop)
             {
@@ -488,11 +497,13 @@ namespace MountainPlanner.UI.Tools
             acts.Add(("pumpon", n.Pump.On ? "Turn off" : "Turn on", n.Pump.On));
             acts.Add(("boostdown", "−25 psi", false));
             acts.Add(("boostup", "+25 psi", false));
+            if (n.Pump.Hp > SnowRules.MinBoosterHp) acts.Add(("hpdown", $"−{SnowRules.BoosterHpStep} hp", false));
+            if (n.Pump.Hp < SnowRules.MaxBoosterHp) acts.Add(("hpup", $"+{SnowRules.BoosterHpStep} hp", false));
             AddRemove(net, n.Id, rows, acts);
             return new WaterCardModel
             {
                 Key = key, Kind = "Inline pump", Name = SnowSnap.Label(net, n), Renamable = false, Rows = rows.ToArray(), Actions = acts.ToArray(),
-                Hint = Join(hint, "It holds its setpoint while its power lasts; off, it passes water forward only."),
+                Hint = Join(hint, "It holds its setpoint while its power lasts: more horsepower holds it for more water. Off, it passes water forward only."),
             };
         }
 
@@ -509,6 +520,21 @@ namespace MountainPlanner.UI.Tools
                 case PumpState.NoForwardFlow: return "can't push: the water past it stands higher";
                 default: return sol.LinkGpm[k] < 0.5 ? "nothing past it is running" : "holding its setpoint";
             }
+        }
+
+        /// <summary>The lines that carry this pump's one-way valves ("Line 7, Line 11"), or null when it has none.</summary>
+        static string OneWayLines(SnowNetwork net, HydraulicGraph g, SnowId pump)
+        {
+            string lines = null;
+            SnowId last = SnowId.None;
+            foreach (var v in SnowPumps.OneWays(net, g, pump))
+            {
+                if (v.Pipe == last) continue;   // two stretches of one line: named once
+                last = v.Pipe;
+                var p = net.FindPipe(v.Pipe);
+                if (p != null) lines = lines == null ? SnowSnap.Name(p) : lines + ", " + SnowSnap.Name(p);
+            }
+            return lines;
         }
 
         /// <summary>HY-09's diagnostic 24 for this pump, when its water runs round a loop back to its own inlet.</summary>
@@ -630,6 +656,7 @@ namespace MountainPlanner.UI.Tools
             var node = SnowRules.NodeOfHouse(net, h.Id);
             var spec = node?.Pump ?? PumpSpec.House;
             rows.Add(("Pump", $"{spec.Hp:N0} hp at {spec.EfficiencyPermille / 10}% · holds {SnowSnap.Psi(spec.BoostPsi)}"));
+            rows.Add(("Holds it to", ToolFormat.Gpm(SnowPumps.HoldsGpm(spec))));
             double q = 0;
             int k = node != null ? PumpLink(sol, node.Id) : -1;
             if (sol == null) rows.Add(("Now", "solving…"));
@@ -690,6 +717,8 @@ namespace MountainPlanner.UI.Tools
             acts.Add(("setup", "+25 psi", false));
             acts.Add(("airdown", "−500 cfm", false));
             acts.Add(("airup", "+500 cfm", false));
+            if (spec.Hp > SnowRules.MinHouseHp) acts.Add(("hpdown", $"−{SnowRules.HouseHpStep} hp", false));
+            if (spec.Hp < SnowRules.MaxHouseHp) acts.Add(("hpup", $"+{SnowRules.HouseHpStep} hp", false));
             AddRemove(net, h.Id, rows, acts);
             return new WaterCardModel
             {
@@ -878,6 +907,18 @@ namespace MountainPlanner.UI.Tools
                 case "setdown": return new EditSnowPump(revision, node.Id, new PumpSpec(s.Hp, s.EfficiencyPermille, Math.Max(25, s.BoostPsi - 25), s.On), node.Forward);
                 case "boostup":
                 case "setup": return new EditSnowPump(revision, node.Id, new PumpSpec(s.Hp, s.EfficiencyPermille, s.BoostPsi + 25, s.On), node.Forward);
+                // BB121: a pump's size, a step at a time between its ends. A pump house's floor (HY-11) refuses a size its
+                // compressor leaves no room for, in the command's own words.
+                case "hpdown":
+                case "hpup":
+                {
+                    int step = house != null ? SnowRules.HouseHpStep : SnowRules.BoosterHpStep;
+                    int min = house != null ? SnowRules.MinHouseHp : SnowRules.MinBoosterHp, max = house != null ? SnowRules.MaxHouseHp : SnowRules.MaxBoosterHp;
+                    int hp = Math.Max(min, Math.Min(max, s.Hp + (action == "hpup" ? step : -step)));
+                    if (hp == s.Hp) return null;
+                    done = $"{(house != null ? house.Name : SnowSnap.Label(net, node))} is now {hp:N0} hp";
+                    return new EditSnowPump(revision, node.Id, new PumpSpec(hp, s.EfficiencyPermille, s.BoostPsi, s.On), node.Forward);
+                }
                 case "airdown" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, Math.Max(SnowRules.MinCompressorCfm, house.CompressorCfm - 500));
                 case "airup" when house != null: return new EditSnowPump(revision, node.Id, s, node.Forward, Math.Min(SnowRules.MaxCfmFor(s.Hp), house.CompressorCfm + 500));
             }

@@ -23,6 +23,8 @@ namespace MountainPlanner.Domain.Snowmaking
         public readonly bool[] Known;
         /// <summary>Flow on each graph link, gpm, positive from A to B.</summary>
         public readonly float[] LinkGpm;
+        /// <summary>Per link: shut in this answer (a check valve, or a pipe's one-way valve: HY-06 v3).</summary>
+        public readonly bool[] LinkShut;
         public readonly GunState[] GunStates;
         public readonly byte[] GunStage;
         public readonly float[] GunPsi;
@@ -31,6 +33,8 @@ namespace MountainPlanner.Domain.Snowmaking
         public readonly int[] AirDrawn;
         public readonly SnowDiagnostic[] Diagnostics;
         public readonly double DemandGpm;
+        /// <summary>The pipe limit this answer was held to, psi (HY-07).</summary>
+        public readonly double PipeLimitPsi;
         public readonly int Resolves, Iterations;
 
         public SnowSolution(SnowSolve s, long tick, bool whatIf)
@@ -43,12 +47,13 @@ namespace MountainPlanner.Domain.Snowmaking
             GradePsi = new float[g.NodeCount];
             PipePsi = new float[g.NodeCount];
             LinkGpm = new float[g.LinkCount];
+            LinkShut = new bool[g.LinkCount];
             Known = new bool[g.NodeCount];
             if (Solved)
             {
                 for (int i = 0; i < g.NodeCount; i++)
                     if (g.Unknown[i] >= 0 && (g.Reached == null || g.Reached[i])) { GradePsi[i] = (float)s.Solver.GradePsi(i); PipePsi[i] = (float)s.Solver.Psi(i); Known[i] = true; }
-                for (int k = 0; k < g.LinkCount; k++) LinkGpm[k] = s.Solver.Shut[k] ? 0f : (float)s.Solver.Q[k];
+                for (int k = 0; k < g.LinkCount; k++) { LinkShut[k] = s.Solver.Shut[k]; LinkGpm[k] = s.Solver.Shut[k] ? 0f : (float)s.Solver.Q[k]; }
             }
             GunStates = (GunState[])s.GunStates.Clone();
             GunStage = new byte[g.Guns.Length];
@@ -64,6 +69,7 @@ namespace MountainPlanner.Domain.Snowmaking
             AirDrawn = (int[])s.AirDrawn.Clone();
             Diagnostics = s.Diagnostics.ToArray();
             DemandGpm = s.DemandGpm;
+            PipeLimitPsi = s.ClassPsi;
             Resolves = s.Resolves;
             Iterations = s.TotalIterations;
         }
@@ -92,6 +98,7 @@ namespace MountainPlanner.Domain.Snowmaking
             PipePsi = of.PipePsi;
             Known = of.Known;
             LinkGpm = of.LinkGpm;
+            LinkShut = of.LinkShut;
             GunStates = of.GunStates;
             GunStage = of.GunStage;
             GunPsi = of.GunPsi;
@@ -99,6 +106,7 @@ namespace MountainPlanner.Domain.Snowmaking
             AirDrawn = of.AirDrawn;
             Diagnostics = of.Diagnostics;
             DemandGpm = of.DemandGpm;
+            PipeLimitPsi = of.PipeLimitPsi;
             Resolves = of.Resolves;
             Iterations = of.Iterations;
         }

@@ -387,7 +387,7 @@ namespace MountainPlanner.Tests.Snowmaking
         /// A pump house, a trunk to a junction, and two lines from that junction to a second one: "Direct" with a booster
         /// on it and "Round" beside it. The booster's water can run down Round back to its own inlet.
         /// </summary>
-        static (SnowNet n, SnowNode booster, SnowPipe direct, SnowPipe round, SnowNode far) Looped(bool boosterOn = true)
+        static (SnowNet n, SnowNode booster, SnowPipe direct, SnowPipe round, SnowNode far) Looped(bool boosterOn = true, bool farOn = false)
         {
             var n = new SnowNet().Water(Pond, 0);
             var house = n.House(0, 0, Pond, PumpSpec.House);
@@ -401,7 +401,7 @@ namespace MountainPlanner.Tests.Snowmaking
             var round = n.Pipes[n.Pipes.Count - 1];
             n.Pipes.Add(n.Pipe(j2, far, 8).WithName("Top")); n.Pipes.RemoveAt(n.Pipes.Count - 2);
             var booster = n.Tap(SnowNodeKind.Pump, direct, 1500, 0, forward: true, pump: PumpSpec.Booster.WithOn(boosterOn));
-            n.Gun(far, GunOverride.Off);
+            n.Gun(far, farOn ? GunOverride.On : GunOverride.Off);
             return (n, booster, direct, round, far);
         }
 
@@ -415,8 +415,9 @@ namespace MountainPlanner.Tests.Snowmaking
         [Test]
         public void D24_PumpOnALoop()
         {
+            // With no one-way valves (the solve before HY-06 v3): what the valves are for.
             var (n, booster, direct, round, _) = Looped();
-            var g = n.Compile();
+            var g = n.Compile(oneWay: OneWayRule.Off);
             var d = g.Diagnostics.Single(x => x.Code == 24);
             Assert.That(d.On, Is.EqualTo(booster.Id));
             Assert.That(d.IsWarning, Is.True);
@@ -435,7 +436,7 @@ namespace MountainPlanner.Tests.Snowmaking
             // The valve it names, closed: no loop, nothing cut off, and the pump holds its setpoint.
             int at = n.Pipes.IndexOf(round);
             n.Pipes[at] = round.WithValves(round.FromClosed || d.OtherFrom, round.ToClosed || !d.OtherFrom);
-            g = n.Compile();
+            g = n.Compile(oneWay: OneWayRule.Off);
             Assert.That(g.Diagnostics.Any(x => x.Code == 24 || x.Code == 19 || x.Code == 7), Is.False);
             s = new SnowSolve(g);
             Assert.That(s.Run(SnowNet.Asks(g, Cold), n.Level), Is.True);
@@ -580,6 +581,271 @@ namespace MountainPlanner.Tests.Snowmaking
             double highest = Enumerable.Range(0, g.NodeCount).Where(i => g.Unknown[i] >= 0).Max(i => s.Solver.Psi(i));
             Assert.That(highest, Is.LessThanOrEqualTo(SnowSolve.DefaultPipeClassPsi + 1));
             Assert.That(highest, Is.GreaterThan(SnowSolve.DefaultPipeClassPsi - 25));
+        }
+
+        static double Adds(SnowSolve s, int k) => (s.Solver.H[s.Graph.B[k]] - s.Solver.H[s.Graph.A[k]]) / HydraulicGraph.FtPerPsi;
+
+        static double SourceGpm(SnowSolve s)
+        {
+            var g = s.Graph;
+            double q = 0;
+            for (int k = 0; k < g.LinkCount; k++) if (g.LinkKind[k] == HLinkKind.Intake) q += s.Solver.Q[k];
+            return q;
+        }
+
+        /// <summary>
+        /// HY-06 v3 (BB131): a booster on a loop gets a one-way valve on the way back, by itself. With every gun off no
+        /// water moves: none through the booster, none from the pond, and the booster holds its whole 300 psi. (It moved
+        /// thousands of gallons a minute round the loop and added a fraction.) No warning is left to read.
+        /// </summary>
+        [Test]
+        public void ABoosterOnALoopCirclesNothing()
+        {
+            var (n, booster, _, round, _) = Looped();
+            var g = n.Compile();
+            Assert.That(g.OneWayCount, Is.EqualTo(1));
+            int v = Enumerable.Range(0, g.LinkCount).Single(k => g.OneWay[k] != 0);
+            Assert.That(g.LinkDesign[v], Is.EqualTo(round.Id), "on the way back, not on the booster's own feed");
+            Assert.That(g.OneWayPump[v], Is.EqualTo(PumpLinkOf(g, booster.Id)));
+            Assert.That(g.Diagnostics.Any(x => x.Code == 24 || x.Code == 19 || x.Code == 4), Is.False);
+            var s = new SnowSolve(g);
+            Assert.That(s.Run(SnowNet.Asks(g, Cold), n.Level, cold: true), Is.True);
+            int kb = PumpLinkOf(g, booster.Id);
+            Assert.That(Math.Abs(s.Solver.Q[kb]), Is.LessThan(0.1), "gpm through the booster");
+            Assert.That(Math.Abs(SourceGpm(s)), Is.LessThan(0.1), "gpm from the pond");
+            Assert.That(Adds(s, kb), Is.EqualTo(PumpSpec.Booster.BoostPsi).Within(1.0));
+            Assert.That(s.PumpStates[kb], Is.EqualTo(PumpState.Boosting));
+            Assert.That(s.Solver.Shut[v], Is.True);
+        }
+
+        /// <summary>HY-06 v3: with a gun running past the loop the booster adds its whole setting and passes just the gun's water.</summary>
+        [Test]
+        public void ABoosterOnALoopLiftsTheGunPastIt()
+        {
+            var (n, booster, _, _, far) = Looped(farOn: true);
+            var g = n.Compile();
+            var s = new SnowSolve(g);
+            Assert.That(s.Run(SnowNet.Asks(g, Cold), n.Level, cold: true), Is.True);
+            int kb = PumpLinkOf(g, booster.Id), gun = Array.FindIndex(g.Guns, x => x.Hydrant == far.Id);
+            Assert.That(s.GunStates[gun], Is.EqualTo(GunState.Running));
+            Assert.That(s.Solver.Q[kb], Is.EqualTo(s.DemandGpm).Within(0.1), "all of the gun's water, and no more, through the booster");
+            Assert.That(SourceGpm(s), Is.EqualTo(s.DemandGpm).Within(0.1));
+            Assert.That(Adds(s, kb), Is.GreaterThan(PumpSpec.Booster.BoostPsi * 0.97));
+            Assert.That(s.GunPsi[gun], Is.GreaterThan(PumpSpec.House.BoostPsi + PumpSpec.Booster.BoostPsi - 20));
+        }
+
+        /// <summary>
+        /// HY-06 v3, rule R1: on a slope the valve sits where the way back comes down through the booster's height. A
+        /// hydrant on the way back above the booster gets the boosted pressure; one below it keeps the pump house's, and
+        /// both run (a closed valve there cut the upper one off from the boosted side).
+        /// </summary>
+        [Test]
+        public void HydrantsOnTheWayBackKeepTheirWater()
+        {
+            var (n, booster, _, round, _) = Looped();
+            n.GroundFt = (x, y) => x * 0.2;   // the booster at 300 ft
+            var above = n.Tap(SnowNodeKind.Hydrant, round, 1800, 200);
+            var below = n.Tap(SnowNodeKind.Hydrant, round, 1200, 200);
+            n.Gun(above);
+            n.Gun(below);
+            var g = n.Compile();
+            Assert.That(g.OneWayCount, Is.EqualTo(1));
+            int v = Enumerable.Range(0, g.LinkCount).Single(k => g.OneWay[k] != 0);
+            Assert.That(new[] { g.A[v], g.B[v] }, Is.EquivalentTo(new[] { g.NodeOf(above.Id), g.NodeOf(below.Id) }), "between the two hydrants");
+            var s = new SnowSolve(g);
+            Assert.That(s.Run(SnowNet.Asks(g, Cold), n.Level, cold: true), Is.True);
+            int ia = Array.FindIndex(g.Guns, x => x.Hydrant == above.Id), ib = Array.FindIndex(g.Guns, x => x.Hydrant == below.Id);
+            Assert.That(s.GunStates[ia], Is.EqualTo(GunState.Running));
+            Assert.That(s.GunStates[ib], Is.EqualTo(GunState.Running));
+            // House 600 psi at 0 ft; the booster's inlet at 300 ft has 470, its outlet 770; 60 ft more to the upper hydrant.
+            Assert.That(s.GunPsi[ia], Is.EqualTo(744).Within(8), "boosted");
+            Assert.That(s.GunPsi[ib], Is.EqualTo(496).Within(8), "the pump house's pressure");
+            int kb = PumpLinkOf(g, booster.Id);
+            Assert.That(s.Solver.Q[kb], Is.EqualTo(GunCatalog.Spec(GunModel.Stick20).StepAt(Cold).WaterGpm).Within(0.1), "only the upper gun's water");
+        }
+
+        /// <summary>HY-06 v3: a booster switched off has no valve, and the network solves as it did.</summary>
+        [Test]
+        public void ABoosterThatIsOffHasNoValve()
+        {
+            var (n, _, _, _, _) = Looped(boosterOn: false, farOn: true);
+            var g = n.Compile();
+            Assert.That(g.OneWayCount, Is.EqualTo(0));
+            var before = n.Compile(oneWay: OneWayRule.Off);
+            var s = new SnowSolve(g);
+            var t = new SnowSolve(before);
+            Assert.That(s.Run(SnowNet.Asks(g, Cold), n.Level, cold: true), Is.True);
+            Assert.That(t.Run(SnowNet.Asks(before, Cold), n.Level, cold: true), Is.True);
+            Assert.That(s.Solver.H, Is.EqualTo(t.Solver.H));
+            Assert.That(s.Solver.Q, Is.EqualTo(t.Solver.Q));
+        }
+
+        /// <summary>HY-06 v3: two boosters side by side are each other's edge (a pump passes water one way): no valve.</summary>
+        [Test]
+        public void TwoBoostersSideBySideNeedNoValve()
+        {
+            var (n, _, _, round, _) = Looped(farOn: true);
+            n.Tap(SnowNodeKind.Pump, round, 1500, 500, forward: true, pump: PumpSpec.Booster);
+            var g = n.Compile();
+            Assert.That(g.OneWayCount, Is.EqualTo(0));
+            Assert.That(g.Diagnostics.Any(x => x.Code == 24), Is.False);
+            var s = new SnowSolve(g);
+            Assert.That(s.Run(SnowNet.Asks(g, Cold), n.Level, cold: true), Is.True);
+            Assert.That(SourceGpm(s), Is.EqualTo(s.DemandGpm).Within(0.1));
+        }
+
+        /// <summary>
+        /// HY-07 v3 (BB132): pumps give way from the water outward. A house set to 1,100 psi with a 350 psi booster 460 ft
+        /// up its line: the house is held to the pipe limit first, and the booster is cut only by what is still over once
+        /// the house is held, so it adds 200 psi (its inlet stands at 800). It added 96: cut by the excess while the house
+        /// still stood at 1,100, and never given back.
+        /// </summary>
+        [Test]
+        public void PumpsGiveWayFromTheWaterOutward()
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            n.GroundFt = (x, y) => x * 0.46;   // 462 ft of climb to the booster = 200 psi
+            var house = n.House(0, 0, Pond, new PumpSpec(1000, 850, 1100, true));
+            var end = n.Node(SnowNodeKind.Hydrant, 2000, 0);
+            var line = n.Pipe(house, end, 8);
+            var booster = n.Tap(SnowNodeKind.Pump, line, 1004.35, 0, forward: true, pump: new PumpSpec(250, 850, 350, true));
+            n.Gun(end, GunOverride.Off);
+            var s = Run(n, Cold, out bool ok);
+            Assert.That(ok, Is.True);
+            var g = s.Graph;
+            int kb = PumpLinkOf(g, booster.Id);
+            int kh = Enumerable.Range(0, g.LinkCount).Single(k => g.LinkKind[k] == HLinkKind.Pump && k != kb);
+            Assert.That(Adds(s, kh), Is.EqualTo(1000).Within(2), "the house, held to the pipe limit");
+            Assert.That(s.Solver.Psi(g.A[kb]), Is.EqualTo(800).Within(3), "the booster's inlet");
+            Assert.That(Adds(s, kb), Is.EqualTo(200).Within(3), "the booster adds all the pipe limit leaves it");
+            double highest = Enumerable.Range(0, g.NodeCount).Where(i => g.Unknown[i] >= 0).Max(i => s.Solver.Psi(i));
+            Assert.That(highest, Is.LessThanOrEqualTo(SnowSolve.DefaultPipeClassPsi + 1));
+        }
+
+        /// <summary>BB132: what a pump's card and the booster tool read: in, out, what it adds and what holds it back.</summary>
+        [Test]
+        public void APumpsReadingSaysWhatHoldsIt()
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            n.GroundFt = (x, y) => x * 0.46;
+            var house = n.House(0, 0, Pond, new PumpSpec(1000, 850, 1100, true));
+            var end = n.Node(SnowNodeKind.Hydrant, 2000, 0);
+            var line = n.Pipe(house, end, 8);
+            var booster = n.Tap(SnowNodeKind.Pump, line, 1004.35, 0, forward: true, pump: new PumpSpec(250, 850, 350, true));
+            n.Gun(end, GunOverride.Off);
+            var s = Run(n, Cold, out bool ok);
+            Assert.That(ok, Is.True);
+            var sol = new SnowSolution(s, -1, false);
+            Assert.That(sol.PipeLimitPsi, Is.EqualTo(SnowSolve.DefaultPipeClassPsi));
+            var r = SnowPumps.Read(sol, SnowPumps.LinkOf(sol.Graph, booster.Id));
+            Assert.That(r.Known, Is.True);
+            Assert.That(r.Held, Is.EqualTo(PumpHeld.PipeLimit));
+            Assert.That(r.InPsi, Is.EqualTo(800).Within(3));
+            Assert.That(r.AddsPsi, Is.EqualTo(200).Within(3));
+            Assert.That(r.SetPsi, Is.EqualTo(350));
+            Assert.That(r.Short, Is.True);
+            Assert.That(SnowPumps.Read(sol, -1).Known, Is.False);
+
+            // On flat ground the same booster adds all of its setpoint; switched off it adds nothing and says so.
+            var (flat, b2, _, _, _) = Looped();
+            var s2 = Run(flat, Cold, out ok);
+            var r2 = SnowPumps.Read(new SnowSolution(s2, -1, false), SnowPumps.LinkOf(s2.Graph, b2.Id));
+            Assert.That(r2.Held, Is.EqualTo(PumpHeld.Nothing));
+            Assert.That(r2.AddsPsi, Is.EqualTo(PumpSpec.Booster.BoostPsi).Within(1));
+            Assert.That(r2.Short, Is.False);
+            var (off, b3, _, _, _) = Looped(boosterOn: false);
+            var s3 = Run(off, Cold, out ok);
+            var r3 = SnowPumps.Read(new SnowSolution(s3, -1, false), SnowPumps.LinkOf(s3.Graph, b3.Id));
+            Assert.That(r3.Held, Is.EqualTo(PumpHeld.Off));
+            Assert.That(r3.AddsPsi, Is.EqualTo(0).Within(1));
+        }
+
+        /// <summary>
+        /// BB121: more horsepower holds the same setpoint for more water. Eight stick guns above a booster draw more than
+        /// 250 hp can lift by 300 psi (it adds less, at its power limit); at 500 hp it adds all of it.
+        /// </summary>
+        [Test]
+        public void ABiggerBoosterHoldsItsSetpointForMoreWater()
+        {
+            double Adds(int hp, out PumpHeld held)
+            {
+                var n = new SnowNet().Water(Pond, 0);
+                var house = n.House(0, 0, Pond, new PumpSpec(4000, 850, 600, true));
+                var top = n.Node(SnowNodeKind.Junction, 3000, 0);
+                var line = n.Pipe(house, top, 16);
+                var booster = n.Tap(SnowNodeKind.Pump, line, 500, 0, forward: true, pump: new PumpSpec(hp, 850, 300, true));
+                for (int i = 0; i < 30; i++) n.Gun(n.Tap(SnowNodeKind.Hydrant, line, 1000 + i * 60, 0), GunOverride.On);
+                var s = Run(n, Cold, out bool ok);
+                Assert.That(ok, Is.True);
+                var r = SnowPumps.Read(new SnowSolution(s, -1, false), SnowPumps.LinkOf(s.Graph, booster.Id));
+                Assert.That(r.Gpm, Is.GreaterThan(SnowPumps.HoldsGpm(PumpSpec.Booster)), "more water than 250 hp holds 300 psi for");
+                held = r.Held;
+                return r.AddsPsi;
+            }
+            double small = Adds(250, out var heldSmall), big = Adds(SnowRules.MaxBoosterHp, out var heldBig);
+            Assert.That(heldSmall, Is.EqualTo(PumpHeld.Power));
+            Assert.That(small, Is.LessThan(290));
+            Assert.That(heldBig, Is.EqualTo(PumpHeld.Nothing));
+            Assert.That(big, Is.EqualTo(300).Within(3), "all of its setpoint, less the little a pump gives up as its flow rises");
+            Assert.That(SnowPumps.HoldsGpm(new PumpSpec(500, 850, 300, true)), Is.EqualTo(2 * SnowPumps.HoldsGpm(PumpSpec.Booster)).Within(0.001));
+        }
+
+        /// <summary>
+        /// HY-09 25 (owner 2026-12-16): a branch whose loose end stops 30 ft from another line is flagged, by both lines'
+        /// names; joined, or 80 ft away, or a short stub beside the main it branches from, it is not. It is a warning:
+        /// the network still runs.
+        /// </summary>
+        [Test]
+        public void D25_ALineEndJustShortOfAnotherLineIsFlagged()
+        {
+            SnowNet Net(double endY, bool join)
+            {
+                var n = new SnowNet().Water(Pond, 0);
+                var house = n.House(0, 0, Pond, PumpSpec.House);
+                var far = n.Node(SnowNodeKind.Hydrant, 600, 0);
+                var main = n.Pipe(house, far, 12);                         // along y = 0
+                var top = n.Node(SnowNodeKind.Hydrant, 600, 300);
+                var side = n.Pipe(far, top, 8);                            // up x = 600
+                var tee = n.Tap(SnowNodeKind.Junction, side, 600, 200);
+                var end = join ? n.Tap(SnowNodeKind.Junction, main, 300, 0) : n.Node(SnowNodeKind.Hydrant, 300, endY);
+                n.Pipe(tee, end, 8);                                       // back down towards the main
+                return n;
+            }
+            var g = Net(30, false).Compile();
+            var d = g.Diagnostics.Single(x => x.Code == 25);
+            Assert.That(d.IsWarning, Is.True);
+            StringAssert.Contains("ends 30 ft from", d.Text);
+            StringAssert.Contains("is not joined", d.Text);
+            Assert.That(Net(80, false).Compile().Diagnostics.Any(x => x.Code == 25), Is.False, "80 ft away: its own line");
+            Assert.That(Net(0, true).Compile().Diagnostics.Any(x => x.Code == 25), Is.False, "joined");
+
+            // A 20 ft stub off the main, with a hydrant at its end: near the main by design.
+            var s = new SnowNet().Water(Pond, 0);
+            var h = s.House(0, 0, Pond, PumpSpec.House);
+            var line = s.Pipe(h, s.Node(SnowNodeKind.Hydrant, 600, 0), 12);
+            s.Pipe(s.Tap(SnowNodeKind.Junction, line, 300, 0), s.Node(SnowNodeKind.Hydrant, 300, 20), 6);
+            Assert.That(s.Compile().Diagnostics.Any(x => x.Code == 25), Is.False);
+        }
+
+        /// <summary>HY-06 v3: a booster's one-way valves, as the map and its card list them: on the way back, pointing up it.</summary>
+        [Test]
+        public void ABoostersValvesAreListedOnTheirPipes()
+        {
+            var (n, booster, direct, round, _) = Looped();
+            var net = n.Network();
+            var g = n.Compile();
+            var valves = SnowPumps.OneWays(net, g);
+            Assert.That(valves.Count, Is.EqualTo(g.OneWayCount));
+            Assert.That(valves.Count, Is.EqualTo(1));
+            var v = valves[0];
+            Assert.That(v.Pipe, Is.EqualTo(round.Id));
+            Assert.That(v.Pump, Is.EqualTo(booster.Id));
+            // On Round's own route (not the straight line between its ends), and letting water from the house's side up it.
+            Assert.That(SnowGeometry.Project(round.Route, v.At).DistanceMm, Is.LessThan(5));
+            Assert.That(SnowGeometry.Project(round.Route, v.Toward).ChainageMm, Is.GreaterThan(SnowGeometry.Project(round.Route, v.At).ChainageMm));
+            Assert.That(SnowPumps.OneWays(net, g, booster.Id).Count, Is.EqualTo(1));
+            Assert.That(SnowPumps.OneWays(net, g, new SnowId(0x7777)).Count, Is.EqualTo(0));
+            Assert.That(SnowPumps.OneWays(net, n.Compile(oneWay: OneWayRule.Off)).Count, Is.EqualTo(0));
         }
 
         sealed class NoGround : IGroundHeights

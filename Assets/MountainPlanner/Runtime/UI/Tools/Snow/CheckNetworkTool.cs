@@ -221,6 +221,7 @@ namespace MountainPlanner.UI.Tools
                 case 22: return "Hydrants on a pump's inlet";
                 case 23: return "Line joins nothing";
                 case 24: return "Pump on a loop";
+                case 25: return "Line end not joined";
                 default: return "Problem";
             }
         }
