@@ -294,7 +294,7 @@
     position: absolute;
     left: 10px;
     bottom: 62px;
-    width: 420px;
+    min-width: 420px;   /* owner 2026-12-17: the tray grows to hold a tab's tools (Snowmaking has ten) */
     background-color: var(--panel);
     border-width: 1px;
     border-color: var(--hair);

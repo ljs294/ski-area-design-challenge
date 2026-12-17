@@ -330,7 +330,7 @@ namespace MountainPlanner.App
                 StartSnowBench(args);      // -snowbench <out.json> (MountainViewer.SnowBench.cs, Bug Bash 2 BB104)
                 StartSnowRemoveShots(args); // -snowremoveshots <folder> (MountainViewer.SnowRemoveShots.cs, Bug Bash 2 BB105)
                 StartSnowPumpCheck(args);   // -snowpumpcheck <folder> (MountainViewer.SnowPumpCheck.cs, Bug Bash 2 BB112, BB113)
-                StartBoosterCheck(args);    // -boostercheck <folder> (MountainViewer.BoosterCheck.cs, Bug Bash 2 BB131, BB132)
+                StartBoosterCheck(args); StartSnowMenuShots(args);    // -boostercheck <folder> (MountainViewer.BoosterCheck.cs, Bug Bash 2 BB131, BB132)
                 StartSnowReadShots(args);   // -snowreadshots <folder> (MountainViewer.SnowReadShots.cs, Bug Bash 2 BB123)
                 StartSnowMapLap(args);      // -snowmaplap <out.json> (MountainViewer.SnowMapLap.cs, Bug Bash 2 BB123 part 2)
                 StartCardPinShots(args);    // -cardpinshots <folder> (MountainViewer.CardPinShots.cs, Bug Bash 2 BB111)

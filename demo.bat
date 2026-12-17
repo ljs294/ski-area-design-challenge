@@ -645,6 +645,7 @@ echo    197 The tests (.NET), then the game on copies of all your saves: Analysi
 echo        (Water flow, Water pressure, Friction loss), gun patches, flow and pressure under the pointer, why a
 echo        hydrant or gun has its pressure, snow guns as dots, and the Lifts row that hides only the map lines.
 echo   Bug Bash 2, boosters that lift: BB131 and BB132 (rebuilds the game; includes 197)
+echo    202 Snowmaking menus on copies of your saves: the tray holds all ten tools, the gun tool's choices fit
 echo    198 The tests (.NET), then the game on copies of all your saves: a booster on a loop no longer circles
 echo        water (its one-way valves place themselves), a booster adds what the pipe limit leaves it, and the
 echo        booster tool says what a spot adds before you click.
@@ -868,6 +869,7 @@ if /i "%CHOICE%"=="189" goto bb2snowspeed
 if /i "%CHOICE%"=="193" goto bb2snowedit
 if /i "%CHOICE%"=="196" goto bb2menus
 if /i "%CHOICE%"=="197" goto bb2readable
+if /i "%CHOICE%"=="202" goto snowmenus
 if /i "%CHOICE%"=="198" goto bb2boosters
 if /i "%CHOICE%"=="199" goto bb2pertrail
 if /i "%CHOICE%"=="65c" goto styletilecaptures
@@ -3888,6 +3890,27 @@ echo      than one gun draws as no flow; "All water" shows every trickle as befo
 pause
 start "" "%GAME%" -data "%BB2BO%" -offline
 :bb2boostersend
+pause
+goto menu
+
+:snowmenus
+rem Owner 2026-12-17: "fix all snowmaking menus. the snowguns overlap, the background isn't big enough". Task 4.16's thread.
+chcp 65001 >nul
+echo.
+echo   The game is rebuilt first (a few minutes), then opens on copies of your saves.
+call :buildplayer
+if not exist "%GAME%" goto done
+set "SNM=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%SNM%"
+echo.
+echo   What to look at (open a game, then Toolbox, Snowmaking):
+echo   1. The tray: its background now holds all ten tools, and the Infrastructure tab is not cut.
+echo   2. Snow gun: Model is three choices to a row; Do's four choices each fit their words.
+echo   3. Inline pump: the slider's label reads Power and is not cut.
+echo   4. Click the pump house: its card's buttons sit in pairs (psi, cfm, hp), Remove on its own row.
+echo   5. Any other tool's window with a switch (a lift, a trail): its choices should still look right.
+pause
+start "" "%GAME%" -data "%SNM%" -offline
 pause
 goto menu
 

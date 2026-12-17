@@ -50,6 +50,15 @@
 .hud .tw-row { flex-direction: row; align-items: center; padding: 3px 12px; }
 .hud .tw-row__label { width: 64px; margin: 0 8px 0 0; padding: 0; flex-shrink: 0; font-size: 12.5px; -unity-font-style: bold; color: var(--soft); -unity-text-outline-color: var(--soft); }
 .hud .tw-row > .mp-seg { flex-grow: 1; }
+/* Owner 2026-12-17: a switch's choices take the width of their words, so a long one ("Fill hydrants") does not run into
+   its neighbours; more than four choices (the snow gun's six models) go three to a row. */
+.hud .tw-row > .mp-seg > .mp-seg__opt { flex-basis: auto; padding-left: 5px; padding-right: 5px; }
+.hud .tw-row > .mp-seg--grid { flex-wrap: wrap; }
+.hud .tw-row > .mp-seg--grid > .mp-seg__opt { flex-grow: 0; flex-basis: auto; width: 33.33%; }
+.hud .tw-row > .mp-seg--grid > .mp-seg__opt--row2 { border-top-width: 1px; }
+/* The pump house card's steps: each minus and plus pair on a row of its own. */
+.hud #water-card-setdown, .hud #water-card-setup, .hud #water-card-airdown, .hud #water-card-airup,
+.hud #water-card-hpdown, .hud #water-card-hpup { width: 46%; flex-grow: 1; }
 .hud .tw-row__value { width: 52px; margin: 0 0 0 8px; padding: 0; font-size: 12.5px; -unity-text-align: middle-right; color: var(--text); -unity-text-outline-color: var(--text); }
 .hud .tw-row > .tw-slider { flex-grow: 1; margin: 0; }
 /* a checkbox (Edit trail's Graded, P3-10 sections finding 2): a hairline box, filled and ticked when on */

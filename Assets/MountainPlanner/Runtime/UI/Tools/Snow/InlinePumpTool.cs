@@ -56,7 +56,7 @@ namespace MountainPlanner.UI.Tools
             w.SetMessage(null);
             w.RemoveOption("hp");
             w.RemoveOption("dir");
-            _setHp = w.AddSlider("hp", "Horsepower", SnowRules.MinBoosterHp, SnowRules.MaxBoosterHp, SnowRules.BoosterHpStep, _hp,
+            _setHp = w.AddSlider("hp", "Power", SnowRules.MinBoosterHp, SnowRules.MaxBoosterHp, SnowRules.BoosterHpStep, _hp,
                 v => { _hp = v; _setHp(v, Hp(v)); Card(); }, "BB121: more horsepower holds the boost for more water; its card changes it later");
             _setHp(_hp, Hp(_hp));
             _setDir = w.AddSwitch("dir", "Pushes", new[] { "Away from the house", "Towards it" }, _flip ? 1 : 0,
