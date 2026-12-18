@@ -408,6 +408,7 @@ namespace MountainPlanner.UI.Tools
             acts.Insert(0, ("auto", "Auto", gun.Override == GunOverride.Auto));
             acts.Insert(1, ("on", "On", gun.Override == GunOverride.On));
             acts.Insert(2, ("off", "Off", gun.Override == GunOverride.Off));
+            acts.Add((MoveAction, "Move", false));
             AddRemove(net, gun.Id, rows, acts);
             // Task 4.16 commit 3 (owner 2026-12-06): the gun's type symbol in its status light (the map pin's ring colour).
             var status = Presentation.Snowmaking.GunStatus.Of(gun.Override, hydrant != null, fi >= 0 && figures.SnowNowFt3[fi] > 0, state,
@@ -815,6 +816,9 @@ namespace MountainPlanner.UI.Tools
 
         /// <summary>The Remove button's actions: the part alone, and the part with the guns on what goes with it.</summary>
         public const string RemoveAction = "remove", RemoveWithGunsAction = "removeguns";
+        /// <summary>A gun's Move (Bug Bash 2, owner 2026-12-15: "guns moveable along with buildings"): no command of its own,
+        /// the app hands the gun to the Snow gun tool (<see cref="SnowGunTool.Move"/>).</summary>
+        public const string MoveAction = "move";
 
         /// <summary>
         /// Bug Bash 2 BB105: every snowmaking card's Remove (one undo step, as the building card's). A part whose hydrants

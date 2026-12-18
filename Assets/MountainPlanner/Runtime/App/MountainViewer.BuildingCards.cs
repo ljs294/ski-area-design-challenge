@@ -163,6 +163,7 @@ namespace MountainPlanner.App
         void CloseFinishedMove()
         {
             if (_tools != null && _tools.Active is PlaceBuildingTool { MoveDone: true }) _tools.Close();
+            if (_tools != null && _tools.Active is SnowGunTool { MoveDone: true }) _tools.Close();   // a gun's Move, the same
         }
 
         /// <summary>The building being moved, whose placed model hides while its ghost is in hand (BP-09), or 0.</summary>

@@ -109,6 +109,7 @@ Live while a tool is armed, which happens only with the tray open. All rebindabl
 | Delete | Delete the selected tower or trail |
 | Delete | A snowmaking part's card open and no tool in hand: remove that part, its guns staying (Bug Bash 2 BB105, SG-08) |
 | Enter | Remove (Snowmaking tab): remove the selected water line, pump house, pond or dam (PD-08, SG-08) |
+| Hold and drag | Snow gun, Do: Place: a gun onto each free hydrant the pointer passes, built when the button comes up (SG-10) |
 | Insert | A line's towers (New lift's Towers and Review, Edit lift): a tower in hand to add between the others (P3-09, F2) |
 | K | A tower selected (New lift, Edit lift): its kind, round Auto, support, hold-down and combination; the game sizes it, and a kind that can't carry the rope there is red (P3-09, LT44) |
 | Tab | The tool window takes the keyboard: the arrows walk its controls, Enter or Space presses one; Esc gives the keys back |

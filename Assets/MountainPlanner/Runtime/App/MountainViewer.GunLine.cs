@@ -128,10 +128,11 @@ namespace MountainPlanner.App
             var pipe = Design.Document.Snow.Pipes.LastOrDefault();
             if (pipe == null) { Debug.LogError("[GunLine] NOT built: no line was laid"); yield break; }
 
-            // ---- Two guns of each model beside its hydrants, aimed across the line, all On (one command per model).
+            // ---- Two guns of each model beside its hydrants, all On (one command per model). On the line's right, aimed away
+            // from it: the snow falls where it did when Fill stood guns on the left and aimed them back across the line.
             var points = new List<PointMm>();
             var aims = new List<int>();
-            AddSnowGuns.FillPoints(Design.Document.Snow, pipe.Id, 3_048, points, aims);
+            AddSnowGuns.FillPoints(Design.Document.Snow, pipe.Id, 3_048, points, aims, right: true);
             int placed = 0;
             for (int m = 0; m < GunLineModels.Length; m++)
             {
@@ -247,7 +248,7 @@ namespace MountainPlanner.App
             foreach (var p in Design.Document.Snow.Pipes) if (before.FindPipe(p.Id) == null) branch = p;
             var points = new List<PointMm>();
             var aims = new List<int>();
-            AddSnowGuns.FillPoints(Design.Document.Snow, branch.Id, 3_048, points, aims);
+            AddSnowGuns.FillPoints(Design.Document.Snow, branch.Id, 3_048, points, aims, right: true);   // as the first line's
             var guns = points.Count > 0 ? Design.Submit(new AddSnowGuns(Design.Revision, GunModel.Stick20, points, aims, GunOverride.Auto), null) : null;   // commit 3: by Gun Run's schedule
             int n = 0;
             foreach (var g in Design.Document.Snow.Guns) if (before.FindGun(g.Id) == null) { _gunLineBranchGuns.Add(g.Id.Value); n++; }

@@ -654,6 +654,9 @@ echo    199 The tests (.NET), then the game on copies of all your saves: groomin
 echo        plan and mowing work per trail as you named it, not per painted run. A split-off trail can be pushed;
 echo        a trail joined from two runs is pushed top to bottom. Trail edits keep your trails where they are,
 echo        a removal leaves no sliver, and a save whose trails point at moved runs opens clean.
+echo   Bug Bash 2, faster gun placement (rebuilds the game; includes 189 to 199)
+echo    194 The tests (.NET), then the game on copies of all your saves: a gun can bring its own hydrant, a drag
+echo        sweeps guns onto hydrants, Fill follows the pointer's side, a hydrant can bring a gun, and guns move.
 echo.
 echo     Q  Quit
 echo.
@@ -872,6 +875,7 @@ if /i "%CHOICE%"=="197" goto bb2readable
 if /i "%CHOICE%"=="202" goto snowmenus
 if /i "%CHOICE%"=="198" goto bb2boosters
 if /i "%CHOICE%"=="199" goto bb2pertrail
+if /i "%CHOICE%"=="194" goto bb2snowplace
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3724,6 +3728,49 @@ echo   pointer's side. Those come next (demo 194). Water lines and hydrants are 
 pause
 start "" "%GAME%" -data "%BB2SE%" -offline
 :bb2snoweditend
+pause
+goto menu
+
+:bb2snowplace
+rem Bug Bash 2, faster gun placement (owner 2026-12-15): Add hydrant, the drag sweep, Fill's side, a hydrant's gun, Move.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): a hydrant brings its gun in one step, the spot a new hydrant takes beside a
+echo   gun, Fill on either side of a line, the hydrants a drag passes, a gun moves and hooks again, and the
+echo   snowmaking tests.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "(FullyQualifiedName~SnowPlace|FullyQualifiedName~SnowRemove|FullyQualifiedName~SnowEditSpeed|FullyQualifiedName~SnowHydrant|FullyQualifiedName~SnowRoutes)&TestCategory!=Heavy" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+rem Copies of all your saves in the demo folder that lasts (as 188): games you save in a demo stay for the next one.
+set "BB2SP=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB2SP%"
+set /p PICK=<"%BB2SP%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2snowplaceend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with your snowmaking. Your own saves
+echo   stay untouched; what you save here stays for later demos. Then try, all in Snowmaking, Snow gun:
+echo   1. Sweep. Do: Place. Hold the button beside a water line and drag along it past a few free hydrants: a
+echo      gun shows beside each as you pass it, on your side of the line. Let go: they are all built, one undo
+echo      step. A plain click still places one gun (now when the button comes up).
+echo   2. Add hydrant. Tick "Add hydrant" under Do. Click beside a stretch of water line with no free hydrant
+echo      near: the gun stands where you clicked and a new hydrant appears on the line for it, one undo step.
+echo   3. Fill hydrants. Hover a line from one side, then the other: the guns in hand swap sides with the
+echo      pointer, and each aims away from the line (they used to aim back across it). Click to place them.
+echo   4. Do: Hydrant. Pick a model under "Gun" (it says None), then click a water line: the hydrant comes with
+echo      that gun beside it, on the pointer's side. Ctrl+wheel turns it before the click.
+echo   5. Move. Close the tool, click a gun, press Move on its card: the gun rides the pointer. Click near
+echo      another free hydrant: it stands there and hooks to it. Ctrl+Z puts it back.
+echo   6. Water line. Draw a new line and press Enter. In "Hydrants and review" pick a model under "Gun" (it
+echo      says None): a dot shows beside every hydrant. "Guns on" swaps them to the other side of the line.
+echo      Break ground: the line, its hydrants and a gun on each are built, and one Ctrl+Z takes them all.
+echo   Not in this one: moving a pump house. Water lines and hydrants are removed, never moved (demo 193).
+pause
+start "" "%GAME%" -data "%BB2SP%" -offline
+:bb2snowplaceend
 pause
 goto menu
 

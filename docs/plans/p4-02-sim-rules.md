@@ -2028,6 +2028,27 @@ re-specified for them; its real maker name does not appear here or in code (A2).
 - **SG-09, no two guns on one spot (BB105).** A new gun stands at least `SnowRules.GunSpacingMm` = 6 ft from every
   other gun: the gun in hand shows red there and a click places nothing, so a double click leaves one gun. Fill
   hydrants leaves a hydrant free where its gun would stand on another. Guns already closer (older saves) stay.
+- **SG-10, placing guns faster (Bug Bash 2, owner 2026-12-15: "place guns generically").** In the Snow gun tool:
+  1. **Add hydrant** (a tick box under Place, off by default): a gun placed with no free hydrant in its hose's reach
+     brings a new one, at the allowed spot nearest the gun on any water line the hose reaches (10 ft clear of the
+     line's ends and its other hydrants, HY-01). The hydrant and the gun are one undo step.
+  2. **A drag in Place sweeps.** With the button held, each free hydrant the pointer passes (it crosses the line drawn
+     across the water line at that hydrant, within the hose's 50 ft) gets a gun 10 ft off the line on the side the
+     pointer passed, aimed straight away from the line. Nothing is built until the button comes up; the sweep is one
+     undo step. A press becomes a drag after 4 pixels, and a press that passes no hydrant places the one gun in hand
+     where the button comes up.
+  3. **Fill hydrants follows the pointer:** its guns stand on the side of the line the pointer is on (it was always
+     the left), aimed straight away from the line like every placed gun (owner 2026-12-15; they used to aim back
+     across it).
+  4. **Do: Hydrant has a "Gun" list**, None by default. With a model picked, each new hydrant comes with that gun 10 ft
+     off the line on the pointer's side, hooked to it, in the same undo step.
+  5. **The Water line tool has the same "Gun" list** (None by default) for the hydrants a new line lays, with a "Guns
+     on" Left / Right switch (looking along the line). The line, its hydrants and their guns are one undo step.
+- **SG-11, what moves (owner 2026-12-15: hydrants and water lines "are only deletable, guns moveable along with
+  buildings").** A gun's card has **Move**, as a building's (BP-09): the gun rides the pointer at its own aim (Ctrl+wheel
+  turns it), a click stands it there and its hose hooks to the nearest free hydrant in reach, its own included; with
+  none in reach it stands unhooked. Its model and its Auto / On / Off setting stay. One undo step; Esc leaves it where
+  it was. Water lines, hydrants and inline pumps don't move: remove them and lay them again (SG-08).
 
 **Task 4.16 (owner 2026-12-01: every gun its own throw, output and snow made, from its real equivalent).** These
 replace SG-01 v1, SG-03 v1 and SG-05 v1; SG-02 becomes the model's own minimum; the code is `GunCatalog` (one row a

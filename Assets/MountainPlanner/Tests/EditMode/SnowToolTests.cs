@@ -195,6 +195,42 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
+        public void AWaterLineLaysAGunBesideEveryHydrantWhenAGunIsChosen()
+        {
+            // Owner 2026-12-15: the hydrant run's "Gun" list (None by default: BuildLine lays no gun).
+            BuildHouse();
+            Assert.That(_host.Choose(WaterLineTool.ToolId), Is.True);
+            Click(-40, 0);
+            Click(200, 0);
+            _host.Tick(new ToolInput { Keys = ToolKeys.Next });
+            var line = (WaterLineTool)_host.Active;
+            Assert.That(line.Reviewing, Is.True);
+            Settle(() => line.Last != null && !line.Solving);
+            Assert.That(line.GunsToLay, Is.EqualTo(0), "None by default");
+            line.SetGuns(GunModel.Stick20);
+            _host.Tick(default);
+            Settle(() => line.Last != null && !line.Solving);
+            Assert.That(line.GunsToLay, Is.GreaterThan(1));
+            long before = _design.Revision;
+            var r = _host.Confirm(WorkStage.Built);
+            Assert.That(r != null && r.Accepted, Is.True, r?.Reason);
+            Assert.That(_design.Revision, Is.EqualTo(before + 1), "the line, its hydrants and its guns are one step");
+            int hydrants = Net.Nodes.Count(n => n.Kind == SnowNodeKind.Hydrant);
+            Assert.That(Net.Guns.Count, Is.EqualTo(hydrants), "a gun for every hydrant");
+            foreach (var gun in Net.Guns)
+            {
+                var h = Net.FindNode(gun.Hydrant);
+                Assert.That(h, Is.Not.Null, "hooked up");
+                Assert.That(gun.Model, Is.EqualTo(GunModel.Stick20));
+                Assert.That(gun.At.Y - h.At.Y, Is.EqualTo(3_048), "on the left of a line running east: north of it");
+                Assert.That(gun.AimCentideg, Is.EqualTo(0), "aimed north, away from the line");
+            }
+            Assert.That(_design.Undo(), Is.True);
+            Assert.That(Net.Pipes.Count, Is.EqualTo(0), "one undo takes the line");
+            Assert.That(Net.Guns.Count, Is.EqualTo(0), "and its guns");
+        }
+
+        [Test]
         public void HY03_AWaterLineFromTheHouseHasHydrantsEvery100Feet()
         {
             BuildHouse();
@@ -596,6 +632,162 @@ namespace MountainPlanner.Tests
             Assert.That(_design.Revision, Is.EqualTo(rev + 1), "in one step");
             Assert.That(tool.Picked, Is.Empty);
             Assert.That(Net.Nodes.Count(n => n.Kind == SnowNodeKind.Hydrant && Net.GunOn(n.Id) == null), Is.GreaterThanOrEqualTo(3), "their hydrants are free again");
+        }
+
+        // ---------- Bug Bash 2, faster gun placement (owner 2026-12-15) ----------
+
+        List<SnowNode> Hydrants() => Net.Nodes.Where(n => n.Kind == SnowNodeKind.Hydrant).OrderBy(n => n.At.X).ToList();
+
+        static ToolInput Held(float x, float z, float screenX, bool press = false)
+        {
+            var i = At(x, z, press);
+            i.Drag = true;
+            i.Screen = new Vector2(screenX, 0);
+            return i;
+        }
+
+        static ToolInput LetGo(float x, float z, float screenX)
+        {
+            var i = At(x, z);
+            i.Release = true;
+            i.Screen = new Vector2(screenX, 0);
+            return i;
+        }
+
+        [Test]
+        public void Placement_AddHydrantBringsAHydrantWithTheGun()
+        {
+            BuildHouse();
+            BuildLine();
+            FillGuns();   // every hydrant has its gun: none is free
+            var tool = (SnowGunTool)_host.Active;
+            tool.Choose(GunModel.Stick20, 0);
+            var hs = Hydrants();
+            int hydrants = hs.Count, guns = Net.Guns.Count;
+            float between = (hs[2].At.X + hs[3].At.X) / 2000f, next = (hs[4].At.X + hs[5].At.X) / 2000f;
+
+            Click(between, -6);
+            Assert.That(Net.Guns.Count, Is.EqualTo(guns + 1));
+            Assert.That(Hydrants().Count, Is.EqualTo(hydrants), "unticked: no hydrant comes with it");
+            Assert.That(Net.Guns.Count(g => g.Hydrant.IsNone), Is.EqualTo(1), "so it stands unhooked");
+
+            tool.SetAddHydrant(true);
+            long rev = _design.Revision;
+            Click(next, -6);
+            Assert.That(Net.Guns.Count, Is.EqualTo(guns + 2));
+            Assert.That(Hydrants().Count, Is.EqualTo(hydrants + 1), "ticked: a new hydrant on the line");
+            Assert.That(_design.Revision, Is.EqualTo(rev + 1), "the hydrant and its gun are one step");
+            var gun = Net.Guns.Single(g => !g.Hydrant.IsNone && g.At.Y < -5000);
+            var hydrant = Net.FindNode(gun.Hydrant);
+            Assert.That(Math.Abs(hydrant.At.X - next * 1000), Is.LessThan(50), "straight across from the gun");
+            Assert.That(hydrant.At.Within(gun.At, SnowRules.HoseMm), Is.True);
+            _design.Undo();
+            Assert.That((Net.Guns.Count, Hydrants().Count), Is.EqualTo((guns + 1, hydrants)), "one undo takes both back");
+        }
+
+        [Test]
+        public void Placement_ADragSweepsGunsOntoTheHydrantsItPasses()
+        {
+            BuildHouse();
+            BuildLine();
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            var tool = (SnowGunTool)_host.Active;
+            tool.Choose(GunModel.Stick20, 0);
+            var hs = Hydrants();
+            float from = hs[1].At.X / 1000f - 3, to = hs[4].At.X / 1000f + 3;
+
+            // A held click that doesn't move: one gun, when the button comes up.
+            float alone = hs[6].At.X / 1000f;
+            _host.Tick(Held(alone, -6, 0, press: true));
+            Assert.That(Net.Guns, Is.Empty, "nothing on the press");
+            _host.Tick(Held(alone + 0.1f, -6, 1));
+            _host.Tick(LetGo(alone + 0.1f, -6, 1));
+            Assert.That(Net.Guns.Count, Is.EqualTo(1), "the gun in hand, on the release");
+            Assert.That(Net.Guns[0].Hydrant, Is.EqualTo(hs[6].Id));
+
+            // A drag past four hydrants, on the south side of the line.
+            long rev = _design.Revision;
+            _host.Tick(Held(from, -5, 0, press: true));
+            for (int k = 1; k <= 20; k++) _host.Tick(Held(from + (to - from) * k / 20f, -5, k * 30));
+            Assert.That(tool.Swept, Is.EqualTo(4));
+            Assert.That(Net.Guns.Count, Is.EqualTo(1), "nothing built until the button comes up");
+            _host.Tick(LetGo(to, -5, 600));
+            Assert.That(Net.Guns.Count, Is.EqualTo(5));
+            Assert.That(_design.Revision, Is.EqualTo(rev + 1), "the whole sweep is one step");
+            for (int k = 1; k <= 4; k++)
+            {
+                var g = Net.GunOn(hs[k].Id);
+                Assert.That(g, Is.Not.Null, "hydrant " + k + " has its gun");
+                Assert.That(g.At.Y, Is.EqualTo(hs[k].At.Y - 3_048).Within(2), "10 ft off the line on the side the pointer passed");
+            }
+            Assert.That(tool.Swept, Is.Zero);
+            _design.Undo();
+            Assert.That(Net.Guns.Count, Is.EqualTo(1), "one undo takes the sweep back");
+        }
+
+        [Test]
+        public void Placement_FillFollowsThePointersSideAndAHydrantCanBringItsGun()
+        {
+            BuildHouse();
+            BuildLine();
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            var tool = (SnowGunTool)_host.Active;
+            var hs = Hydrants();
+            tool.Choose(GunModel.Stick20, 1);
+            Click(50, -1);   // a metre south of the line
+            Assert.That(Net.Guns.Count, Is.GreaterThan(3));
+            Assert.That(Net.Guns.All(g => g.At.Y < Net.FindNode(g.Hydrant).At.Y), Is.True, "every gun on the pointer's side");
+
+            // Do: Hydrant with a gun picked: the hydrant and its gun in one step, the gun on the pointer's side.
+            float between = (hs[2].At.X + hs[3].At.X) / 2000f;
+            int hydrants = hs.Count, guns = Net.Guns.Count;
+            tool.SetHydrantGun(GunModel.Stick30);
+            long rev = _design.Revision;
+            Click(between, 1);   // a metre north
+            Assert.That(Hydrants().Count, Is.EqualTo(hydrants + 1));
+            Assert.That(Net.Guns.Count, Is.EqualTo(guns + 1));
+            Assert.That(_design.Revision, Is.EqualTo(rev + 1), "one step");
+            var added = Hydrants().Single(h => hs.All(o => o.Id != h.Id));
+            var gun = Net.GunOn(added.Id);
+            Assert.That(gun, Is.Not.Null, "hooked to the hydrant it came with");
+            Assert.That(gun.Model, Is.EqualTo(GunModel.Stick30));
+            Assert.That(gun.At.Y, Is.EqualTo(added.At.Y + 3_048).Within(2), "10 ft off the line, north");
+
+            // None (the default): the hydrant alone.
+            tool.SetHydrantGun(null);
+            Click((hs[4].At.X + hs[5].At.X) / 2000f, 1);
+            Assert.That(Hydrants().Count, Is.EqualTo(hydrants + 2));
+            Assert.That(Net.Guns.Count, Is.EqualTo(guns + 1));
+        }
+
+        [Test]
+        public void Placement_AGunMovesFromItsCard()
+        {
+            BuildHouse();
+            BuildLine();
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            var tool = (SnowGunTool)_host.Active;
+            tool.Choose(GunModel.Stick30, 0);
+            var hs = Hydrants();
+            Click(hs[2].At.X / 1000f, -5);
+            var gun = Net.Guns.Single();
+            Assert.That(gun.Hydrant, Is.EqualTo(hs[2].Id));
+
+            tool.Move(gun.Id);
+            Assert.That(tool.MovingKey, Is.EqualTo(gun.Id.Value));
+            long rev = _design.Revision;
+            _host.Tick(At(hs[5].At.X / 1000f, 5));
+            Assert.That(Net.Guns.Single().At, Is.EqualTo(gun.At), "it stays put until the click");
+            Click(hs[5].At.X / 1000f, 5);
+            var moved = Net.Guns.Single();
+            Assert.That(moved.Id, Is.EqualTo(gun.Id));
+            Assert.That(moved.Hydrant, Is.EqualTo(hs[5].Id), "hooked where it now stands");
+            Assert.That((moved.Model, moved.AimCentideg, moved.Override), Is.EqualTo((gun.Model, gun.AimCentideg, gun.Override)), "its model, aim and setting stay");
+            Assert.That(_design.Revision, Is.EqualTo(rev + 1), "one step");
+            Assert.That(tool.MoveDone, Is.True);
+            Assert.That(tool.MovingKey, Is.Zero);
+            _design.Undo();
+            Assert.That(Net.Guns.Single().Hydrant, Is.EqualTo(hs[2].Id), "undo puts it back on its hydrant");
         }
     }
 }
