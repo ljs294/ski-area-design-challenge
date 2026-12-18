@@ -22,9 +22,10 @@ namespace MountainPlanner.UI.Tools
     public sealed class WaterLineTool : IDesignTool, IKeepsWork
     {
         public const string ToolId = "pipe";
-        const int LineSlot = 0, FirstSlot = 1, EndSlot = 2, HydrantSlots = 10, MaxHydrantDots = 500;
+        const int LineSlot = 0, FirstSlot = 1, EndSlot = 2, HydrantSlots = 10, MaxHydrantDots = 500, GunSlots = HydrantSlots + MaxHydrantDots;
         const int FootMm = 305;
         static readonly string[] HydrantModes = { "Every", "By count", "None" };
+        static readonly string[] Sides = { "Left", "Right" };
 
         enum Step { Route, Review }
 
@@ -36,7 +37,15 @@ namespace MountainPlanner.UI.Tools
         int _spacingFt = 100, _count = 10, _hydrantMode;
         string _name;
         Action<int, string> _setDiameter, _setSpacing, _setCount;
-        Action<int> _setMode;
+        Action<int> _setMode, _setSide;
+        // Owner 2026-12-15: the hydrant run's "Gun" (0 None, else GunModel + 1, as the Snow gun tool's Hydrant mode): a gun
+        // beside every hydrant of the new line, on the left looking along it or the right, aimed away from it.
+        int _gun;
+        bool _gunRight;
+        ToolDropdown _gunMenu;
+        readonly List<PointMm> _gunPoints = new List<PointMm>();
+        readonly List<int> _gunAims = new List<int>();
+        int _gunDots;
         readonly ReviewModel _review = new ReviewModel();
         Vector2[] _xz = new Vector2[64];
 
@@ -75,13 +84,17 @@ namespace MountainPlanner.UI.Tools
             w.SetSteps(new[] { "Route", "Hydrants and review" });
             w.SetPlanShown(false);
             w.SetGoLabel("Break ground");
-            foreach (var o in new[] { "dia", "hmode", "spacing", "count" }) w.RemoveOption(o);
+            foreach (var o in new[] { "dia", "hmode", "spacing", "count", "lgun", "lside" }) w.RemoveOption(o);
             _setDiameter = w.AddSlider("dia", "Diameter", 0, SnowRules.Diameters.Length - 1, 1, _diameterIndex, i => SetDiameter(i),
                 "HY-01: 4 to 24 in. A bigger pipe loses less to friction; [ and ] change it");
             _setMode = w.AddSwitch("hmode", "Hydrants", HydrantModes, _hydrantMode, i => { _hydrantMode = i; ShowHydrantRows(); Changed(); },
                 "Hydrants along the line; a free (dead) end gets one too. A spot within 10 ft of another tap or a connected end is skipped. Add more anywhere with Snow gun › Hydrant");
             _setSpacing = w.AddSlider("spacing", "Every", 50, 500, 25, _spacingFt, v => { _spacingFt = v; _setSpacing(v, ToolFormat.Feet(v)); Changed(); });
             _setCount = w.AddSlider("count", "Count", 2, 100, 1, _count, v => { _count = v; _setCount(v, v.ToString()); Changed(); });
+            _gunMenu = w.AddDropdown("lgun", "Gun", i => { _gun = i; ShowHydrantRows(); Changed(); },
+                "A gun beside every hydrant of the new line, aimed away from it, laid in the same undo step. None: the hydrants alone.");
+            _setSide = w.AddSwitch("lside", "Guns on", Sides, _gunRight ? 1 : 0, i => { _gunRight = i == 1; ShowHydrantRows(); Changed(); },
+                "The side of the line the guns stand on, looking along it from its start. Each aims away from the line");
             _setSpacing(_spacingFt, ToolFormat.Feet(_spacingFt));
             _setCount(_count, _count.ToString());
             SetDiameter(_diameterIndex);
@@ -107,6 +120,10 @@ namespace MountainPlanner.UI.Tools
             w.ShowOption("hmode", false);
             w.ShowOption("spacing", false);
             w.ShowOption("count", false);
+            w.ShowOption("lgun", false);
+            w.ShowOption("lside", false);
+            _gunPoints.Clear();
+            _gunAims.Clear();
             w.SetNext(false, false);
             w.SetCommit(false, false);
             w.ShowReview(null);
@@ -148,6 +165,11 @@ namespace MountainPlanner.UI.Tools
             w.ShowOption("hmode", review);
             w.ShowOption("spacing", review && _hydrantMode == 0);
             w.ShowOption("count", review && _hydrantMode == 1);
+            bool guns = review && _hydrantMode != 2;
+            w.ShowOption("lgun", guns);
+            _gunMenu?.Set(SnowGunTool.HydrantGuns, _gun);
+            w.ShowOption("lside", guns && _gun > 0);
+            _setSide?.Invoke(_gunRight ? 1 : 0);
         }
 
         void Changed()
@@ -252,7 +274,19 @@ namespace MountainPlanner.UI.Tools
                 if (_hasCursor && (route.Count == 0 || !route[route.Count - 1].Within(_cursor, 1000))) route.Add(_cursor);
                 to = SnowSnapHit.FreeAt(route[route.Count - 1]);
             }
-            return new AddSnowPipe(revision, _name, Diameter, route, EndOf(_from, true), EndOf(to, false), SpacingMm);
+            var line = new AddSnowPipe(revision, _name, Diameter, route, EndOf(_from, true), EndOf(to, false), SpacingMm);
+            _gunPoints.Clear();
+            _gunAims.Clear();
+            if (_step != Step.Review || _gun == 0 || line.SpacingMm <= 0) return line;
+            // "Gun": one beside every hydrant the line lays. A gun whose snow would land on a trail with Make snow off starts
+            // Off, as one placed by hand does (SM-02 v5).
+            AddSnowPipe.FillGuns(_ctx.History.Document, line, SnowGunTool.FillOffsetMm, _gunRight, _gunPoints, _gunAims);
+            var model = (GunModel)(_gun - 1);
+            var guns = new List<NewGun>(_gunPoints.Count);
+            for (int i = 0; i < _gunPoints.Count; i++)
+                guns.Add(new NewGun(model, _gunPoints[i], _gunAims[i],
+                                    _ctx.OffTrailUnderGun?.Invoke(_gunPoints[i], _gunAims[i], model) != null ? GunOverride.Off : GunOverride.Auto));
+            return line.WithGuns(guns);
         }
 
         // ---------- the live solve ----------
@@ -266,7 +300,7 @@ namespace MountainPlanner.UI.Tools
             // check (finding F7: its "Add at least two pipe points." stuck on the readout and drew the line as "can't").
             int n = _route.Count + (_step == Step.Route && _hasCursor && !_route[_route.Count - 1].Within(_cursor, 1000) ? 1 : 0);
             if (n < 2) return;
-            string key = $"{_step}|{_route.Count}|{(_hasCursor ? _cursor.X / 1000 + "," + _cursor.Y / 1000 : "-")}|{Diameter}|{SpacingMm}|{_ctx.History.Revision}";
+            string key = $"{_step}|{_route.Count}|{(_hasCursor ? _cursor.X / 1000 + "," + _cursor.Y / 1000 : "-")}|{Diameter}|{SpacingMm}|{_gun}|{_gunRight}|{_ctx.History.Revision}";
             _wantKey = key;
             if (_solving || key == _solvedKey) return;
             var service = _ctx.Snow?.Invoke();
@@ -404,6 +438,8 @@ namespace MountainPlanner.UI.Tools
             _review.Add("From", Describe(_from, true));
             _review.Add("To", Describe(_to, false));
             if (_hydrantMode != 2 && r != null) _review.Add("Hydrants", r.Skipped > 0 ? $"{r.Hydrants} · {r.Skipped} spots taken, skipped" : r.Hydrants.ToString());
+            if (_hydrantMode != 2 && _gun > 0 && r != null)
+                _review.Add("Guns", $"{_gunPoints.Count} · {SnowGunTool.HydrantGuns[_gun]} · on the {(_gunRight ? "right" : "left")}", "One beside each hydrant, aimed away from the line; laid with it in one undo step");
             if (r != null) Figures(r);
             else _review.Add("Pressure", "solving…");
             if (r?.Problem != null) _review.Warn(r.Problem, null, true);
@@ -449,6 +485,12 @@ namespace MountainPlanner.UI.Tools
                     p.Dot(HydrantSlots + dots++, SnowSnap.Xz(SnowGeometry.At(_route, run[i])), PreviewInk.Ok);
             }
             for (int i = HydrantSlots + dots; i < HydrantSlots + MaxHydrantDots; i++) p.Hide(i);
+            // The guns the line brings, each beside its hydrant.
+            int guns = 0;
+            if (_step == Step.Review && _gun > 0 && SpacingMm > 0)
+                for (; guns < _gunPoints.Count && guns < MaxHydrantDots; guns++) p.Dot(GunSlots + guns, SnowSnap.Xz(_gunPoints[guns]), PreviewInk.Snap);
+            for (int i = GunSlots + guns; i < GunSlots + _gunDots; i++) p.Hide(i);
+            _gunDots = guns;
         }
 
         // ---------- the tool contract ----------
@@ -475,12 +517,16 @@ namespace MountainPlanner.UI.Tools
         public DesignCommand Commit(WorkStage stage, long baseRevision)
         {
             if (stage != WorkStage.Built || _step != Step.Review || _readout?.Problem != null) return null;
-            return Command(baseRevision, false);
+            var line = Command(baseRevision, false);
+            _laidGuns = line.Guns.Count;
+            return line;
         }
+
+        int _laidGuns;
 
         public void Committed(CommandResult result)
         {
-            _ctx.Notice?.Invoke(_name + " laid");
+            _ctx.Notice?.Invoke(_laidGuns > 0 ? $"{_name} laid with {_laidGuns} guns" : _name + " laid");
             Restart();
         }
 
@@ -500,6 +546,14 @@ namespace MountainPlanner.UI.Tools
         public Readout Last => _readout;
         public bool Solving => _solving;
         public int DiameterIn => Diameter;
+        public int GunsToLay => _gunPoints.Count;
+        public void SetGuns(GunModel? model, bool right = false)
+        {
+            _gun = model.HasValue ? (int)model.Value + 1 : 0;
+            _gunRight = right;
+            ShowHydrantRows();
+            Changed();
+        }
         public void SetHydrants(int mode, int spacingFt = 100, int count = 10)
         {
             _hydrantMode = mode; _spacingFt = spacingFt; _count = count;

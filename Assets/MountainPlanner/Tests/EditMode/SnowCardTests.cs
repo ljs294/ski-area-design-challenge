@@ -62,6 +62,8 @@ namespace MountainPlanner.Tests
             var gunCard = SnowCards.For(net, _sol, gun.Id, 0, null, false).Value;
             Assert.That(Has(gunCard, SnowCards.RemoveAction), Is.True);
             Assert.That(Has(gunCard, SnowCards.RemoveWithGunsAction), Is.False);
+            Assert.That(Has(gunCard, SnowCards.MoveAction), Is.True, "a gun moves from its card, as a building does");
+            Assert.That(Has(line, SnowCards.MoveAction) || Has(SnowCards.For(net, _sol, _top.Id, 0, null, false).Value, SnowCards.MoveAction), Is.False, "water lines and hydrants are removed, never moved");
 
             var hydrant = SnowCards.For(net, _sol, _top.Id, 0, null, false).Value;
             Assert.That(Has(hydrant, SnowCards.RemoveAction) && Has(hydrant, SnowCards.RemoveWithGunsAction), Is.True, "a hydrant with a gun on it");
