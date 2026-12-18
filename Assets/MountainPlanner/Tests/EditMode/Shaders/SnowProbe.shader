@@ -104,5 +104,16 @@ Shader "Hidden/MountainPlanner/Tests/SnowProbe"
             float4 Frag(Varyings v) : SV_Target { SnowSurface s = SnowSurfaceAt(World(v.uv)); return float4(s.corduroy, s.moguls, s.passes / 1020, s.owned); }
             ENDHLSL
         }
+
+        Pass
+        {
+            // Task 4.38: Analysis › Grooming's shaded areas over a mid grey ground, unshaded (GroomAreaMapTests)
+            Name "Groom"
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            float4 Frag(Varyings v) : SV_Target { return float4(GroomAreaTint(float3(0.5, 0.5, 0.5), World(v.uv), 1), 1); }
+            ENDHLSL
+        }
     }
 }

@@ -654,6 +654,10 @@ echo    199 The tests (.NET), then the game on copies of all your saves: groomin
 echo        plan and mowing work per trail as you named it, not per painted run. A split-off trail can be pushed;
 echo        a trail joined from two runs is pushed top to bottom. Trail edits keep your trails where they are,
 echo        a removal leaves no sliver, and a save whose trails point at moved runs opens clean.
+echo   Task 4.38, the shaded Grooming map: BB134 Gate 1 (rebuilds the game; includes 199)
+echo    200 The tests, then the game on copies of all your saves: Analysis, Grooming shades each trail's whole area
+echo        in its colour; the Map menu switches to a Last groomed heat map; where trails cross or merge one owns the
+echo        shared ground and a groomed edge eases into the other (no ledge); a hovered row lights.
 echo.
 echo     Q  Quit
 echo.
@@ -872,6 +876,7 @@ if /i "%CHOICE%"=="197" goto bb2readable
 if /i "%CHOICE%"=="202" goto snowmenus
 if /i "%CHOICE%"=="198" goto bb2boosters
 if /i "%CHOICE%"=="199" goto bb2pertrail
+if /i "%CHOICE%"=="200" goto groomareas438
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3962,6 +3967,54 @@ echo  10. Undo both: each comes back in one step, the trails as they were.
 pause
 start "" "%GAME%" -data "%BB2PT%" -offline
 :bb2pertrailend
+pause
+goto menu
+
+:groomareas438
+rem Task 4.38 Gate 1 (BB134, owner 2026-12-17): Analysis, Grooming shades each trail's whole area by status or by the
+rem hours since its last groom, instead of coloured centre lines.
+chcp 65001 >nul
+echo.
+echo   Part 1 (Unity, a few minutes): the snow keeps each square's trail only while the map is open, every square
+echo   holds its own trail, the colours upload only when one changes, and the terrain's own shader fills a run in
+echo   its colour, leaves the ground beside it as it is and draws a dark line round its edge. Where trails meet,
+echo   the easier one owns a crossing and the one that carries on owns a merge; a groomed edge eases into the
+echo   other trail and never moves its snow.
+call :projectfree || goto groomareas438end
+"%UNITY%" -batchmode -force-gfx-mt -projectPath "%~dp0." -runTests -testPlatform EditMode -testFilter "MountainPlanner.Tests.GroomAreaMapTests;MountainPlanner.Tests.SeamTests;MountainPlanner.Tests.TrailSnowLayoutTests" -testResults "%~dp0test-results\groomareas438.xml" -logFile "%~dp0test-results\groomareas438.log" <nul
+if errorlevel 1 (echo   A test failed: see test-results\groomareas438.xml) else (echo   The tests passed.)
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto groomareas438end
+set "GA438=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%GA438%"
+set /p PICK=<"%GA438%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto groomareas438end
+echo.
+echo   The game opens at the title with copies of your %PICK%. Your own saves stay untouched. Load one, then:
+echo   1. Analysis, Grooming. Each trail is filled edge to edge in its colour for tonight, with a thin dark line
+echo      between trails. No coloured centre lines. Off the trails the ground looks as it always does.
+echo   2. Hover a row in the table, or a block on the night strip: that trail's area turns lighter and the
+echo      other trails fade back until you move off it.
+echo   3. Put a trail in Push (its row's Groom menu): its area turns light blue, Being pushed in the key.
+echo      Trails groomed tonight are light green.
+echo   4. In the key on the right, Map: pick Last groomed. A heat map: green for just groomed, then yellow,
+echo      orange and red the longer since; a trail never groomed, or snowed over since, is dark brown.
+echo      Pick Status to go back.
+echo   5. Open a groomer's card on Equipment: its trails tonight are green and its drives show as blue lines.
+echo   6. Close Analysis: the info layer you had (slope, snow depth...) comes back.
+echo   7. Where trails cross (Run 13 over Runs 10 to 12), the map fills the easier trail unbroken across the
+echo      harder one. Where one trail merges into another, the one that carries on owns the joined part.
+echo   8. Let a night pass (or skip to morning) and look at a crossing with the map off: no ledge at the line
+echo      where a groomed trail meets the other; its depth slopes into the other over about 2 m.
+echo   9. Change a trail's rating: the map changes owner at once, the snow does not. After that trail's next
+echo      groom the snow follows.
+pause
+start "" "%GAME%" -data "%GA438%" -offline
+:groomareas438end
 pause
 goto menu
 

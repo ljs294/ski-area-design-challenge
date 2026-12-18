@@ -19,8 +19,10 @@ namespace MountainPlanner.Simulation
 
         /// <param name="lengthMm">The trail's centreline length (the network's measure).</param>
         /// <param name="pointAlong">The point that far along the trail's centreline from its head, design mm.</param>
+        /// <param name="groundMm">Task 4.38 (SN-39): the ground's height at a point, mm (int.MinValue or null: not known).</param>
         public static TrailSnowLayout Build(DesignDocument doc, SimNetwork net, Func<Trail, int> lengthMm, Func<Trail, int, PointMm> pointAlong,
-                                            int gridWidth, int gridHeight, long originXMm, long originYMm, int fineCellCap)
+                                            int gridWidth, int gridHeight, long originXMm, long originYMm, int fineCellCap,
+                                            Func<PointMm, int> groundMm = null)
         {
             if (doc == null) return null;
             var aprons = GunApronCells(doc.Snow.Guns, gridWidth, gridHeight, originXMm, originYMm);
@@ -43,6 +45,7 @@ namespace MountainPlanner.Simulation
                 (edges[ti] ??= new List<(int, int)>()).Add((e < net.EdgeStartMm.Length ? net.EdgeStartMm[e] : 0, e));
             }
             var inputs = new List<TrailSnowInput>();
+            var keys = new List<OverlapKey>();
             for (int ti = 0; ti < net.RunIds.Length; ti++)
             {
                 if (!byId.TryGetValue(net.RunIds[ti], out var trail) || trail.Shape.IsEmpty || edges[ti] == null) continue;
@@ -69,8 +72,15 @@ namespace MountainPlanner.Simulation
                     SegmentStartMm = starts.ToArray(), SegmentEdge = segs.ToArray(),
                     NeverGroom = trail.Settings.Kind != TrailKind.Run, Id = trail.Id.Value,
                     Graded = trail.Settings.Grading == TrailGrading.Graded,
+                    // Task 4.38 (SN-39): who owns the ground where this run meets another
+                    Ranked = true, RatingRank = trail.Posted.HasValue ? (int)trail.Posted.Value : 4,
+                    HeadFallPermille = FallPermille(trail, 0, length, pointAlong, groundMm),
+                    TailFallPermille = FallPermille(trail, length, length, pointAlong, groundMm),
                 });
+                keys.Add(new OverlapKey(inputs[inputs.Count - 1].WidthMm, length, trail.Id.Value));
             }
+            var ranks = OverlapRanks(keys);
+            for (int k = 0; k < inputs.Count; k++) inputs[k].OverlapRank = ranks[k];
             var byRun = TrailSnowLayout.Build(gridWidth, gridHeight, originXMm, originYMm, inputs, fineCellCap, net.TrailHash, aprons);
             if (net.TrailHash == net.ShapeHash) return byRun;     // every run is its own trail: as it always was
 
@@ -103,6 +113,52 @@ namespace MountainPlanner.Simulation
                 shift[e] = u < 0 ? 0 : net.EdgeTrailStartMm[e] - net.EdgeStartMm[e];
             }
             return byRun.ByUnits(ids.ToArray(), mains.ToArray(), heads.ToArray(), never.ToArray(), graded.ToArray(), widths.ToArray(), edgeUnit, shift, net.TrailHash);
+        }
+
+        /// <summary>How far in from an end a run's fall is read (SN-39's fall line), mm.</summary>
+        public const int FallReachMm = 30_000;
+
+        /// <summary>
+        /// Task 4.38 (SN-39): how steeply run <paramref name="trail"/> falls over its first (<paramref name="at"/> 0) or last
+        /// <see cref="FallReachMm"/>, ‰ of the distance along, downhill from its head; 0 with no ground.
+        /// </summary>
+        static int FallPermille(Trail trail, int at, int length, Func<Trail, int, PointMm> pointAlong, Func<PointMm, int> groundMm)
+        {
+            if (groundMm == null) return 0;
+            int span = Math.Min(length, FallReachMm);
+            if (span <= 0) return 0;
+            int a = at == 0 ? 0 : length - span, b = a + span;
+            int za = groundMm(pointAlong(trail, a)), zb = groundMm(pointAlong(trail, b));
+            if (za == int.MinValue || zb == int.MinValue) return 0;
+            return (int)Math.Max(-1_000_000, Math.Min(1_000_000, (long)(za - zb) * 1000 / span));
+        }
+
+        /// <summary>SN-39's last tie-break between two runs (task 4.38).</summary>
+        public readonly struct OverlapKey
+        {
+            public readonly int WidthMm, LengthMm; public readonly ulong Id;
+            public OverlapKey(int widthMm, int lengthMm, ulong id) { WidthMm = widthMm; LengthMm = lengthMm; Id = id; }
+        }
+
+        /// <summary>
+        /// Task 4.38 (SN-39): each run's <see cref="TrailSnowInput.OverlapRank"/>, the last tie-break where two runs share
+        /// ground (after the join rules of <see cref="TrailSnowLayout"/>): the wider, then the longer, then the lower id.
+        /// Every rank differs.
+        /// </summary>
+        public static int[] OverlapRanks(IReadOnlyList<OverlapKey> keys)
+        {
+            var order = new int[keys.Count];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Array.Sort(order, (a, b) =>
+            {
+                OverlapKey x = keys[a], y = keys[b];
+                if (x.WidthMm != y.WidthMm) return y.WidthMm.CompareTo(x.WidthMm);
+                if (x.LengthMm != y.LengthMm) return y.LengthMm.CompareTo(x.LengthMm);
+                return x.Id != y.Id ? x.Id.CompareTo(y.Id) : a.CompareTo(b);
+            });
+            var rank = new int[order.Length];
+            for (int r = 0; r < order.Length; r++) rank[order[r]] = r;
+            return rank;
         }
 
         /// <summary>8 m cells of margin the aprons keep round each gun's landing patch: as far as a whale may slump (SN-27 v3).</summary>

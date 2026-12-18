@@ -69,9 +69,9 @@ Shader "MountainPlanner/Cliff"
                 float3 n = normalize(i.normalWS);
                 float3 p = i.positionWS;
 
-                // Info layers (task 12b): the shell's own facing gives its slope and exposure.
+                // Info layers (task 12b): the shell's own facing gives its slope and exposure. Task 4.38: Grooming (11) at the end.
                 UNITY_BRANCH
-                if (_MP_InfoView > 0.5)
+                if (_MP_InfoView > 0.5 && _MP_InfoView < 10.5)
                 {
                     float3 info;
                     if (_MP_InfoView > 8.5) info = SnowConditionsColour(p);   // task 4.07 PR A2: Snow conditions
@@ -118,6 +118,8 @@ Shader "MountainPlanner/Cliff"
                 float spec = pow(saturate(dot(normal, h)), exp2(10 * smooth + 1)) * smooth * 0.5;
                 float3 lit = albedo * (sun.color * ndl * sun.shadowAttenuation + SampleSH(normal) * TerrainSkyVisibility(p)) + sun.color * spec * sun.shadowAttenuation;
                 lit += albedo * LampLight(p, normal);   // task 4.50 slice 3 part 2: the building lamps at night (skipped by day)
+                UNITY_BRANCH
+                if (_MP_InfoView > 10.5) lit = GroomAreaTint(lit, p, ndl * 0.6 + 0.5);   // task 4.38: Analysis › Grooming
                 return half4(ApplyHaze(ApplyContours(lit, p.y), p), 1);
             }
             ENDHLSL

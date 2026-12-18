@@ -515,4 +515,72 @@ float3 SnowConditionsColour(float3 positionWS)
     return lerp(SnowTypeColours[0], colour, SnowCoverAt(positionWS));
 }
 
+// Task 4.38 (BB134): Analysis › Grooming's shaded areas. Each fine cell's trail (FineSnowAtlas's _FineOwnerAtlas, R16: the
+// layout trail + 1, 0 none, in the snow's slots with their gutters) picks a row of the palette GroomAreaMap writes
+// (_GroomAreaPalette, 256 trails a row: rgb the trail's colour, a how strongly it covers the ground, 0 not shown). The trail
+// whose cells weigh most among the four round the point fills it; a dark line a pixel or two wide runs between two trails and round a trail's edge at any distance. Off the trails
+// the ground is left as it is.
+TEXTURE2D(_FineOwnerAtlas);
+TEXTURE2D(_GroomAreaPalette);
+float4 _GroomAreaParams;   // x: on (0/1), y: the edge line's darkness (0-1)
+
+static const float3 GroomAreaEdgeColour = float3(0.02, 0.022, 0.025);
+
+int GroomOwnerOf(int2 texel) { return (int)round(LOAD_TEXTURE2D(_FineOwnerAtlas, texel).r * 65535); }
+
+float4 GroomAreaPaletteOf(int owner)
+{
+    int t = owner - 1;
+    return LOAD_TEXTURE2D(_GroomAreaPalette, int2(t & 255, t >> 8));
+}
+
+// How far out the line round a trail's area reaches, screen pixels: a point is on the line when the ground that far east,
+// west, north or south of it is another trail's, or no trail's.
+static const float GroomAreaEdgePixels = 1.5;
+
+// The trail of the fine cell nearest a point (layout trail + 1, 0 none).
+int GroomOwnerNear(float2 xz)
+{
+    float2 st, origin;
+    if (!FineSlot(xz, st, origin)) return 0;
+    return GroomOwnerOf(int2(origin + floor(st + 0.5)));
+}
+
+// The ground's lit colour with its trail's area over it; `shade` is the info layers' relief (ShadeInfo's factor).
+float3 GroomAreaTint(float3 lit, float3 positionWS, float shade)
+{
+    UNITY_BRANCH
+    if (_GroomAreaParams.x < 0.5) return lit;
+    // metres a pixel here (outside any branch, so the derivatives hold)
+    float reach = max(fwidth(positionWS.x), fwidth(positionWS.z)) * GroomAreaEdgePixels;
+    float2 st, origin;
+    int best = 0;
+    float bestW = 0;
+    if (FineSlot(positionWS.xz, st, origin))
+    {
+        float2 fi = floor(st), ff = st - fi;
+        int2 t = int2(origin + fi);
+        int o[4] = { GroomOwnerOf(t), GroomOwnerOf(t + int2(1, 0)), GroomOwnerOf(t + int2(0, 1)), GroomOwnerOf(t + int2(1, 1)) };
+        float w[4] = { (1 - ff.x) * (1 - ff.y), ff.x * (1 - ff.y), (1 - ff.x) * ff.y, ff.x * ff.y };
+        [unroll] for (int q = 0; q < 4; q++)
+        {
+            float share = 0;
+            [unroll] for (int r = 0; r < 4; r++) share += o[r] == o[q] ? w[r] : 0;
+            if (share > bestW) { bestW = share; best = o[q]; }
+        }
+    }
+    UNITY_BRANCH
+    if (best <= 0) return lit;
+    float4 p = GroomAreaPaletteOf(best);
+    UNITY_BRANCH
+    if (p.a <= 0) return lit;
+    float3 fill = lerp(lit, p.rgb * shade, p.a);
+    // the line: another trail (or none) within reach on either axis
+    float2 xz = positionWS.xz;
+    int others = (GroomOwnerNear(xz + float2(reach, 0)) != best) + (GroomOwnerNear(xz - float2(reach, 0)) != best)
+               + (GroomOwnerNear(xz + float2(0, reach)) != best) + (GroomOwnerNear(xz - float2(0, reach)) != best);
+    float edge = (others > 0 ? 1.0 : 0.0) * _GroomAreaParams.y;
+    return lerp(fill, GroomAreaEdgeColour, edge);
+}
+
 #endif

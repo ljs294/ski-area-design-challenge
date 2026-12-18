@@ -69,17 +69,42 @@ namespace MountainPlanner.UI
         public GroomingTabModel GroomingModel => _groomModel;
 
         // The map's colours while the tab is open (the key's swatches; the app draws the trails in them).
-        public static readonly Color GroomMapPlanned = new Color(0.874f, 0.910f, 0.933f), GroomMapNeeds = new Color(0.941f, 0.706f, 0.235f),
+        // Groomed tonight is light green and Being pushed light blue (owner 2026-12-17, task 4.38).
+        public static readonly Color GroomMapPlanned = new Color(0.608f, 0.851f, 0.541f), GroomMapNeeds = new Color(0.941f, 0.706f, 0.235f),
                                      GroomMapBad = new Color(0.831f, 0.318f, 0.247f), GroomMapIdle = new Color(0.427f, 0.451f, 0.471f),
                                      GroomMapNever = new Color(0.29f, 0.267f, 0.243f),
                                      // a picked groomer's path: the runs it grooms tonight, and its drives between them
-                                     GroomMapPath = new Color(0.373f, 0.749f, 0.416f), GroomMapDrive = new Color(0.62f, 0.80f, 0.96f);
+                                     GroomMapPath = new Color(0.373f, 0.749f, 0.416f), GroomMapDrive = new Color(0.62f, 0.80f, 0.96f),
+                                     // task 4.38 (owner 2026-12-17: "just show it is being pushed")
+                                     GroomMapPushing = new Color(0.443f, 0.737f, 0.937f);
+
+        /// <summary>Task 4.38: what the shaded areas show: each trail's status tonight, or the hours since its last groom.</summary>
+        public enum GroomMapMode { Status, LastGroomed }
+        /// <summary>The map menu's words, in <see cref="GroomMapMode"/>'s order.</summary>
+        public static readonly string[] GroomMapModeNames = { "Status", "Last groomed" };
+        GroomMapMode _groomMapMode;
+        ToolDropdown _groomMapMenu;
+        /// <summary>The shaded areas' mode (the app colours the map by it).</summary>
+        public GroomMapMode GroomMapShown => _groomMapMode;
+        /// <summary>The map menu (tests and captures).</summary>
+        public ToolDropdown GroomMapMenu => _groomMapMenu;
+
+        /// <summary>Picks the map's mode, as the key's menu does (tests and captures).</summary>
+        public void SetGroomMapMode(GroomMapMode mode)
+        {
+            if (mode == _groomMapMode) return;
+            _groomMapMode = mode;
+            _groomMapMenu?.Set(GroomMapModeNames, (int)mode);
+            if (_groomView) ShowGroomKey();
+            GroomingRefreshWanted?.Invoke();
+        }
 
         /// <summary>A row's colour on the map: what needs you, not reached, groomed (or planned), nothing, Never.</summary>
         public static Color GroomMapColour(GroomingTabModel.Row r)
         {
             if (r == null) return GroomMapIdle;
             var sev = r.Need > 0 ? r.NeedSeverity : r.WhatSeverity;
+            if (r.InPush) return GroomMapPushing;   // task 4.38: a trail in Push only shows that it is
             if (sev == GroomSeverity.Bad) return GroomMapBad;
             if (sev == GroomSeverity.Warn) return GroomMapNeeds;
             if (r.Never) return GroomMapNever;
@@ -198,6 +223,8 @@ namespace MountainPlanner.UI
                     _groomTabDot.style.top = tab.layout.y + 3;
                 });
             }
+            _groomMapMenu = HudMenu("grooming-map", false, i => SetGroomMapMode((GroomMapMode)i));   // task 4.38: in the key
+            _groomMapMenu.Set(GroomMapModeNames, (int)_groomMapMode);
             FillGrooming();
         }
 
@@ -990,13 +1017,35 @@ namespace MountainPlanner.UI
             // BB65 (Bug Bash 2): with the 24 hours on the strip, the map's colours are theirs (GroomingTabModel.ApplyOutlook)
             int when = _groomKeyWhen = GroomKeyWhen();
             string span = when == 1 ? "in the next 24 h" : _groomModel != null && _groomModel.DayShift ? "today" : "tonight";
-            _legendTitle.text = when == 2 ? "Grooming last night" : when == 1 ? "Grooming · next 24 h" : "Grooming " + span;
-            _legendBody.Add(LegendRow(GroomMapPlanned, false, when == 2 ? "Groomed" : "Groomed " + span, ""));
-            _legendBody.Add(LegendRow(GroomMapNeeds, false, "Needs you", ""));
-            _legendBody.Add(LegendRow(GroomMapBad, false, "Not reached", ""));
-            _legendBody.Add(LegendRow(GroomMapIdle, false, when == 2 ? "Not groomed" : "Nothing " + span, ""));
-            _legendBody.Add(LegendRow(GroomMapNever, false, "Never", ""));
-            _legendBody.Add(Note("Hover a block on the strip to find its trail."));
+            _groomMapMenu?.Close();
+            if (_groomMapMode == GroomMapMode.LastGroomed)
+            {
+                // task 4.38: the hours since each trail's last groom, light to dark
+                _legendTitle.text = Presentation.InfoLegend.GroomAgeTitle;
+                foreach (var e in Presentation.InfoLegend.GroomAge) _legendBody.Add(LegendRow(e));
+                _legendBody.Add(Note(Presentation.InfoLegend.GroomAgeNote));
+            }
+            else
+            {
+                _legendTitle.text = when == 2 ? "Grooming last night" : when == 1 ? "Grooming · next 24 h" : "Grooming " + span;
+                _legendBody.Add(LegendRow(GroomMapPlanned, false, when == 2 ? "Groomed" : "Groomed " + span, ""));
+                _legendBody.Add(LegendRow(GroomMapNeeds, false, "Needs you", ""));
+                _legendBody.Add(LegendRow(GroomMapBad, false, "Not reached", ""));
+                _legendBody.Add(LegendRow(GroomMapPushing, false, "Being pushed", ""));
+                _legendBody.Add(LegendRow(GroomMapIdle, false, when == 2 ? "Not groomed" : "Nothing " + span, ""));
+                _legendBody.Add(LegendRow(GroomMapNever, false, "Never", ""));
+            }
+            _legendBody.Add(Note("Hover a row or a block on the strip to light its trail."));
+            if (_groomMapMenu != null)
+            {
+                // the map's mode, as the Snowmaking key's Guns menu sits
+                var pick = new VisualElement { name = "legend-grooming-map" };
+                pick.AddToClassList("lsg");
+                pick.Add(Text("Map", "lsg__t"));
+                _groomMapMenu.Button.AddToClassList("lsg__dd");
+                pick.Add(_groomMapMenu.Button);
+                _legendBody.Add(pick);
+            }
             ShowLegend();
         }
 

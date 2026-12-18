@@ -341,7 +341,7 @@ density, so water and snow balance (SI-10).
   of fine cells, **one fine size per resort**: 1 m, 2 m or 4 m, the finest whose cells fit under
   `Pacing.FineCellCap = 2,000,000` (1 m for a small resort, 2 m for a Jackson-sized one, 4 m beyond). Every trail gets
   the same size, so no trail is second-class; at 2 m a trail 16 m wide still has all eight lanes (SN-24). Each fine cell
-  belongs to **one trail** (its nearest centreline where trails overlap) and carries its distance along that centreline
+  belongs to **one trail** (where trails overlap, the one SN-39 picks) and carries its distance along that centreline
   (grooming, SN-23) and its lane, 0–7 across the width (wear, SN-24). **The weather's physics stays on the 8 m cell:**
   each fine cell under it takes the cell's new snow and its losses per unit area, exactly to the quantum (never more
   than the fine cell holds; the rest stays on its neighbours so the block's sum is the cell's), then runs its own type,
@@ -652,6 +652,33 @@ density, so water and snow balance (SI-10).
   starts on, else by the run it is mostly made of; a trail the edit made new starts clean. Skiers and the network's
   edges are keyed by run as before (SI-13).
 
+- **SN-39, who owns the ground two trails share, and the seam between them (task 4.38, owner 2026-12-17).** Where two
+  trails' footprints overlap, every shared fine cell (SN-03 v3) belongs to one of them, decided for the pair in this
+  order:
+  1. A groomed run before a glade or zone (never groomed).
+  2. At a merge, a split or a T-junction (one trail ends inside the other and the other carries on), the trail that
+     carries on (owner: "the trail parallel to the camera should own the swatch with lower snow, not the merging
+     trail"; "Through trail always", whatever the ratings). A trail ends inside another where its centreline, within
+     its width (at least 8 m) of either end, enters the other's footprint.
+  3. Where both end there (two trails leaving one lift top), the one falling more steeply over its first or last
+     30 m: it runs straighter down the fall line.
+  4. Where both cross straight through, and after 3, the easier posted rating (green, blue, black, double black; a
+     run not yet posted counts as the hardest): "when trails intersect, the lower rated trail becomes the owner of
+     the space. I.e. a green cat track should be groomed across a black diamond".
+  5. Then the wider, the longer, and the lower id; only a full tie shares by the nearer centreline.
+  The owner grooms, pushes and wears the shared ground as its own, so it runs unbroken across or past the other.
+  **The seam** ("Grooming of either run should ensure that there is a nice smooth and realistic looking interface
+  between them"): when a groom or a push of a trail ends, each of its cells within `Pacing.PushFeatherMm` (2 m) of
+  another trail's cells, and worked that night, moves its depth toward the depth of the other trail's nearest cell:
+  fully at the line, by less a cell further in, not at all 2 m in, never below the groomer's floor, and not on
+  pitches steeper than the machine works. The water comes from, or goes to, the same trail's cells worked that night
+  within half the light groom's reach along it, so the trail's total is exact. The other trail's snow is never moved;
+  it eases the same way on its own night. Edges onto ground no trail owns are not eased (SN-23's feather does those).
+  **Snow stays until a groomer comes** ("When the user changes trail assignments, the snow layer shouldn't change
+  automatically. Everytime a groomer passes through the area is when this change should be made"): a new layout
+  (a trail drawn, re-rated or re-assigned) keeps every cell's snow by position, as after any edit; only who owns the
+  shared cells changes, and the new owner's grooming, with its seam, is what reshapes them.
+
 - **SN-19 v1 (retired (task 4.07 PR B1, owner 2026-11-17)), footprints on cells.** SN-03 v3 gives every fine cell to one trail, so no area
   shares are kept. The old text: each trail's area share per 8 m cell is precomputed from its 250 mm mask when
   built (and per segment, NW-08); coverage, quality and wear use these shares.
@@ -879,6 +906,8 @@ density, so water and snow balance (SI-10).
     nights (`TJ06`, `TJ08`, `TJ07`): the rise a Light push leaves of a 13 ft whale, 85 in, is 43 in after the first
     groom and 24 in on the fifth morning; of a 26 ft whale, 165 in to 47 in; a raw 6.5 ft pile nobody pushed stays
     (78 in to 76 in).
+  - **Then the seams** (task 4.38): a groom or push of the trail, once done, eases its edges into the trails it meets
+    (SN-39's seam).
   - **Kept:** the figures in the fine cells' three machine bytes, the giving cells marked (`FineSnow.PushPile`, flag bit
     7; `Pushed` is bit 6), and each trail's level, price, minutes told and marks in a block of their own after the
     gun block: **sidecar v18** (fixture `TestData/formats/v18-sim`). An older state's push order is dropped.

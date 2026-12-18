@@ -18,7 +18,7 @@ namespace MountainPlanner.Presentation
     {
         static readonly int LiftId = Shader.PropertyToID("_FineLiftAtlas"), StateId = Shader.PropertyToID("_FineStateAtlas"),
                             PageId = Shader.PropertyToID("_FinePageTable"), ParamsId = Shader.PropertyToID("_FineParams"),
-                            GridId = Shader.PropertyToID("_FineGrid");
+                            GridId = Shader.PropertyToID("_FineGrid"), OwnerId = Shader.PropertyToID("_FineOwnerAtlas");
 
         /// <summary>Gutter cells round each slot: the curve reads two cells past its own, and a point in a tile with no slot
         /// within two cells of one that has reads that slot (Snow.hlsl's FineSlot), so the trail's edge blends across tiles.</summary>
@@ -47,6 +47,11 @@ namespace MountainPlanner.Presentation
         int[] _place;
         readonly System.Collections.Generic.Queue<int> _queue = new System.Collections.Generic.Queue<int>();
         Texture2D _lift, _stateTex, _page;
+        // Task 4.38 (BB134): each fine cell's layout trail + 1 (0 none), in the slots' places with their gutters, for
+        // Analysis › Grooming's shaded areas. Made only while wanted (OwnersWanted), so the snow costs nothing more without it.
+        Texture2D _owner;
+        ulong _ownerHash;
+        bool _ownersWanted;
         Texture2D[] _stripLift, _stripState;
         ushort[] _scratchLift;
         byte[] _scratchState;
@@ -163,6 +168,7 @@ namespace MountainPlanner.Presentation
             Shader.SetGlobalTexture(PageId, _page);
             Shader.SetGlobalVector(GridId, new Vector4(tiles.TilesX, tiles.TilesY, _perRow, 1f / _side));
             Shader.SetGlobalVector(ParamsId, new Vector4(0, FineMetres, tiles.TileFine, _pad));
+            RefreshOwners();
             return true;
         }
 
@@ -220,12 +226,13 @@ namespace MountainPlanner.Presentation
             _drawing = drawing;
             Shader.SetGlobalVector(ParamsId, new Vector4(drawing ? 1 : 0, FineMetres, tiles.TileFine, _pad));
             Debug.Log($"[FineSnowAtlas] a new layout took the atlas over: {kept} tiles kept their places, {n - kept} new, {old.Count - kept} gone ({places} places)");
+            RefreshOwners();
         }
 
         void Unbind()
         {
             Shader.SetGlobalVector(ParamsId, Vector4.zero);
-            Destroy(_lift); Destroy(_stateTex); Destroy(_page);
+            Destroy(_lift); Destroy(_stateTex); Destroy(_page); Destroy(_owner); _owner = null; _ownerHash = 0;
             if (_stripLift != null) for (int k = 0; k < Strips; k++) { Destroy(_stripLift[k]); Destroy(_stripState[k]); }
             _lift = _stateTex = _page = null; _stripLift = _stripState = null;
             _pad = _perRow = _side = 0;
@@ -599,6 +606,87 @@ namespace MountainPlanner.Presentation
             return (st[at] & Simulation.FineStagingRing.TypeMask, st[at + 1], st[at + 2] * 4, st[at + 3], (st[at] & Simulation.FineStagingRing.Groomed) != 0);
         }
 
+        /// <summary>
+        /// Task 4.38 (BB134): while true, <c>_FineOwnerAtlas</c> holds each fine cell's layout trail + 1 (0 where no trail owns
+        /// it) in the same places as the lift and state, gutters included, so Snow.hlsl's GroomAreaTint finds a cell's trail
+        /// with the slot lookup the snow already does. Filled from the bound layout (it changes only when the trails do); a
+        /// slot draws once its page is on, as the snow's does. False drops the texture.
+        /// </summary>
+        public bool OwnersWanted
+        {
+            get => _ownersWanted;
+            set
+            {
+                if (_ownersWanted == value) return;
+                _ownersWanted = value;
+                if (value) RefreshOwners();
+                else { Destroy(_owner); _owner = null; _ownerHash = 0; Shader.SetGlobalTexture(OwnerId, null); }
+            }
+        }
+
+        /// <summary>Whether the owner texture holds the bound layout (tests).</summary>
+        public bool OwnersReady => _owner != null && _ownerHash == LayoutHash && LayoutHash != 0;
+
+        void RefreshOwners()
+        {
+            if (!_ownersWanted || Tiles == null || Tiles.Count == 0 || _side <= 0) return;
+            if (_owner != null && _ownerHash == LayoutHash && _owner.width == _side) return;
+            if (_owner == null || _owner.width != _side)
+            {
+                Destroy(_owner);
+                _owner = new Texture2D(_side, _side, TextureFormat.R16, false, true)
+                {
+                    name = "Fine snow owners", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+                };
+            }
+            var px = _owner.GetPixelData<ushort>(0);
+            px.AsSpan().Clear();
+            var layout = Tiles.Layout;
+            int T = Tiles.TileFine, per = layout.PerSide, bc = per * per;
+            short[] owner = layout.Owner;
+            for (int s = 0; s < Tiles.Count; s++)
+            {
+                int t = Tiles.Tiles[s], at = _place[s], ox = at % _perRow * _pad, oy = at / _perRow * _pad;
+                int gx0 = t % Tiles.TilesX * T - Gutter, gy0 = t / Tiles.TilesX * T - Gutter;
+                for (int j = 0; j < _pad; j++)
+                {
+                    int y = gy0 + j;
+                    if (y < 0) continue;
+                    int cj = y / per, fj = y - cj * per;
+                    if (cj >= layout.GridHeight) break;
+                    int lastCell = -1, block = -1, row = (oy + j) * _side + ox;
+                    for (int i = 0; i < _pad; i++)
+                    {
+                        int x = gx0 + i;
+                        if (x < 0) continue;
+                        int ci = x / per;
+                        if (ci >= layout.GridWidth) break;
+                        int cell = cj * layout.GridWidth + ci;
+                        if (cell != lastCell) { lastCell = cell; block = layout.BlockOf(cell); }
+                        if (block < 0) continue;
+                        int o = owner[block * bc + fj * per + (x - ci * per)];
+                        if (o >= 0) px[row + i] = (ushort)(o + 1);
+                    }
+                }
+            }
+            _owner.Apply(false);
+            _ownerHash = LayoutHash;
+            Shader.SetGlobalTexture(OwnerId, _owner);
+        }
+
+        /// <summary>The owner texture's value at a fine cell of the whole grid (layout trail + 1, 0 none), as the GPU has it;
+        /// −1 where the cell's tile has no place or the texture isn't made (tests).</summary>
+        public int OwnerTexelAt(int x, int y)
+        {
+            if (!OwnersReady || x < 0 || y < 0) return -1;
+            int T = Tiles.TileFine, tx = x / T, ty = y / T;
+            if (tx >= Tiles.TilesX || ty >= Tiles.TilesY) return -1;
+            int s = Tiles.Slot[ty * Tiles.TilesX + tx];
+            if (s < 0) return -1;
+            int at = _place[s], ox = at % _perRow * _pad + Gutter, oy = at / _perRow * _pad + Gutter;
+            return _owner.GetPixelData<ushort>(0)[(oy + y - ty * T) * _side + ox + x - tx * T];
+        }
+
         static void Destroy(Texture2D t)
         {
             if (t == null) return;
@@ -612,6 +700,7 @@ namespace MountainPlanner.Presentation
             Shader.SetGlobalTexture(LiftId, null);
             Shader.SetGlobalTexture(StateId, null);
             Shader.SetGlobalTexture(PageId, null);
+            Shader.SetGlobalTexture(OwnerId, null);
         }
     }
 }

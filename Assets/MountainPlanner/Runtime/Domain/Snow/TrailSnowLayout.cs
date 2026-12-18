@@ -26,12 +26,23 @@ namespace MountainPlanner.Domain.Snow
         public ulong Id;
         /// <summary>SN-20 v3 (task 4.07 B1 part 2b): a graded trail is covered at 6 in, a natural one at 12 in.</summary>
         public bool Graded;
+        /// <summary>Task 4.38 (SN-39): the last tie-break where masks overlap, lower first (the caller's order: the wider,
+        /// the longer, the lower id). Equal ranks share by the nearer centreline, as before.</summary>
+        public int OverlapRank;
+        /// <summary>SN-39: the join rules apply between two trails only when both are ranked; all false (the default) gives
+        /// the same layout byte for byte.</summary>
+        public bool Ranked;
+        /// <summary>SN-39: the posted rating, lower easier (0 green … 3 double black, 4 not posted).</summary>
+        public int RatingRank;
+        /// <summary>SN-39: how steeply the trail falls over its first and last stretch, ‰ of the distance along (0 not known).
+        /// Where both trails end in the shared ground, the one falling more steeply there runs straighter down the fall line.</summary>
+        public int HeadFallPermille, TailFallPermille;
     }
 
     /// <summary>
     /// SN-03 v3's fine field layout (task 4.07 PR B1): every 8 m snow cell a trail's mask touches is split into a block
     /// of fine cells, one size per resort (1, 2 or 4 m, the finest that fits the cap). Each fine cell belongs to one
-    /// trail, the nearest centreline where masks overlap (or none: a block keeps its off-trail cells so the block's water
+    /// trail, the one SN-39 picks where masks overlap (see <see cref="Joins"/>; then the nearest centreline) (or none: a block keeps its off-trail cells so the block's water
     /// is the 8 m cell's), and carries its distance along that centreline (grooming, SN-23) and its lane, 0–7 across the
     /// width (wear, SN-24), and the network edge of the segment it lies on. Engine-free and integer only: the same
     /// trails give the same bytes. Built off the worker (it allocates); the worker only reads it.
@@ -231,6 +242,7 @@ namespace MountainPlanner.Domain.Snow
             for (int t = 0; t < n; t++) lines[t] = new Line(trails[t]);
 
             // 4. Per block: the trails on it and the segments of each that can be nearest; then every fine cell.
+            var joins = new Joins(trails, lines);
             var cand = new List<int>();
             var candStart = new List<int>();
             var onBlock = new List<int>();
@@ -259,8 +271,11 @@ namespace MountainPlanner.Domain.Snow
                     {
                         int t = onBlock[o];
                         if (!ContainsMm(trails[t].Mask, x, y)) continue;
+                        // Task 4.38 (SN-39): which of two trails owns the ground they share; a tie, the nearer centreline.
+                        int c = best < 0 ? -1 : joins.Contest(t, best);
+                        if (c > 0) continue;
                         lines[t].Nearest(x, y, cand, candStart[o], candStart[o + 1], out long d, out long along, out long lat);
-                        if (d < bestD) { bestD = d; best = t; bestAlong = along; bestLat = lat; }
+                        if (c < 0 || d < bestD) { bestD = d; best = t; bestAlong = along; bestLat = lat; }
                     }
                     if (best < 0) continue;
                     int f = b * bc + k;
@@ -365,6 +380,79 @@ namespace MountainPlanner.Domain.Snow
             return r;
         }
 
+        /// <summary>How far in from each end a trail's line is read for "ends in the other trail" (SN-39): its width, and
+        /// never under this.</summary>
+        public const int JoinEndReachMinMm = 8_000;
+        const int JoinEndStepMm = 2_000;
+
+        /// <summary>
+        /// Task 4.38, SN-39 (owner 2026-12-17): which of two overlapping trails owns the ground they share.
+        /// 1. A glade or zone (never groomed) gives way to a run.
+        /// 2. At a merge, a split or a T-junction (one trail ends in the other, the other carries on), the trail that
+        ///    carries on owns it ("the trail parallel to the camera should own the swatch ... not the merging trail").
+        /// 3. Where both end there (two trails leaving one lift top), the one falling more steeply at that end: it runs
+        ///    straighter down the fall line.
+        /// 4. Where both cross straight through, and after 3, the easier posted rating ("a green cat track should be
+        ///    groomed across a black diamond").
+        /// 5. Then <see cref="TrailSnowInput.OverlapRank"/>; a tie goes to the nearer centreline, cell by cell.
+        /// A trail ends in another where its line, within its width (and at least <see cref="JoinEndReachMinMm"/>) of
+        /// either end, enters the other's mask. Worked out once a pair, in a fixed order.
+        /// </summary>
+        sealed class Joins
+        {
+            readonly IReadOnlyList<TrailSnowInput> _t;
+            readonly Line[] _lines;
+            readonly Dictionary<long, int> _ends = new Dictionary<long, int>();
+
+            public Joins(IReadOnlyList<TrailSnowInput> trails, Line[] lines) { _t = trails; _lines = lines; }
+
+            /// <summary>−1: <paramref name="a"/> owns the shared ground; 1: <paramref name="b"/> does; 0: a tie.</summary>
+            public int Contest(int a, int b)
+            {
+                TrailSnowInput A = _t[a], B = _t[b];
+                if (A.Ranked && B.Ranked)
+                {
+                    if (A.NeverGroom != B.NeverGroom) return A.NeverGroom ? 1 : -1;
+                    int ea = EndsIn(a, b), eb = EndsIn(b, a);
+                    if ((ea != 0) != (eb != 0)) return ea != 0 ? 1 : -1;
+                    if (ea != 0)
+                    {
+                        int fa = Fall(A, ea), fb = Fall(B, eb);
+                        if (fa != fb) return fa > fb ? -1 : 1;
+                    }
+                    if (A.RatingRank != B.RatingRank) return A.RatingRank < B.RatingRank ? -1 : 1;
+                }
+                if (A.OverlapRank != B.OverlapRank) return A.OverlapRank < B.OverlapRank ? -1 : 1;
+                return 0;
+            }
+
+            static int Fall(TrailSnowInput t, int ends) =>
+                Math.Max((ends & 1) != 0 ? t.HeadFallPermille : int.MinValue, (ends & 2) != 0 ? t.TailFallPermille : int.MinValue);
+
+            /// <summary>Bit 0: <paramref name="a"/>'s head end lies in <paramref name="b"/>'s mask; bit 1: its tail end.</summary>
+            public int EndsIn(int a, int b)
+            {
+                long key = (long)a << 20 | (uint)b;
+                if (_ends.TryGetValue(key, out int v)) return v;
+                var line = _lines[a];
+                var mask = _t[b].Mask;
+                long len = line.Length, reach = Math.Min(len, Math.Max(JoinEndReachMinMm, (long)_t[a].WidthMm));
+                v = 0;
+                for (long s = 0; s <= reach && (v & 1) == 0; s += JoinEndStepMm)
+                {
+                    line.PointAt(s, out long x, out long y);
+                    if (mask != null && ContainsMm(mask, x, y)) v |= 1;
+                }
+                for (long s = 0; s <= reach && (v & 2) == 0; s += JoinEndStepMm)
+                {
+                    line.PointAt(len - s, out long x, out long y);
+                    if (mask != null && ContainsMm(mask, x, y)) v |= 2;
+                }
+                _ends[key] = v;
+                return v;
+            }
+        }
+
         /// <summary>A trail's centreline as integer segments.</summary>
         sealed class Line
         {
@@ -423,9 +511,11 @@ namespace MountainPlanner.Domain.Snow
                 else { dist = Math.Abs(cross) / len; along = dot / len; }
             }
 
-            /// <summary>The network edge of the segment at this distance along the line (the first before its start), or −1.</summary>
+            /// <summary>The line's length, mm.</summary>
+            public long Length => _start[_count - 1] + _len[_count - 1];
+
             /// <summary>The point <paramref name="along"/> mm from the head (clamped to the line), mm.</summary>
-            void PointAt(long along, out long x, out long y)
+            public void PointAt(long along, out long x, out long y)
             {
                 long total = _start[_count - 1] + _len[_count - 1];
                 along = Math.Max(0, Math.Min(total, along));
@@ -447,6 +537,7 @@ namespace MountainPlanner.Domain.Snow
                 dx = (short)(vx * 1000 / len); dy = (short)(vy * 1000 / len);
             }
 
+            /// <summary>The network edge of the segment at this distance along the line (the first before its start), or −1.</summary>
             public int EdgeAt(long along)
             {
                 int n = Math.Min(_segStart.Length, _segEdge.Length);

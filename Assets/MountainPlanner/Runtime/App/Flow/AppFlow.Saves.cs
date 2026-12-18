@@ -156,6 +156,7 @@ namespace MountainPlanner.App.Flow
             "-groomshots",   // task 4.25
             "-groomdots",    // task 4.25, GO-13
             "-groomtab",     // task 4.25 PR B
+            "-groommap",     // task 4.38
             "-linecheck",    // task 4.26 BB4
             "-paintwhale",   // task 4.08 PR A
             "-snowtypes", "-lookshots",    // task 4.08 PR B

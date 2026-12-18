@@ -128,7 +128,8 @@ namespace MountainPlanner.App
             {
                 var layout = TrailSnowInputs.Build(doc, net, geo != null ? geo.CentrelineLengthMm : (Func<Trail, int>)null,
                                                    geo != null ? geo.PointAlong : (Func<Trail, int, PointMm>)null,
-                                                   wx.Width, wx.Depth, wx.OriginXMm, wx.OriginYMm, cap);
+                                                   wx.Width, wx.Depth, wx.OriginXMm, wx.OriginYMm, cap,
+                                                   geo != null ? geo.GroundMmAt : (Func<PointMm, int>)null);   // task 4.38: SN-39's fall line
                 // BB104: the layout's hash reads every fine cell (45 ms for 1.2 million): worked out here, off the main
                 // thread, and kept by the layout, so the frame it lands on only compares two numbers.
                 layout?.Hash();
