@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Presentation.Snowmaking;
 using MountainPlanner.Simulation;
+using MountainPlanner.UI.Tools;
 using UnityEngine;
 
 namespace MountainPlanner.App
@@ -18,6 +19,7 @@ namespace MountainPlanner.App
         object _snowGunsFor;
         long _snowGunsGround = -1;
         readonly List<SnowGunsView.Placement> _snowGunPlacements = new List<SnowGunsView.Placement>();
+        ulong _snowGunInHand;
 
         void TickSnowGuns()
         {
@@ -25,13 +27,17 @@ namespace MountainPlanner.App
             var doc = Design?.Document;
             if (doc == null) return;
             long ground = Design.TerrainRevision;
-            if (!ReferenceEquals(doc.Snow.Guns, _snowGunsFor) || ground != _snowGunsGround)
+            // A gun in hand for a Move (its card; SG-11) rides the pointer as a ghost, so its placed model hides meanwhile,
+            // as a building's does (BP-09).
+            ulong inHand = _tools?.Active is SnowGunTool move ? move.MovingKey : 0;
+            if (!ReferenceEquals(doc.Snow.Guns, _snowGunsFor) || ground != _snowGunsGround || inHand != _snowGunInHand)
             {
                 _snowGunsFor = doc.Snow.Guns;
                 _snowGunsGround = ground;
+                _snowGunInHand = inHand;
                 _snowGunPlacements.Clear();
                 foreach (var g in doc.Snow.Guns)
-                    _snowGunPlacements.Add(new SnowGunsView.Placement
+                    if (g.Id.Value != inHand) _snowGunPlacements.Add(new SnowGunsView.Placement
                     {
                         Key = g.Id.Value, Model = g.Model, Xz = new Vector2((float)g.At.XMetres, (float)g.At.YMetres), AimDeg = g.AimCentideg / 100f,
                         Forced = g.Override == GunOverride.On,

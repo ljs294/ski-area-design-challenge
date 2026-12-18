@@ -208,6 +208,18 @@ namespace MountainPlanner.App
                 ShowWaterCardFor(key);
                 return;
             }
+            if (action == SnowCards.MoveAction)
+            {
+                // A gun's Move, as a building's (BP-09): its own tool, its ghost back on the pointer at its aim.
+                Hud.CloseWaterCardIfOpen();
+                Hud.SetToolboxTab("snow");
+                Hud.SetToolbox(true);
+                // (Choose closes a tool that is already the one in hand, so one already open is used as it is.)
+                var gunTool = _tools?.Active as SnowGunTool;
+                if (gunTool == null && _tools != null && _tools.Choose(SnowGunTool.ToolId)) gunTool = _tools.Active as SnowGunTool;
+                gunTool?.Move(new SnowId(id));
+                return;
+            }
             var cmd = SnowCards.Action(history.Document.Snow, history.Revision, new SnowId(id), action, out string done);
             if (cmd == null) { if (done != null) Hud.Toast(done); return; }
             bool remove = cmd is RemoveSnow;

@@ -335,6 +335,7 @@ namespace MountainPlanner.App
                 StartSnowMapLap(args);      // -snowmaplap <out.json> (MountainViewer.SnowMapLap.cs, Bug Bash 2 BB123 part 2)
                 StartCardPinShots(args);    // -cardpinshots <folder> (MountainViewer.CardPinShots.cs, Bug Bash 2 BB111)
                 StartSettingsBench(args);   // -settingsbench <out.json> (MountainViewer.SettingsBench.cs, Bug Bash 2 BB109)
+                StartSnowPlaceShots(args);  // -snowplaceshots <folder> (MountainViewer.SnowPlaceShots.cs, Bug Bash 2 gun placement)
                 StartGunShots(args);       // -gunshots <folder> (MountainViewer.GunShots.cs, task 4.16 round 2)
                 StartLakeReport(args);     // -lakereport <folder> (MountainViewer.Lakes.cs, task 4.09)
                 StartWeekScan(args);       // -weekscan <folder> (MountainViewer.WinterWeek.cs, task 4.10)

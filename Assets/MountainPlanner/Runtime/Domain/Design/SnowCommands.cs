@@ -138,6 +138,122 @@ namespace MountainPlanner.Domain.Design
             return best;
         }
 
+        /// <summary>
+        /// Bug Bash 2 (owner 2026-12-15, "a check box under add gun"): where a new hydrant can go for a gun at
+        /// <paramref name="at"/>: the allowed spot (10 ft clear of the line's ends and its other taps) nearest the gun on any
+        /// water line, within <paramref name="reachMm"/> of it. Ties go to the lower chainage, then the lower line ID.
+        /// </summary>
+        public static bool NearestTapSpot(SnowNetwork net, PointMm at, int reachMm, out SnowId pipe, out PointMm spot)
+        {
+            var bestPipe = SnowId.None;
+            PointMm bestSpot = default;
+            long best = (long)reachMm * reachMm + 1;
+            const int Clear = SnowRules.TapGapMm + 2;   // the spot is rounded to whole mm and projected again by the command
+            foreach (var p in net.Pipes)
+            {
+                if (p.Route.Count < 2) continue;
+                var on = SnowGeometry.Project(p.Route, at);
+                if (on.DistanceMm > reachMm) continue;   // the route's nearest point is out of reach: so is every other
+                double len = SnowGeometry.Length(p.Route);
+                if (len < 2.0 * Clear) continue;
+                var taps = net.TapsOn(p.Id);
+                Try(Math.Min(Math.Max(on.ChainageMm, Clear), len - Clear));
+                foreach (var t in taps)
+                {
+                    double c = SnowGeometry.Project(p.Route, t.At).ChainageMm;
+                    Try(c - Clear);
+                    Try(c + Clear);
+                }
+                void Try(double chainage)
+                {
+                    if (chainage < Clear || chainage > len - Clear) return;
+                    foreach (var t in taps)
+                        if (Math.Abs(SnowGeometry.Project(p.Route, t.At).ChainageMm - chainage) < Clear) return;
+                    var here = SnowGeometry.At(p.Route, chainage);
+                    long d = here.DistanceSquared(at);
+                    if (d >= best) return;   // lines in ID order, the chainages tried nearest first: the first of equals stays
+                    best = d;
+                    bestPipe = p.Id;
+                    bestSpot = here;
+                }
+            }
+            pipe = bestPipe;
+            spot = bestSpot;
+            return !pipe.IsNone;
+        }
+
+        /// <summary>
+        /// Where a gun stands beside a spot on a water line, and how it aims (Bug Bash 2, owner 2026-12-15: "place guns
+        /// generically"): <paramref name="offsetMm"/> off the line on the side of <paramref name="toward"/> (the left, looking
+        /// along the route, when that is on the line itself), aimed straight away from the line, as a gun placed by a click is.
+        /// False when the line has no length there.
+        /// </summary>
+        public static bool Beside(SnowPipe pipe, PointMm onLine, PointMm toward, int offsetMm, out PointMm at, out int aimCentideg)
+        {
+            at = onLine;
+            aimCentideg = 0;
+            if (pipe == null || pipe.Route.Count < 2) return false;
+            var on = SnowGeometry.Project(pipe.Route, onLine);
+            int seg = Math.Min(on.Segment, pipe.Route.Count - 2);
+            var a = pipe.Route[seg];
+            var b = pipe.Route[seg + 1];
+            double dx = b.X - a.X, dy = b.Y - a.Y, len = Math.Sqrt(dx * dx + dy * dy);
+            if (len <= 0) return false;
+            double nx = -dy / len, ny = dx / len;   // the left
+            if (nx * ((double)toward.X - onLine.X) + ny * ((double)toward.Y - onLine.Y) < 0) { nx = -nx; ny = -ny; }
+            at = new PointMm((int)Math.Round(onLine.X + nx * offsetMm), (int)Math.Round(onLine.Y + ny * offsetMm));
+            double deg = Math.Atan2(nx, ny) * 180.0 / Math.PI;
+            aimCentideg = ((int)Math.Round(deg * 100) % 36000 + 36000) % 36000;
+            return true;
+        }
+
+        /// <summary>
+        /// The free hydrants a pointer moving from <paramref name="a"/> to <paramref name="b"/> passes (dragging in the Snow
+        /// gun tool's Place sweeps a gun onto each): those whose line across their water line the move crosses within the
+        /// hose's reach. Each gets a gun <paramref name="offsetMm"/> off the line on the side the pointer passed
+        /// (<see cref="Beside"/>), unless one would stand on another gun. <paramref name="taken"/> holds the hydrants
+        /// already swept, and takes the new ones.
+        /// </summary>
+        public static void Passed(SnowNetwork net, PointMm a, PointMm b, int offsetMm, HashSet<SnowId> taken, List<PointMm> points, List<int> aims)
+        {
+            double mx = (double)b.X - a.X, my = (double)b.Y - a.Y;
+            double move = Math.Sqrt(mx * mx + my * my);
+            if (move <= 0) return;
+            double far = SnowRules.HoseMm + move;
+            long spacing = (long)SnowRules.GunSpacingMm * SnowRules.GunSpacingMm;
+            foreach (var h in net.Nodes)
+            {
+                if (h.Kind != SnowNodeKind.Hydrant) continue;
+                double ax = (double)a.X - h.At.X, ay = (double)a.Y - h.At.Y;
+                if (ax * ax + ay * ay > far * far) continue;   // the distance first: it rules out nearly every hydrant
+                if (taken.Contains(h.Id) || net.GunOn(h.Id) != null) continue;
+                var pipe = net.FindPipe(h.Host);
+                if (pipe == null) { var ends = net.PipesAt(h.Id); if (ends.Count > 0) pipe = ends[0]; }
+                if (pipe == null || pipe.Route.Count < 2) continue;
+                var on = SnowGeometry.Project(pipe.Route, h.At);
+                int seg = Math.Min(on.Segment, pipe.Route.Count - 2);
+                double ux = (double)pipe.Route[seg + 1].X - pipe.Route[seg].X, uy = (double)pipe.Route[seg + 1].Y - pipe.Route[seg].Y;
+                double ulen = Math.Sqrt(ux * ux + uy * uy);
+                if (ulen <= 0) continue;
+                ux /= ulen; uy /= ulen;
+                double sa = ax * ux + ay * uy, sb = ((double)b.X - h.At.X) * ux + ((double)b.Y - h.At.Y) * uy;
+                if (sa == sb || sa > 0 && sb > 0 || sa < 0 && sb < 0) continue;   // it didn't pass the hydrant
+                double t = sa / (sa - sb);
+                double cx = a.X + mx * t, cy = a.Y + my * t;
+                double off = (cx - h.At.X) * -uy + (cy - h.At.Y) * ux;   // how far to the left it passed
+                if (Math.Abs(off) > SnowRules.HoseMm) continue;
+                var crossed = new PointMm((int)Math.Round(cx), (int)Math.Round(cy));
+                if (!Beside(pipe, h.At, crossed, offsetMm, out var at, out int aim)) continue;
+                if (SnowRules.GunTooClose(net, at)) continue;
+                bool crowded = false;
+                for (int k = 0; k < points.Count && !crowded; k++) crowded = points[k].DistanceSquared(at) < spacing;
+                if (crowded) continue;
+                taken.Add(h.Id);
+                points.Add(at);
+                aims.Add(aim);
+            }
+        }
+
         public static CommandResult Finish(DesignDocument doc, SnowNetwork net, IdMint mint, List<ulong> created, Func<DesignDocument, string, CommandResult> invalid)
         {
             // BB104: the document's own network holds the rules already, so only what this command changed is checked.
@@ -148,8 +264,9 @@ namespace MountainPlanner.Domain.Design
 
     /// <summary>
     /// Lay a pipe (HY-01, HY-02): a route between two ends, each a node, a tap onto another pipe, a free junction, an intake
-    /// or an outlet; optionally a hydrant run along it (every <see cref="SpacingMm"/>, both ends of the run included). One
-    /// command, one undo step.
+    /// or an outlet; optionally a hydrant run along it (every <see cref="SpacingMm"/>, both ends of the run included), and
+    /// the guns for those hydrants (<see cref="Guns"/>; owner 2026-12-15: the Water line tool's "Gun" list). One command, one
+    /// undo step.
     /// </summary>
     public sealed class AddSnowPipe : DesignCommand
     {
@@ -160,10 +277,15 @@ namespace MountainPlanner.Domain.Design
         public SnowEnd To { get; }
         /// <summary>The hydrant spacing, or 0 for none.</summary>
         public int SpacingMm { get; }
+        /// <summary>The guns laid with the line, each hooked to the nearest free hydrant its hose reaches (<see cref="FillGuns"/>
+        /// gives one beside every hydrant of the run).</summary>
+        public IReadOnlyList<NewGun> Guns { get; }
 
-        public AddSnowPipe(long baseRevision, string name, int diameterIn, IReadOnlyList<PointMm> route, SnowEnd from, SnowEnd to, int spacingMm = 0)
+        public AddSnowPipe(long baseRevision, string name, int diameterIn, IReadOnlyList<PointMm> route, SnowEnd from, SnowEnd to, int spacingMm = 0,
+                           IReadOnlyList<NewGun> guns = null)
             : base(baseRevision)
         {
+            Guns = guns ?? Array.Empty<NewGun>();
             Name = name;
             DiameterIn = diameterIn;
             Route = route ?? Array.Empty<PointMm>();
@@ -172,7 +294,28 @@ namespace MountainPlanner.Domain.Design
             SpacingMm = spacingMm;
         }
 
-        public override string Label => "Lay a water line";
+        public override string Label => Guns.Count > 0 ? "Lay a water line and its guns" : "Lay a water line";
+
+        /// <summary>The same line with these guns (null: none).</summary>
+        public AddSnowPipe WithGuns(IReadOnlyList<NewGun> guns) => new AddSnowPipe(BaseRevision, Name, DiameterIn, Route, From, To, SpacingMm, guns);
+
+        /// <summary>
+        /// Where a gun stands beside every hydrant <paramref name="line"/> would lay on <paramref name="doc"/>, and its aim:
+        /// <paramref name="offsetMm"/> off the line on its left looking along the route (its right with <paramref name="right"/>),
+        /// aimed away from the line, as Fill hydrants does on a laid line (<see cref="AddSnowGuns.FillPoints"/>). Nothing when
+        /// the line can't be laid.
+        /// </summary>
+        public static void FillGuns(DesignDocument doc, AddSnowPipe line, int offsetMm, bool right, List<PointMm> points, List<int> aims)
+        {
+            var laid = (line.Guns.Count == 0 ? line : line.WithGuns(null)).Apply(doc);
+            if (!laid.Accepted) return;
+            foreach (var p in laid.Document.Snow.Pipes)
+            {
+                if (doc.Snow.FindPipe(p.Id) != null) continue;
+                AddSnowGuns.FillPoints(laid.Document.Snow, p.Id, offsetMm, points, aims, right);
+                return;
+            }
+        }
 
         static PipeSide SideOf(SnowEnd end, SnowNode node) =>
             end.Kind == SnowEndKind.Node && node.Kind == SnowNodeKind.House ? end.Side : PipeSide.Discharge;
@@ -204,6 +347,20 @@ namespace MountainPlanner.Domain.Design
                 if (From.Kind == SnowEndKind.Free) net = net.Put(a.WithKind(SnowNodeKind.Hydrant, net.NextLabel(SnowNodeKind.Hydrant)));
                 SnowEdit.Run(ref net, ref mint, pipe, run, created);
                 if (To.Kind == SnowEndKind.Free) net = net.Put(b.WithKind(SnowNodeKind.Hydrant, net.NextLabel(SnowNodeKind.Hydrant)));
+            }
+            if (Guns.Count > 0)
+            {
+                var taken = new HashSet<SnowId>();
+                foreach (var g in Guns)
+                {
+                    if (!g.Any) continue;
+                    if (SnowRules.GunTooClose(net, g.At)) return Invalid(doc, SnowRules.GunTooCloseText);
+                    var h = SnowEdit.NearestFreeHydrant(net, g.At, taken);
+                    if (!h.IsNone) taken.Add(h);
+                    var gun = new SnowGun(mint.SnowGun(), g.Model, g.At, h, g.AimCentideg, g.Override);
+                    net = net.Put(gun);
+                    created.Add(gun.Id.Value);
+                }
             }
             return SnowEdit.Finish(doc, net, mint, created, Invalid);
         }
@@ -248,7 +405,28 @@ namespace MountainPlanner.Domain.Design
         }
     }
 
-    /// <summary>One hydrant or inline pump on a pipe (HY-01, HY-05). A pump pushes along its host's route when <see cref="Forward"/>.</summary>
+    /// <summary>The gun a new hydrant gets in the same step (Bug Bash 2, owner 2026-12-15): its model, where it stands, its
+    /// aim (hundredths of a degree) and its SM-02 setting. <c>default</c> is no gun.</summary>
+    public readonly struct NewGun
+    {
+        public readonly bool Any;
+        public readonly GunModel Model;
+        public readonly PointMm At;
+        public readonly int AimCentideg;
+        public readonly GunOverride Override;
+
+        public NewGun(GunModel model, PointMm at, int aimCentideg, GunOverride over = GunOverride.Auto)
+        {
+            Any = true;
+            Model = model;
+            At = at;
+            AimCentideg = ((aimCentideg % 36000) + 36000) % 36000;
+            Override = over;
+        }
+    }
+
+    /// <summary>One hydrant or inline pump on a pipe (HY-01, HY-05). A pump pushes along its host's route when <see cref="Forward"/>.
+    /// A hydrant can bring its gun (<see cref="Gun"/>), hooked to it, in the same undo step.</summary>
     public sealed class AddSnowTap : DesignCommand
     {
         public SnowNodeKind Kind { get; }
@@ -256,17 +434,25 @@ namespace MountainPlanner.Domain.Design
         public PointMm At { get; }
         public bool Forward { get; }
         public PumpSpec Pump { get; }
+        public NewGun Gun { get; }
 
-        public AddSnowTap(long baseRevision, SnowNodeKind kind, SnowId pipe, PointMm at, bool forward = true, PumpSpec pump = default) : base(baseRevision)
+        public AddSnowTap(long baseRevision, SnowNodeKind kind, SnowId pipe, PointMm at, bool forward = true, PumpSpec pump = default,
+                          NewGun gun = default) : base(baseRevision)
         {
             Kind = kind;
             Pipe = pipe;
             At = at;
             Forward = forward;
             Pump = kind == SnowNodeKind.Pump && pump.Hp == 0 ? PumpSpec.Booster : pump;
+            Gun = gun;
         }
 
-        public override string Label => Kind == SnowNodeKind.Pump ? "Place a pump" : "Place a hydrant";
+        public override string Label => Kind == SnowNodeKind.Pump ? "Place a pump" : Gun.Any ? "Place a hydrant and its gun" : "Place a hydrant";
+
+        /// <summary>Where a new hydrant can go for a gun at <paramref name="at"/>: the allowed spot nearest it on any water
+        /// line, within <paramref name="reachMm"/> (the Snow gun tool's "Add hydrant").</summary>
+        public static bool NearestSpot(SnowNetwork net, PointMm at, int reachMm, out SnowId pipe, out PointMm spot) =>
+            SnowEdit.NearestTapSpot(net, at, reachMm, out pipe, out spot);
 
         protected override CommandResult Run(DesignDocument doc)
         {
@@ -280,7 +466,17 @@ namespace MountainPlanner.Domain.Design
             var node = new SnowNode(mint.SnowNode(), Kind, on.Point, doc.Snow.NextLabel(Kind), 0,
                                     Kind == SnowNodeKind.Pump ? Pump : default, pipe.Id, Forward);
             var created = new List<ulong> { node.Id.Value };
-            return SnowEdit.Finish(doc, doc.Snow.Put(node), mint, created, Invalid);
+            var net = doc.Snow.Put(node);
+            if (Gun.Any)
+            {
+                if (Kind != SnowNodeKind.Hydrant) return Invalid(doc, "Only a hydrant takes a gun.");
+                if (SnowRules.GunTooClose(net, Gun.At)) return Invalid(doc, SnowRules.GunTooCloseText);
+                if (!node.At.Within(Gun.At, SnowRules.HoseMm)) return Invalid(doc, "A gun's hose reaches 50 ft.");
+                var gun = new SnowGun(mint.SnowGun(), Gun.Model, Gun.At, node.Id, Gun.AimCentideg, Gun.Override);
+                net = net.Put(gun);
+                created.Add(gun.Id.Value);
+            }
+            return SnowEdit.Finish(doc, net, mint, created, Invalid);
         }
     }
 
@@ -394,6 +590,16 @@ namespace MountainPlanner.Domain.Design
 
         public override string Label => Points.Count == 1 ? "Install a gun" : "Install guns";
 
+        /// <summary>Where a gun stands beside a spot on a water line, <paramref name="offsetMm"/> off it on the side of
+        /// <paramref name="toward"/>, and its aim straight away from the line.</summary>
+        public static bool Beside(SnowPipe pipe, PointMm onLine, PointMm toward, int offsetMm, out PointMm at, out int aimCentideg) =>
+            SnowEdit.Beside(pipe, onLine, toward, offsetMm, out at, out aimCentideg);
+
+        /// <summary>The free hydrants a pointer moving from <paramref name="a"/> to <paramref name="b"/> passes, each with
+        /// the gun it gets on the side the pointer passed (the Snow gun tool's drag in Place).</summary>
+        public static void Passed(SnowNetwork net, PointMm a, PointMm b, int offsetMm, HashSet<SnowId> taken, List<PointMm> points, List<int> aims) =>
+            SnowEdit.Passed(net, a, b, offsetMm, taken, points, aims);
+
         protected override CommandResult Run(DesignDocument doc)
         {
             if (Points.Count == 0) return Invalid(doc, "Place at least one gun.");
@@ -417,10 +623,12 @@ namespace MountainPlanner.Domain.Design
 
         /// <summary>
         /// "Fill hydrants": a gun beside every free hydrant on a pipe, set off the pipe by <paramref name="offsetMm"/> on its
-        /// left (looking along the route), aimed across it. The points for <see cref="AddSnowGuns"/>. A hydrant whose gun
-        /// would stand on another gun (BB105: one already there, or its neighbour's on a tight bend) is left free.
+        /// left (looking along the route; its right with <paramref name="right"/>: the tool gives the pointer's side), aimed
+        /// straight away from the line, as every placed gun is (owner 2026-12-15: the snow lands on the side you point at; it
+        /// used to aim back across the line). The points for <see cref="AddSnowGuns"/>. A hydrant whose gun would stand on another gun (BB105: one
+        /// already there, or its neighbour's on a tight bend) is left free.
         /// </summary>
-        public static void FillPoints(SnowNetwork net, SnowId pipe, int offsetMm, List<PointMm> points, List<int> aims)
+        public static void FillPoints(SnowNetwork net, SnowId pipe, int offsetMm, List<PointMm> points, List<int> aims, bool right = false)
         {
             var p = net.FindPipe(pipe);
             if (p == null) return;
@@ -434,6 +642,7 @@ namespace MountainPlanner.Domain.Design
                 double dx = b.X - a.X, dy = b.Y - a.Y, len = Math.Sqrt(dx * dx + dy * dy);
                 if (len <= 0) continue;
                 double lx = -dy / len, ly = dx / len;
+                if (right) { lx = -lx; ly = -ly; }
                 var at = new PointMm((int)Math.Round(t.At.X + lx * offsetMm), (int)Math.Round(t.At.Y + ly * offsetMm));
                 if (SnowRules.GunTooClose(net, at)) continue;
                 bool crowded = false;
@@ -441,9 +650,43 @@ namespace MountainPlanner.Domain.Design
                 for (int k = 0; k < points.Count && !crowded; k++) crowded = points[k].DistanceSquared(at) < reach;
                 if (crowded) continue;
                 points.Add(at);
-                double yaw = Math.Atan2(-lx, -ly) * 180.0 / Math.PI;   // facing back across the pipe
+                double yaw = Math.Atan2(lx, ly) * 180.0 / Math.PI;   // facing away from the pipe, on its own side
                 aims.Add((int)Math.Round(((yaw % 360) + 360) % 360 * 100) % 36000);
             }
+        }
+    }
+
+    /// <summary>
+    /// Move a gun (Bug Bash 2, owner 2026-12-15: "guns moveable along with buildings"): it stands at <see cref="At"/>
+    /// aimed <see cref="AimCentideg"/>, and hooks again to the nearest free hydrant within its hose (its own counts as
+    /// free); with none in reach it stands unhooked. Its model and its SM-02 setting stay. One undo step.
+    /// </summary>
+    public sealed class MoveSnowGun : DesignCommand
+    {
+        public SnowId Gun { get; }
+        public PointMm At { get; }
+        public int AimCentideg { get; }
+
+        public MoveSnowGun(long baseRevision, SnowId gun, PointMm at, int aimCentideg) : base(baseRevision)
+        {
+            Gun = gun;
+            At = at;
+            AimCentideg = ((aimCentideg % 36000) + 36000) % 36000;
+        }
+
+        public override string Label => "Move a gun";
+
+        protected override CommandResult Run(DesignDocument doc)
+        {
+            var gun = doc.Snow.FindGun(Gun);
+            if (gun == null) return Missing(doc, "That gun");
+            if (SnowRules.GunTooClose(doc.Snow, At, Gun)) return Invalid(doc, SnowRules.GunTooCloseText);
+            // Unhooked first, so its own hydrant is free to take it back.
+            var net = doc.Snow.Put(gun.WithHydrant(SnowId.None));
+            var h = SnowEdit.NearestFreeHydrant(net, At, new HashSet<SnowId>());
+            net = net.Put(new SnowGun(gun.Id, gun.Model, At, h, AimCentideg, gun.Override));
+            if (SnowRules.NetworkProblem(net, null, doc.Snow) is string p) return Invalid(doc, p);
+            return CommandResult.Accept(doc.WithSnow(net));
         }
     }
 
