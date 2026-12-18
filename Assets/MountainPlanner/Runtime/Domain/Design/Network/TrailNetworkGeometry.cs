@@ -79,6 +79,16 @@ namespace MountainPlanner.Domain.Design
             }
         }
 
+        /// <summary>Task 4.38 (SN-39's fall line): the natural ground's height at <paramref name="p"/>, mm, rounded; int.MinValue
+        /// with no ground (or none there).</summary>
+        public int GroundMmAt(PointMm p)
+        {
+            if (_ground == null) return int.MinValue;
+            double z;
+            lock (_gate) z = _ground.At(p.X / 1000.0 + _site.OriginX, p.Y / 1000.0 + _site.OriginY);
+            return double.IsNaN(z) ? int.MinValue : (int)Math.Round(Math.Max(-1e6, Math.Min(1e6, z)) * 1000);
+        }
+
         public void FindJunctions(DesignDocument doc, List<TrailJunction> into) => FindJunctions(doc, WorkStage.Built, into);
 
         /// <summary>NT44: the junctions among one stage's runs (plans among plans, built among built).</summary>

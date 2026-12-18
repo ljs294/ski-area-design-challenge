@@ -6,7 +6,8 @@
 #define MP_INFO_LAYERS_INCLUDED
 
 float _MP_InfoView;          // MapLayers.InfoView: 0 none, 2 slope angle, 3 exposure, 4 snow depth, 5 the network view's relief,
-                             // 6 traffic (relief), 9 snow conditions
+                             // 6 traffic (relief), 9 snow conditions, 11 grooming (task 4.38: the ground as it is, the
+                             // trails' areas over it, Snow.hlsl's GroomAreaTint)
 float _MP_Contours;          // 1: contour lines on
 float _MP_GridConvergence;   // radians from grid north clockwise to true north
 float _MP_ContourInterval;   // metres between contours: 40 ft or 10 m (UnitFormat.ContourIntervalMetres)

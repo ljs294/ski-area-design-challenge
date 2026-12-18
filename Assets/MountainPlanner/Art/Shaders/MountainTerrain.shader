@@ -878,8 +878,9 @@ Shader "MountainPlanner/Terrain"
                 }
 
                 // Info layers (task 12b): slope angle, exposure or snow depth over the ground, lit so the relief reads.
+                // Task 4.38: Grooming (11) is drawn over the ground's own look, at the end.
                 UNITY_BRANCH
-                if (_MP_InfoView > 0.5)
+                if (_MP_InfoView > 0.5 && _MP_InfoView < 10.5)
                 {
                     float3 info;
                     if (_MP_InfoView > 8.5) info = SnowConditionsColour(i.positionWS);   // task 4.07 PR A2: Snow conditions
@@ -1277,6 +1278,9 @@ Shader "MountainPlanner/Terrain"
                 // -wellsdebug: false colour, red the well's drop (to 0.5 m), green the lift (to 2 m), blue the well map
                 if (_TreeWellRect.w > 1.5) lit = float3(saturate(TreeWellDepth(edgeLift) * TreeWellAt(i.positionWS.xz) / 0.5), saturate(shellLift / 2), TreeWellAt(i.positionWS.xz) * 0.5);
                 #endif
+                // Task 4.38 (BB134): Analysis › Grooming's shaded trail areas over the ground as it is.
+                UNITY_BRANCH
+                if (_MP_InfoView > 10.5) lit = GroomAreaTint(lit, i.positionWS, saturate(dot(normal, sun.direction)) * 0.6 + 0.5);
                 lit = ApplyContours(lit, i.earthY, ContourElevation(i.uv, i.earthY));
                 #if defined(SNOW_MOGULS)
                 // -mogulsdebug (MogulRelief.Debug, dev): the trails show the moguls' height (red, ÷ 1 m), growth (green) and amount (blue).

@@ -1631,6 +1631,8 @@ namespace MountainPlanner.Simulation
             }
             // SN-23 v9: a night's groom ends with the wide spread of the snow a push has worked, over the whole width.
             if (!push && (_kFlags[k] & KAny) != 0) GroomPushedSpread(t, winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
+            // Task 4.38 (SN-39): then its edges ease into the trails it meets, a groom or a push alike (never on a layout change).
+            if ((_kFlags[k] & KAny) != 0) SeamEase(t, winch ? Pacing.GroomWinchMaxGrade : Pacing.GroomWinchGrade);
             // GO-16: the snow was groomed as the work went. A push that moved no snow in any of its shifts is not done: it
             // is reported as such (it read Done when it had merely begun: review round 1, G9).
             bool ok = push ? (_gPushFlags[t] & PushMovedBit) != 0 : (_kFlags[k] & KAny) != 0;

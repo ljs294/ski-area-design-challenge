@@ -210,6 +210,7 @@ namespace MountainPlanner.Simulation
             _rowPassMm = new int[_trailOrder.Length];
             for (int t = 0; t < n; t++) RateTrail(t, shapeOnly: true);
             PushShapes(layout);   // SN-23 v6: the rows' ribbons and the gun snow beside them
+            SeamShapes(layout);   // task 4.38, SN-39: where each trail's snow meets another's
             _edgeTableNet = null;
             _edgeTableShape = 0;
             _trailCardStamp++;

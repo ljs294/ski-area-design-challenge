@@ -30,7 +30,7 @@ namespace MountainPlanner.Tests
         static void Say(string line) { TestContext.Progress.WriteLine(line); TestContext.Out.WriteLine(line); }
 
         /// <summary>The painted world's snow, staged and drained into a new <see cref="SurfaceStates"/> as the game does.</summary>
-        static SurfaceStates Painted(out SimWorld world, out TrailSnowLayout layout)
+        internal static SurfaceStates Painted(out SimWorld world, out TrailSnowLayout layout)
         {
             layout = TrailSnowWorldTests.Layout(TrailSnowWorldTests.Run(11, 150_000, neverGroom: false));
             var w = TrailSnowWorldTests.World(600, layout);
@@ -72,7 +72,7 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>The probe's pass over a window (local metres: west, south, size).</summary>
-        static Color[] Draw(int pass, float west, float south, float metres)
+        internal static Color[] Draw(int pass, float west, float south, float metres)
         {
             var shader = Shader.Find("Hidden/MountainPlanner/Tests/SnowProbe");
             Assert.That(shader, Is.Not.Null, "the probe shader");

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using MountainPlanner.Domain.Design;
+using MountainPlanner.Domain.Snow;
+using MountainPlanner.Presentation;
 using MountainPlanner.Presentation.Design;
 using MountainPlanner.Simulation;
 using MountainPlanner.UI;
@@ -15,8 +17,10 @@ namespace MountainPlanner.App
     /// model is built again only when the night, the trails or the crew pins moved (<see cref="GroomingTabModel.Signature"/>),
     /// so the HUD never rebuilds per tick. The tab's choices go through the design's history (setting, priority, buy, sell,
     /// tiller, crews: one undoable step each) or straight to the worker (tonight's orders). While the tab is open the drawn
-    /// trails take tonight's colours in a third <see cref="NetworkView"/>, with its key in the legend; the morning's
-    /// shortfall comes as a toast that opens Last night.
+    /// trails take tonight's colours, with its key in the legend; the morning's shortfall comes as a toast that opens Last
+    /// night. Task 4.38 (BB134, owner 2026-12-17): each trail's whole area is shaded in its colour (<see cref="GroomAreaMap"/>
+    /// over the fine snow's owner texture, the shaders' view 11), by status or by the hours since its last groom; a third
+    /// <see cref="NetworkView"/> keeps only a picked groomer's drives.
     /// </summary>
     public sealed partial class MountainViewer
     {
@@ -26,6 +30,12 @@ namespace MountainPlanner.App
         int _groomToastNight = int.MinValue;
         NetworkView _groomMap;
         GroomingTabModel _groomTabModel;
+        // Task 4.38: the shaded areas, the row the pointer lights (0 none), and the night the tab shows (its hours since groomed).
+        GroomAreaMap _groomAreas;
+        ulong _groomLit;
+        GroomView _groomShownNight;
+        readonly Dictionary<ulong, int> _groomKOfId = new Dictionary<ulong, int>();
+        readonly Dictionary<ulong, GroomingTabModel.Row> _groomRowOfId = new Dictionary<ulong, GroomingTabModel.Row>();
 
         // The player's trails for the tab, built again when the design, its trails or the snapshot's trails change.
         readonly List<GroomTrailInfo> _groomInfos = new List<GroomTrailInfo>();
@@ -45,7 +55,7 @@ namespace MountainPlanner.App
             if (_groomTabWired || Hud == null) return;
             _groomTabWired = true;
             Hud.GroomingViewChanged += on => { _groomMapOn = on; _groomMapSig = long.MinValue; _groomForce = true; ShowGroomMap(); };
-            Hud.GroomingHovered += id => { if (_groomMapOn) _groomMap?.SetHover(-1, 0, 0, id); };
+            Hud.GroomingHovered += id => { _groomLit = id; if (_groomMapOn) _groomMapSig = long.MinValue; };   // task 4.38: the area lights
             Hud.GroomingShowMe += ShowGroomTrail;
             Hud.GroomingRefreshWanted += () => _groomForce = true;
             Hud.GroomTrailChosen = ChooseTrailGrooming;
@@ -83,6 +93,7 @@ namespace MountainPlanner.App
             _groomForce = false;
             int count = s != null && s.TrailsKnown ? s.TrailCount : 0;
             var v = _groomCaptureView != null ? CaptureNight(_groomCaptureView.Value, count) : s?.Grooming;
+            _groomShownNight = v;
             RefreshGroomInfos(s, count);
             var pins = Design?.Document?.Grooming?.Crews ?? GroomCrews.AllAuto;
             int second = s?.SecondOfDay ?? 0;
@@ -103,6 +114,13 @@ namespace MountainPlanner.App
             }
             MorningGroomToast(v);
             long mapSig = unchecked(sig * 31 + Hud.GroomerPicked);   // a picked groomer's path (round 3)
+            unchecked
+            {
+                // task 4.38: the areas follow the layout the atlas holds, the map's mode and the lit row
+                mapSig = mapSig * 31 + (long)(_resort?.States?.Fine?.LayoutHash ?? 0);
+                mapSig = mapSig * 31 + (int)Hud.GroomMapShown;
+                mapSig = mapSig * 31 + (long)_groomLit;
+            }
             if (_groomMapOn && _groomMapSig != mapSig) { _groomMapSig = mapSig; FillGroomMap(); }
         }
 
@@ -313,7 +331,7 @@ namespace MountainPlanner.App
             var mid = line[line.Length / 2];
             float y = _resort.Surface.HeightAt(mid.x, mid.y);
             Camera.Frame(new Vector3(mid.x, float.IsNaN(y) ? 0 : y, mid.y), 450f);
-            if (_groomMapOn) _groomMap?.SetHover(-1, 0, 0, id);
+            if (_groomMapOn) { _groomLit = id; _groomMapSig = long.MinValue; }
             else FocusTrailRow(id);
         }
 
@@ -321,11 +339,17 @@ namespace MountainPlanner.App
 
         void ShowGroomMap()
         {
+            // task 4.38: the ground shows the areas while the tab is open; the snow keeps the owners only while it does
+            _layers?.SetGroomView(_groomMapOn);
+            var fine = _resort?.States?.Fine;
+            if (fine != null) fine.OwnersWanted = _groomMapOn;
+            if (_groomMapOn && _groomAreas == null) _groomAreas = new GroomAreaMap();
+            if (_groomAreas != null) _groomAreas.Visible = _groomMapOn;
+            if (!_groomMapOn) _groomLit = 0;
             if (_groomMapOn && _groomMap == null && _resort != null) _groomMap = new NetworkView(_resort.Root.transform, "Grooming view");
             if (_groomMap == null) return;
             _groomMap.Visible = _groomMapOn;
             if (_groomMapOn) FillGroomMap();
-            else _groomMap.SetHover(-1, 0, 0, 0);
         }
 
         readonly Dictionary<ulong, (Vector2[] Line, Vector3[] Points)> _groomDraped = new Dictionary<ulong, (Vector2[], Vector3[])>();
@@ -335,6 +359,7 @@ namespace MountainPlanner.App
         {
             // made again after a new mountain disposed it, while the tab stays open (Gate B finding 1)
             if (_groomMap == null && _groomMapOn && _resort != null) { _groomMap = new NetworkView(_resort.Root.transform, "Grooming view"); _groomMap.Visible = true; }
+            if (_groomAreas == null && _groomMapOn) { _groomAreas = new GroomAreaMap(); _groomAreas.Visible = true; }   // task 4.38, as the lines
             if (_groomMap == null || _resort == null) return;
             var m = _groomTabModel;
             var segs = new List<NetworkView.Segment>();
@@ -342,17 +367,8 @@ namespace MountainPlanner.App
             // round 3 (owner 2026-11-21): a picked groomer (its card open) shows its path tonight: its runs bright, its
             // drives between them over the trails, the rest dimmed
             var path = Hud.GroomingLastNight ? null : GroomerPathRows(Hud.GroomerPicked);
-            if (m != null)
-                foreach (var r in m.Rows)
-                {
-                    if (!_trailRowLine.TryGetValue(r.Id, out var line) || line.Length < 2) continue;
-                    if (!_groomDraped.TryGetValue(r.Id, out var d) || !ReferenceEquals(d.Line, line))
-                        _groomDraped[r.Id] = d = (line, DrapeLine(line));
-                    var colour = path == null ? MountainHud.GroomMapColour(r) : path.Contains(r.Id) ? MountainHud.GroomMapPath : MountainHud.GroomMapNever;
-                    // task 4.26 BB2: off the path, a run is drawn dim (no white casing), not lit in the dim colour
-                    if (path == null || path.Contains(r.Id)) lit.Add(segs.Count);
-                    segs.Add(new NetworkView.Segment { Edge = segs.Count, Trail = r.Id, Points = d.Points, Own = colour, Served = true });
-                }
+            // task 4.38 (BB134): the trails are shaded areas now, not lines; the lines left are a picked groomer's drives
+            FillGroomAreas(m, path);
             if (path != null && path.Count > 0)
             {
                 // the drives: from the depot, run to run in order, and home, as the dots drive them
@@ -370,6 +386,44 @@ namespace MountainPlanner.App
                 }
             }
             _groomMap.SetCatchment(segs.ToArray(), null, lit);
+        }
+
+        /// <summary>
+        /// Task 4.38: each trail of the layout the snow atlas holds, in its colour: a picked groomer's trails in the path's
+        /// colour and the rest as Never (as the lines were); else by the map's mode, its status tonight (the key's) or the hours
+        /// since its last groom. A trail with no row in the tab isn't shaded; the lit row's area is brighter.
+        /// </summary>
+        void FillGroomAreas(GroomingTabModel m, List<ulong> path)
+        {
+            var fine = _resort?.States?.Fine;
+            if (_groomAreas == null || fine == null) return;
+            fine.OwnersWanted = true;
+            var layout = fine.Tiles?.Layout;
+            var s = _simNow;
+            var v = _groomShownNight;
+            _groomKOfId.Clear();
+            _groomRowOfId.Clear();
+            int count = s != null && s.TrailsKnown ? Math.Min(s.TrailCount, _groomRowOfK.Count) : 0;
+            for (int k = 0; k < count; k++) _groomKOfId[s.TrailIds[k]] = k;
+            if (m != null) foreach (var r in m.Rows) _groomRowOfId[r.Id] = r;
+            var mode = Hud.GroomMapShown;
+            GroomingTabModel.Row RowOf(int t, out int k)
+            {
+                k = -1;
+                if (layout == null || !_groomKOfId.TryGetValue(layout.TrailId[t], out k)) return null;
+                int at = _groomRowOfK[k];
+                if (at < 0 || at >= _groomInfos.Count) return null;
+                return _groomRowOfId.TryGetValue(_groomInfos[at].Id, out var r) ? r : null;
+            }
+            _groomAreas.Fill(layout?.Trails ?? 0, t =>
+            {
+                var r = RowOf(t, out int k);
+                if (r == null) return null;
+                if (path != null) return path.Contains(r.Id) ? MountainHud.GroomMapPath : MountainHud.GroomMapNever;
+                if (mode == MountainHud.GroomMapMode.LastGroomed)
+                    return InfoLegend.GroomAgeColour(v != null && k >= 0 && k < v.Lane.Length ? v.SinceHoursAt(k) : -1);
+                return MountainHud.GroomMapColour(r);
+            }, t => _groomLit != 0 && RowOf(t, out _)?.Id == _groomLit);
         }
 
         Vector3[] DrapeLine(Vector2[] line)
@@ -574,6 +628,10 @@ namespace MountainPlanner.App
         {
             _groomMap?.Dispose();
             _groomMap = null;
+            _groomAreas?.Dispose();   // task 4.38
+            _groomAreas = null;
+            _groomLit = 0;
+            _groomShownNight = null;
             _groomDraped.Clear();
             _groomMapSig = long.MinValue;
             _groomTabSig = long.MinValue;

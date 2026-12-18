@@ -215,6 +215,47 @@ namespace MountainPlanner.Presentation
         public const string SnowPipesTitle = "Snow pipes";
         public const string SnowPipesNote = "Pick a map at the top of the Snowmaking tab to colour the pipes. The ground shows the snow depth.";
 
+        // ---------- Analysis › Grooming's Last groomed map (task 4.38, BB134) ----------
+
+        public const string GroomAgeTitle = "Last groomed";
+        /// <summary>The bands' upper bounds, hours since the trail's last groom: under 12 h, 12 to 24 h, 1 to 2 days, 2 to 4 days.</summary>
+        public static readonly int[] GroomAgeHours = { 12, 24, 48, 96 };
+        /// <summary>A heat map (owner 2026-12-17): green just groomed, through yellow and orange, to red the longest ago;
+        /// then never (or snowed over since), as the map draws them.</summary>
+        public static readonly Color[] GroomAgeColours =
+        {
+            new Color(0.102f, 0.596f, 0.314f),   // under 12 h  #1A9850
+            new Color(0.569f, 0.812f, 0.376f),   // 12 to 24 h  #91CF60
+            new Color(0.996f, 0.878f, 0.545f),   // 1 to 2 days #FEE08B
+            new Color(0.988f, 0.553f, 0.349f),   // 2 to 4 days #FC8D59
+            new Color(0.843f, 0.188f, 0.153f),   // longer      #D73027
+            new Color(0.290f, 0.267f, 0.243f),   // never       #4A443E (Never's colour on the status map)
+        };
+        static readonly string[] GroomAgeWords = { "Under 12 h", "12 to 24 h", "1 to 2 days", "2 to 4 days", "Longer", "Never" };
+
+        /// <summary>The band of a trail <paramref name="sinceHours"/> after its last groom (−1: never, or snowed over since).</summary>
+        public static int GroomAgeBand(int sinceHours)
+        {
+            if (sinceHours < 0) return GroomAgeColours.Length - 1;
+            for (int b = 0; b < GroomAgeHours.Length; b++) if (sinceHours < GroomAgeHours[b]) return b;
+            return GroomAgeHours.Length;
+        }
+
+        public static Color GroomAgeColour(int sinceHours) => GroomAgeColours[GroomAgeBand(sinceHours)];
+
+        /// <summary>The key's rows, top to bottom.</summary>
+        public static Entry[] GroomAge
+        {
+            get
+            {
+                var e = new Entry[GroomAgeColours.Length];
+                for (int b = 0; b < e.Length; b++) e[b] = new Entry(GroomAgeColours[b], GroomAgeWords[b], "");
+                return e;
+            }
+        }
+
+        public const string GroomAgeNote = "Never also counts a trail snowed over since its last groom.";
+
         public const string FlowTitle = "Water flow";
         /// <summary>The flow bar's marks: the words and where each sits along the bar (0 to 1).</summary>
         public static (string Word, float At)[] FlowMarks => new[]

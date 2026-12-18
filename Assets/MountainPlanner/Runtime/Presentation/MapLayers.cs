@@ -39,7 +39,7 @@ namespace MountainPlanner.Presentation
         public const string SnowGuns = "snowguns", SnowPipes = "snowpipes";
 
         /// <summary>What recolours the ground: nothing, one info layer, or the developer's cover map. The shader reads the number.</summary>
-        public enum InfoView { None = 0, CoverMap = 1, SlopeAngle = 2, Exposure = 3, SnowDepth = 4, Network = 5, Traffic = 6, SnowConditions = 9 }
+        public enum InfoView { None = 0, CoverMap = 1, SlopeAngle = 2, Exposure = 3, SnowDepth = 4, Network = 5, Traffic = 6, SnowConditions = 9, Grooming = 11 }
 
         public const string ApplyMarkerName = "MountainPlanner.Layers.Apply";
         /// <summary>Wraps every layer change: one sample in the frame of a switch, none otherwise.</summary>
@@ -69,9 +69,15 @@ namespace MountainPlanner.Presentation
         /// player's layers, so closing the tab puts back what they had.
         /// </summary>
         public bool SnowViewOn { get; private set; }
+        /// <summary>
+        /// Task 4.38 (BB134): while Analysis › Grooming is open the ground shows each trail's area in its grooming colour over
+        /// the ground's own look (the shaders' view 11). Like the Snowmaking view it overrides the player's info layer without
+        /// changing it.
+        /// </summary>
+        public bool GroomViewOn { get; private set; }
         public InfoView Info { get; private set; }
         /// <summary>What the ground shows now: the Network view's relief, Snow depth under the Snowmaking tab, else the info layer.</summary>
-        public InfoView Shown => NetworkViewOn ? InfoView.Network : SnowViewOn ? InfoView.SnowDepth : Info;
+        public InfoView Shown => NetworkViewOn ? InfoView.Network : SnowViewOn ? InfoView.SnowDepth : GroomViewOn ? InfoView.Grooming : Info;
         /// <summary>The ground is the dark relief: the Network view, or the Traffic layer (the shaders draw any view past 4.5 so).</summary>
         public bool ReliefOn => NetworkViewOn || Shown == InfoView.Traffic;
         public bool CoverMapOn => Info == InfoView.CoverMap;
@@ -187,13 +193,14 @@ namespace MountainPlanner.Presentation
         /// <summary>Whether a layer shows now: <see cref="IsOn"/>, except what Analysis › Snowmaking locks (BB123 part 2).</summary>
         public bool IsShown(string id)
         {
+            if (GroomViewOn && !SnowViewOn && !NetworkViewOn && IsExclusive(id)) return false;   // task 4.38: the grooming areas show instead
             if (!SnowViewOn) return IsOn(id);
             if (id == SnowGuns || id == SnowPipes) return true;
             return IsExclusive(id) ? ViewOf(id) == Shown : IsOn(id);
         }
 
         /// <summary>The info layer the ground shows now, as its id (Snow depth under Analysis › Snowmaking), or null.</summary>
-        public string ShownLayerId => SnowViewOn ? SnowDepth : InfoLayerId;
+        public string ShownLayerId => SnowViewOn ? SnowDepth : GroomViewOn ? null : InfoLayerId;
 
         public void SetTreeSnow(bool on)
         {
@@ -214,6 +221,14 @@ namespace MountainPlanner.Presentation
         {
             if (SnowViewOn == on) return;
             SnowViewOn = on;
+            Apply();
+        }
+
+        /// <summary>Task 4.38: Analysis › Grooming open or closed: a shader value; the player's layers are left alone.</summary>
+        public void SetGroomView(bool on)
+        {
+            if (GroomViewOn == on) return;
+            GroomViewOn = on;
             Apply();
         }
 
