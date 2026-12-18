@@ -7,8 +7,8 @@ namespace MountainPlanner.Presentation
     /// <summary>
     /// What the map shows (T17; tasks 12 and 12b, owner 2026-10-02), in two groups:
     /// - **Map layers** show or hide physical things: <see cref="Snow"/>, <see cref="Trees"/> and <see cref="Lifts"/>
-    ///   (task 09: the models, rope, chairs and map lines together; trails and the rest join as they're built). Any
-    ///   combination.
+    ///   (task 09; since Bug Bash 2 BB127 the lifts' map lines and names only, the lifts themselves always draw; trails and
+    ///   the rest join as they're built). Any combination.
     /// - **Info layers** only display information: <see cref="SlopeAngle"/>, <see cref="Exposure"/> and
     ///   <see cref="SnowDepth"/> recolour the ground, one at a time (<see cref="Info"/>); <see cref="SnowConditions"/>
     ///   is reserved for the snow simulation; <see cref="Contours"/> draw over anything.
@@ -33,12 +33,13 @@ namespace MountainPlanner.Presentation
         /// <summary>
         /// Task 4.16 commit 3 (owner 2026-12-06): the snow guns' status pins (on by default) and the buried network (pipes,
         /// hydrants, junctions, inline pumps, hoses and their names; off by default, and shown anyway with a snowmaking tool
-        /// in hand or the Pipe pressure info layer), each its own map layer. The gun models and pump houses always show.
+        /// in hand or Analysis › Snowmaking open), each its own map layer. The gun models and pump houses always show.
+        /// (Bug Bash 2 BB123 part 2: the Pipe pressure info layer left for the tab's three maps.)
         /// </summary>
-        public const string SnowGuns = "snowguns", SnowPipes = "snowpipes", Pressure = "pressure";
+        public const string SnowGuns = "snowguns", SnowPipes = "snowpipes";
 
         /// <summary>What recolours the ground: nothing, one info layer, or the developer's cover map. The shader reads the number.</summary>
-        public enum InfoView { None = 0, CoverMap = 1, SlopeAngle = 2, Exposure = 3, SnowDepth = 4, Network = 5, Traffic = 6, SnowConditions = 9, Pressure = 10 }
+        public enum InfoView { None = 0, CoverMap = 1, SlopeAngle = 2, Exposure = 3, SnowDepth = 4, Network = 5, Traffic = 6, SnowConditions = 9 }
 
         public const string ApplyMarkerName = "MountainPlanner.Layers.Apply";
         /// <summary>Wraps every layer change: one sample in the frame of a switch, none otherwise.</summary>
@@ -46,11 +47,15 @@ namespace MountainPlanner.Presentation
 
         public bool SnowOn { get; private set; } = true;
         public bool TreesOn { get; private set; } = true;
-        /// <summary>The Lifts layer (task 09, LT7): the viewer reads it each frame and shows or hides every lift.</summary>
+        /// <summary>The Lifts layer (task 09, LT7): the viewer reads it each frame and shows or hides the lifts' map lines and
+        /// names (Bug Bash 2 BB127, owner 2026-12-16: the lifts themselves always draw).</summary>
         public bool LiftsOn { get; private set; } = true;
         public bool TrailsOn { get; private set; } = true;
         public bool SnowGunsOn { get; private set; } = true;
         public bool SnowPipesOn { get; private set; }
+        /// <summary>Whether the guns' pins and the network show: the player's rows, or Analysis › Snowmaking locking them on.</summary>
+        public bool SnowGunsShown => SnowGunsOn || SnowViewOn;
+        public bool SnowPipesShown => SnowPipesOn || SnowViewOn;
         public bool ContoursOn { get; private set; }
         /// <summary>
         /// The Network view (task P3-10): while Analysis › Network is open the ground is a dark grey relief and the trees are
@@ -58,9 +63,17 @@ namespace MountainPlanner.Presentation
         /// what the player had.
         /// </summary>
         public bool NetworkViewOn { get; private set; }
+        /// <summary>
+        /// Bug Bash 2 BB123 part 2 (owner 2026-12-16): while Analysis › Snowmaking is open the ground is locked at Snow depth
+        /// and the snow guns and pipes show, whatever the rows say. Like the Network view it overrides without changing the
+        /// player's layers, so closing the tab puts back what they had.
+        /// </summary>
+        public bool SnowViewOn { get; private set; }
         public InfoView Info { get; private set; }
+        /// <summary>What the ground shows now: the Network view's relief, Snow depth under the Snowmaking tab, else the info layer.</summary>
+        public InfoView Shown => NetworkViewOn ? InfoView.Network : SnowViewOn ? InfoView.SnowDepth : Info;
         /// <summary>The ground is the dark relief: the Network view, or the Traffic layer (the shaders draw any view past 4.5 so).</summary>
-        public bool ReliefOn => NetworkViewOn || Info == InfoView.Traffic;
+        public bool ReliefOn => NetworkViewOn || Shown == InfoView.Traffic;
         public bool CoverMapOn => Info == InfoView.CoverMap;
         /// <summary>The info layer that's on, as its id, or null (none, or the developer's cover map).</summary>
         public string InfoLayerId => Info switch
@@ -70,7 +83,6 @@ namespace MountainPlanner.Presentation
             InfoView.SnowDepth => SnowDepth,
             InfoView.SnowConditions => SnowConditions,
             InfoView.Traffic => Traffic,
-            InfoView.Pressure => Pressure,
             _ => null,
         };
         /// <summary>The F1 panel's tree-snow switch (bare evergreens under a snowy ground); the Snow layer still wins.</summary>
@@ -83,7 +95,7 @@ namespace MountainPlanner.Presentation
         /// <summary>The map layers, in the HUD's order.</summary>
         public static readonly string[] MapIds = { Snow, Trees, Lifts, Trails, SnowGuns, SnowPipes };
         /// <summary>The info layers, in the HUD's order.</summary>
-        public static readonly string[] InfoIds = { SlopeAngle, Exposure, SnowDepth, SnowConditions, Traffic, Pressure, Contours };
+        public static readonly string[] InfoIds = { SlopeAngle, Exposure, SnowDepth, SnowConditions, Traffic, Contours };
 
         /// <summary>Whether a layer can be switched in this version (Snow conditions since task 4.07 PR A2).</summary>
         public static bool IsSwitchable(string id) => id == Snow || id == Trees || id == Lifts || id == Trails || id == SnowGuns || id == SnowPipes || id == Contours || id == CoverMap || ViewOf(id) != InfoView.None;
@@ -99,7 +111,6 @@ namespace MountainPlanner.Presentation
             SnowConditions => InfoView.SnowConditions,
             CoverMap => InfoView.CoverMap,
             Traffic => InfoView.Traffic,
-            Pressure => InfoView.Pressure,
             _ => InfoView.None,
         };
 
@@ -173,6 +184,17 @@ namespace MountainPlanner.Presentation
 
         public bool Toggle(string id) => Set(id, !IsOn(id));
 
+        /// <summary>Whether a layer shows now: <see cref="IsOn"/>, except what Analysis › Snowmaking locks (BB123 part 2).</summary>
+        public bool IsShown(string id)
+        {
+            if (!SnowViewOn) return IsOn(id);
+            if (id == SnowGuns || id == SnowPipes) return true;
+            return IsExclusive(id) ? ViewOf(id) == Shown : IsOn(id);
+        }
+
+        /// <summary>The info layer the ground shows now, as its id (Snow depth under Analysis › Snowmaking), or null.</summary>
+        public string ShownLayerId => SnowViewOn ? SnowDepth : InfoLayerId;
+
         public void SetTreeSnow(bool on)
         {
             TreeSnowOn = on;
@@ -184,6 +206,14 @@ namespace MountainPlanner.Presentation
         {
             if (NetworkViewOn == on) return;
             NetworkViewOn = on;
+            Apply();
+        }
+
+        /// <summary>Analysis › Snowmaking open or closed (BB123 part 2): a shader value; the player's layers are left alone.</summary>
+        public void SetSnowView(bool on)
+        {
+            if (SnowViewOn == on) return;
+            SnowViewOn = on;
             Apply();
         }
 
@@ -215,8 +245,8 @@ namespace MountainPlanner.Presentation
                 float snow = SnowOn ? 1 : 0;
                 _ground?.SetSnow(SnowOn);
                 if (_states != null) _states.SnowShown = SnowOn;
-                _ground?.SetOverlay(Info == InfoView.CoverMap && !ReliefOn);
-                Shader.SetGlobalFloat(InfoViewId, NetworkViewOn ? (float)InfoView.Network : Info == InfoView.CoverMap || Info == InfoView.Pressure ? 0 : (float)Info);   // 4.15: pressure colours the pipes, not the ground
+                _ground?.SetOverlay(Shown == InfoView.CoverMap && !ReliefOn);
+                Shader.SetGlobalFloat(InfoViewId, Shown == InfoView.CoverMap ? 0 : (float)Shown);
                 Shader.SetGlobalFloat(ContoursId, ContoursOn ? 1 : 0);
                 ApplyUnits(DisplayUnits.Current);
                 if (_edge != null) _edge.SetFloat(SnowOnId, snow);

@@ -406,5 +406,38 @@ namespace MountainPlanner.Tests
             Assert.That(m.Outlook, Is.False);
             Assert.That(m.Budget, Does.StartWith("Tonight's plan"));
         }
+
+        /// <summary>
+        /// Bug Bash 2 BB126: the worker grooms painted runs, and a player's trail can hold only part of one (a trail cut
+        /// in two, a stretch given to another trail). Every trail holding part of a run is told what the run got, its
+        /// hours shared out by length; before, only the trail on the run's middle was.
+        /// </summary>
+        [Test]
+        public void BB126_ARunCountsForEveryTrailThatHoldsPartOfIt()
+        {
+            var v = Night();
+            Set(v, 5, GroomRowState.None, GroomJob.None, 0, -1, -1, 0);   // Foxtrot has no run of its own tonight
+            v.WarningCount = 1;
+            // Alpha's run (k 0, tilled 5 PM to 7 PM, 120 min) is cut: Alpha keeps the upper 3/4, Foxtrot holds the lower 1/4.
+            var shares = new List<GroomShare[]> { GroomShare.Of(new[] { (0, 3000L), (5, 1000L) }), null, null, null, null, null };
+            var before = Build(v);
+            Assert.That(before.RowOf(105).Tonight, Is.False, "the fault: the part off the run's middle was told nothing");
+            var m = GroomingTabModel.Build(v, 6, Trails(), RowOfK, GroomCrews.AllAuto, new HashSet<string>(), false, 18 * 3600, null, shares);
+            var alpha = m.RowOf(100);
+            var fox = m.RowOf(105);
+            Assert.That(fox.Tonight, Is.True, "the cut-off part is groomed with its run");
+            Assert.That(fox.What, Is.EqualTo(alpha.What).And.Not.Empty, "and says what its run says");
+            Assert.That(fox.Hours, Is.Not.Empty);
+            Assert.That(m.RowOf(101).What, Is.EqualTo(before.RowOf(101).What), "a trail with no share list is as before");
+            // One block on the strip, as before: the task is the run's, drawn once.
+            Assert.That(m.Lanes.Sum(l => l.Blocks.Count(b => b.Row == 100 || b.Row == 105)), Is.EqualTo(before.Lanes.Sum(l => l.Blocks.Count(b => b.Row == 100))));
+
+            // The shares of a run add to the whole, one a trail, however its segments are listed.
+            var of = GroomShare.Of(new[] { (2, 1000L), (7, 1000L), (2, 1000L) });
+            Assert.That(of.Length, Is.EqualTo(2));
+            Assert.That(of.Sum(x => x.Permille), Is.EqualTo(1000));
+            Assert.That(of.Single(x => x.Row == 2).Permille, Is.EqualTo(667));
+            Assert.That(GroomShare.Of(new (int, long)[0]), Is.Null);
+        }
     }
 }

@@ -29,7 +29,7 @@ namespace MountainPlanner.App
         /// SI-21: the trail facts for one network build, taken from the ratings the trail layer has already worked out.
         /// It is made on the main thread (the ratings are the layer's) and then only read, on the network task.
         /// </summary>
-        sealed class TrailFacts : INetworkFacts
+        sealed class TrailFacts : INetworkFacts, ITrailUnits
         {
             readonly Dictionary<ulong, Entry> _byTrail;
             /// <summary>SN-20 v4: the sections the graph was built over, and the document whose switches apply.</summary>
@@ -88,6 +88,10 @@ namespace MountainPlanner.App
             /// them (<see cref="SetTrailSwitch.OnlySwitchesDiffer"/>): the sections still map every piece to its trail.
             /// </summary>
             public TrailFacts WithSwitchesOf(DesignDocument doc) => new TrailFacts(this, doc);
+
+            /// <summary>BB126: the player's trail on this piece of a run (the simulation's trail).</summary>
+            public bool UnitOf(ulong runId, int startMm, int endMm, out ulong unitId, out int unitStartMm) =>
+                TrailUnits.UnitOf(_sections, new TrailId(runId), startMm, endMm, out unitId, out unitStartMm);
 
             public bool TrailSegment(ulong trailId, int startMm, int endMm, out TrailEdgeFacts facts)
             {
@@ -183,6 +187,9 @@ namespace MountainPlanner.App
                 // Task 4.07 B2: every segment of the run counts for the player's trail that holds it, by its length (a shaped
                 // trail may cover part of a run, or several; a run's first segment alone gave a split trail's lower part the
                 // upper's words). With no sections yet, the run's own id is the best key there is.
+                // BB126: the simulation's trail is the player's trail: one row, whole.
+                var unit = SimTrail(run);
+                if (unit != null) { AddLine(unit.Id.Value, word, pop, label, walk, cover, rating, snow, 1, grass); continue; }
                 var segs = sections?.SegmentsOf(new TrailId(run));
                 if (segs == null || segs.Count == 0)
                 {

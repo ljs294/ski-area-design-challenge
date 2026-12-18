@@ -34,17 +34,18 @@ namespace MountainPlanner.Simulation
             var byId = new Dictionary<ulong, Trail>();
             foreach (var t in doc.Trails) if (t.Stage == WorkStage.Built) byId[t.Id.Value] = t;
             // Each trail's edges, by where they start along it.
-            var edges = new List<(int start, int edge)>[net.TrailIds.Length];
-            for (int e = 0; e < net.EdgeTrail.Length; e++)
+            // BB126: the geometry is laid per painted run; the cells are then handed to the player's trails (below).
+            var edges = new List<(int start, int edge)>[net.RunIds.Length];
+            for (int e = 0; e < net.EdgeRun.Length; e++)
             {
-                int ti = net.EdgeTrail[e];
+                int ti = net.EdgeRun[e];
                 if (ti < 0 || ti >= edges.Length) continue;
                 (edges[ti] ??= new List<(int, int)>()).Add((e < net.EdgeStartMm.Length ? net.EdgeStartMm[e] : 0, e));
             }
             var inputs = new List<TrailSnowInput>();
-            for (int ti = 0; ti < net.TrailIds.Length; ti++)
+            for (int ti = 0; ti < net.RunIds.Length; ti++)
             {
-                if (!byId.TryGetValue(net.TrailIds[ti], out var trail) || trail.Shape.IsEmpty || edges[ti] == null) continue;
+                if (!byId.TryGetValue(net.RunIds[ti], out var trail) || trail.Shape.IsEmpty || edges[ti] == null) continue;
                 int length = Math.Max(1, lengthMm(trail));
                 int samples = length / SampleMm + 2;
                 var xs = new int[samples]; var ys = new int[samples];
@@ -70,7 +71,38 @@ namespace MountainPlanner.Simulation
                     Graded = trail.Settings.Grading == TrailGrading.Graded,
                 });
             }
-            return TrailSnowLayout.Build(gridWidth, gridHeight, originXMm, originYMm, inputs, fineCellCap, net.ShapeHash, aprons);
+            var byRun = TrailSnowLayout.Build(gridWidth, gridHeight, originXMm, originYMm, inputs, fineCellCap, net.TrailHash, aprons);
+            if (net.TrailHash == net.ShapeHash) return byRun;     // every run is its own trail: as it always was
+
+            // The player's trails, in the network's order: each takes its main run's kind, grading and width.
+            var unitIndex = new int[net.TrailIds.Length];
+            var ids = new List<ulong>(); var mains = new List<ulong>(); var heads = new List<ulong>(); var never = new List<bool>(); var graded = new List<bool>(); var widths = new List<int>();
+            var firstEdge = new int[net.TrailIds.Length];
+            for (int u = 0; u < firstEdge.Length; u++) firstEdge[u] = -1;
+            for (int e = 0; e < net.EdgeTrail.Length; e++)
+            {
+                int u = net.EdgeTrail[e];
+                if (u >= 0 && (firstEdge[u] < 0 || net.EdgeTrailStartMm[e] < net.EdgeTrailStartMm[firstEdge[u]])) firstEdge[u] = e;
+            }
+            for (int u = 0; u < net.TrailIds.Length; u++)
+            {
+                unitIndex[u] = -1;
+                if (firstEdge[u] < 0 || !byId.TryGetValue(net.TrailMainRun[u], out var main) || main.Shape.IsEmpty) continue;
+                unitIndex[u] = ids.Count;
+                ids.Add(net.TrailIds[u]); mains.Add(net.TrailMainRun[u]); heads.Add(net.TrailHeadRun[u]);
+                never.Add(main.Settings.Kind != TrailKind.Run);
+                graded.Add(main.Settings.Grading == TrailGrading.Graded);
+                int widthCm = net.EdgeWidthCm[firstEdge[u]];
+                widths.Add(widthCm > 0 ? widthCm * 10 : 30_480);
+            }
+            var edgeUnit = new int[net.EdgeTrail.Length]; var shift = new int[net.EdgeTrail.Length];
+            for (int e = 0; e < edgeUnit.Length; e++)
+            {
+                int u = net.EdgeTrail[e];
+                edgeUnit[e] = u < 0 ? -1 : unitIndex[u];
+                shift[e] = u < 0 ? 0 : net.EdgeTrailStartMm[e] - net.EdgeStartMm[e];
+            }
+            return byRun.ByUnits(ids.ToArray(), mains.ToArray(), heads.ToArray(), never.ToArray(), graded.ToArray(), widths.ToArray(), edgeUnit, shift, net.TrailHash);
         }
 
         /// <summary>8 m cells of margin the aprons keep round each gun's landing patch: as far as a whale may slump (SN-27 v3).</summary>

@@ -117,9 +117,23 @@ namespace MountainPlanner.App.Edits
             if (History.Loads != _loads) Prime();   // a loaded save: learn its design again
             else Earthwork.Follow(snapshot.Document, snapshot.Terrain);   // undo and redo put back the state those edits had (task P3-11)
             ClearPreview();
-            Pipeline.TreeLanes = LiftLanes.Of(snapshot.Document, Earthwork.Site, Earthwork.SettledLanes);
+            // BB104: an edit that leaves the ground, the lifts and the settled lanes the very same (a snow gun, a hydrant)
+            // has no lanes to work out again and no ground to lay: the pipeline isn't asked, so nothing waits on it.
+            var lifts = snapshot.Document.Lifts;
+            var settled = Earthwork.SettledLanes;
+            if (ReferenceEquals(snapshot.Terrain, _laidTerrain) && ReferenceEquals(lifts, _laidLifts) && ReferenceEquals(settled, _laidSettled)
+                && _laidLoads == History.Loads) return;
+            _laidTerrain = snapshot.Terrain;
+            _laidLifts = lifts;
+            _laidSettled = settled;
+            _laidLoads = History.Loads;
+            Pipeline.TreeLanes = LiftLanes.Of(snapshot.Document, Earthwork.Site, settled);
             Applying = Pipeline.ApplyAsync(snapshot.Terrain);
         }
+
+        TerrainEdits _laidTerrain;
+        object _laidLifts, _laidSettled;
+        int _laidLoads = -1;
 
         /// <summary>The fall line at a local point: the downhill direction on the edited ground (x east, z north).</summary>
         public Vector2 Downhill(float x, float z)
@@ -160,7 +174,11 @@ namespace MountainPlanner.App.Edits
         /// Lays edits that aren't the history's over the mountain (task 15: a terrain brush's pending strokes, or the
         /// committed ground again on cancel). The history's next change lays its own edits as usual.
         /// </summary>
-        public void Show(TerrainEdits edits) => Applying = Pipeline.ApplyAsync(edits);
+        public void Show(TerrainEdits edits)
+        {
+            _laidTerrain = null;   // BB104: the mountain shows other ground than the history's now
+            Applying = Pipeline.ApplyAsync(edits);
+        }
 
         /// <summary>
         /// Shows a brush session's ground with <paramref name="clearing"/>'s trees out, leaving the committed ground as it is
@@ -212,6 +230,7 @@ namespace MountainPlanner.App.Edits
                 fresh.Prime(DesignDocument.Empty(doc.Seed), TerrainEdits.Empty);
                 return fresh.Rebuild(doc, TerrainEdits.Empty).Edits;
             });
+            _laidTerrain = null;   // BB104: as Show
             Applying = work.ContinueWith(t => Pipeline.ApplyAsync(t.Result), TaskScheduler.FromCurrentSynchronizationContext()).Unwrap();
             UnityEngine.Debug.Log($"[TerrainEdits] regrading {doc.Trails.Count} trails with this build's rules (display only)");
         }

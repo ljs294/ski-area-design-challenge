@@ -142,6 +142,42 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
+        public void BB123_WithDotsEveryGunIsADotAndTheHoveredOneItsPin()
+        {
+            var ok = new GunStatus(GunLight.Green, false);
+            var shortOf = new GunStatus(GunLight.Yellow, true);
+            _view.Set(new[] { At(1, 400, ok) });
+            Build();
+            int pin = SnowGunIconsView.CellOf(SnowGunIconsView.Symbol.Stick, GunLight.Green, false, false);
+            Assert.That(_view.CellAt(0), Is.EqualTo(pin), "Pins: the look as it was");
+            _view.Dots = true;
+            Build();
+            Assert.That(_view.Quads, Is.EqualTo(1));
+            Assert.That(_view.CellAt(0), Is.EqualTo(SnowGunIconsView.DotCellOf(GunLight.Green)), "Dots: a dot up close too");
+            _view.Hover(1);
+            Build();
+            Assert.That(_view.CellAt(0), Is.EqualTo(SnowGunIconsView.CellOf(SnowGunIconsView.Symbol.Stick, GunLight.Green, false, true)), "the gun under the pointer is its whole pin");
+            _view.Hover(0);
+            _view.Set(new[] { At(1, 400, shortOf) });
+            Build();
+            Assert.That(_view.CellAt(0), Is.EqualTo(SnowGunIconsView.AlertDotCellOf(GunLight.Yellow)), "a supply problem keeps its \"!\" on the dot");
+            Assert.That(SnowGunIconsView.AlertDotCellOf(GunLight.Red), Is.LessThan(SnowGunIconsView.Columns * SnowGunIconsView.Rows), "the three \"!\" dots fit the atlas");
+            Assert.That(SnowGunIconsView.AlertDotCellOf(GunLight.Green), Is.GreaterThan(SnowGunIconsView.DotCellOf(GunLight.Red)));
+            _view.Set(new[] { At(1, 40, ok) });
+            Build();
+            Assert.That(_view.Quads, Is.Zero, "close in the model still takes over");
+            // The pointer's reach is the pin's, so a 7 px dot is no harder to hit.
+            _view.Set(new[] { At(7, 400, ok) });
+            Build();
+            var centre = new Vector2(_cam.pixelWidth / 2f, _cam.pixelHeight / 2f);
+            var s = _cam.WorldToScreenPoint(new Vector3(0, 0, 400));
+            Assert.That(_view.IconAt(_cam, new Vector2(s.x + SnowGunIconsView.PinPixels * 0.5f - 1, s.y), 0), Is.EqualTo(7UL));
+            _view.Dots = false;
+            Build();
+            Assert.That(_view.CellAt(0), Is.EqualTo(pin), "back to Pins at once");
+        }
+
+        [Test]
         public void TheIconUnderThePointerPicksAndAHoveredOneStaysMarkedCloseIn()
         {
             var ok = new GunStatus(GunLight.Green, false);
@@ -208,6 +244,86 @@ namespace MountainPlanner.Tests
                 net.Occlude = false;
                 Draw();
                 Assert.That(net.VertexCount, Is.EqualTo(whole), "the capture's comparison: nothing hidden");
+            }
+            finally { net.Dispose(); }
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB104: a gun placed (a new set of pins, the camera still) tests only its own pin against the ground,
+        /// and the pins that were there keep their answers; the same pins again, or one whose top the snow lifted a little,
+        /// test nothing. Before, every set tested every pin again (each click, each solve, and once a second).
+        /// </summary>
+        [Test]
+        public void BB104_ANewSetOfPinsTestsOnlyTheNewOnesAgainstTheGround()
+        {
+            var ok = new GunStatus(GunLight.Green, false);
+            _view.Sight = (eye, at) => at.z > 450;
+            _view.Set(new[] { At(7, 400, ok), At(8, 500, ok) });
+            Build();
+            Assert.That(_view.SightTests, Is.EqualTo(2), "the camera moved: both pins");
+            Assert.That(_view.Quads, Is.EqualTo(1));
+
+            _view.Set(new[] { At(7, 400, ok), At(8, 500, ok), At(9, 420, ok), At(10, 600, ok) });
+            _view.Follow(_cam);
+            Assert.That(_view.SightTests, Is.EqualTo(4), "two new pins, two tests");
+            Assert.That(_view.Quads, Is.EqualTo(2), "the near new pin shows, the far one and the old hidden one don't");
+
+            _view.Set(new[] { At(7, 400, ok), At(8, 500, ok), At(9, 420, ok), At(10, 600, ok) });
+            _view.Follow(_cam);
+            var lifted = At(9, 420, ok);
+            lifted.Top += Vector3.up * 0.1f;   // 4 in of new snow under the gun
+            _view.Set(new[] { At(7, 400, ok), At(8, 500, ok), lifted, At(10, 600, ok) });
+            _view.Follow(_cam);
+            Assert.That(_view.SightTests, Is.EqualTo(4), "the same pins, and one the snow lifted a little: nothing tested");
+
+            _view.Set(new[] { At(7, 400, ok), At(8, 500, ok), At(9, 480, ok), At(10, 600, ok) });   // a gun moved 60 m
+            _view.Follow(_cam);
+            Assert.That(_view.SightTests, Is.EqualTo(5), "a pin that moved is tested where it stands now");
+            Assert.That(_view.Quads, Is.EqualTo(1), "and it went behind the ground");
+
+            _view.Set(new[] { At(8, 500, ok), At(9, 480, ok) });   // two guns removed
+            _view.Follow(_cam);
+            Assert.That(_view.SightTests, Is.EqualTo(5), "pins removed: the rest keep their answers");
+            Assert.That(_view.Quads, Is.Zero);
+            Build();
+            Assert.That(_view.SightTests, Is.EqualTo(7), "the camera moved: every pin again");
+        }
+
+        /// <summary>BB104: the same for the pipe map: a hydrant added tests its own mark, a new solve of the same network
+        /// (the same points again) nothing.</summary>
+        [Test]
+        public void BB104_ANewNetworkTestsOnlyItsNewSitesAgainstTheGround()
+        {
+            var net = new SnowNetworkView(null) { Visible = true };
+            try
+            {
+                SnowNetworkView.Pipe Pipe() => new SnowNetworkView.Pipe
+                {
+                    Id = 1, DiameterIn = 8,
+                    Points = new[] { new Vector3(0, -3, 300), new Vector3(0, -3, 400), new Vector3(0, -3, 500), new Vector3(0, -3, 600) },
+                };
+                SnowNetworkView.Mark Hydrant(ulong id, float z) => new SnowNetworkView.Mark { Id = id, Kind = SnowNetworkView.MarkKind.Hydrant, At = new Vector3(5, -3, z) };
+                net.Sight = (eye, at) => at.z > 450;
+                net.Set(new[] { Pipe() }, new[] { Hydrant(2, 350) });
+                _cam.transform.position += Vector3.up * 1e-4f;
+                net.Follow(_cam);
+                Assert.That(net.SightTests, Is.EqualTo(5), "the camera moved: the pipe's four sites and the hydrant");
+                int before = net.VertexCount;
+
+                net.Set(new[] { Pipe() }, new[] { Hydrant(2, 350), Hydrant(3, 380), Hydrant(4, 550) });
+                net.Follow(_cam);
+                Assert.That(net.SightTests, Is.EqualTo(7), "two hydrants added, two tests");
+                int withNear = net.VertexCount;
+                Assert.That(withNear, Is.GreaterThan(before), "the near one shows");
+
+                net.Set(new[] { Pipe() }, new[] { Hydrant(2, 350), Hydrant(3, 380), Hydrant(4, 550) });   // a new solve
+                net.Follow(_cam);
+                Assert.That(net.SightTests, Is.EqualTo(7), "the same network again: nothing tested");
+                Assert.That(net.VertexCount, Is.EqualTo(withNear), "and the far hydrant and the pipe's far end stay hidden");
+
+                net.Light(new[] { new SnowId(2) });
+                net.Follow(_cam);
+                Assert.That(net.SightTests, Is.EqualTo(7), "lighting a part tests nothing");
             }
             finally { net.Dispose(); }
         }

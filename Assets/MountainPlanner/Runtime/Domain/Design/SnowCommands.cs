@@ -125,11 +125,13 @@ namespace MountainPlanner.Domain.Design
         {
             SnowId best = SnowId.None;
             long bestD = long.MaxValue;
+            long reach = (long)SnowRules.HoseMm * SnowRules.HoseMm;
             foreach (var n in net.Nodes)
             {
-                if (n.Kind != SnowNodeKind.Hydrant || taken.Contains(n.Id) || net.GunOn(n.Id) != null) continue;
+                if (n.Kind != SnowNodeKind.Hydrant) continue;
                 long d = n.At.DistanceSquared(at);
-                if (d > (long)SnowRules.HoseMm * SnowRules.HoseMm || d >= bestD) continue;
+                if (d > reach || d >= bestD) continue;   // the distance first: it rules out nearly every hydrant
+                if (taken.Contains(n.Id) || net.GunOn(n.Id) != null) continue;
                 bestD = d;
                 best = n.Id;
             }
@@ -138,7 +140,8 @@ namespace MountainPlanner.Domain.Design
 
         public static CommandResult Finish(DesignDocument doc, SnowNetwork net, IdMint mint, List<ulong> created, Func<DesignDocument, string, CommandResult> invalid)
         {
-            if (SnowRules.NetworkProblem(net) is string p) return invalid(doc, p);
+            // BB104: the document's own network holds the rules already, so only what this command changed is checked.
+            if (SnowRules.NetworkProblem(net, null, doc.Snow) is string p) return invalid(doc, p);
             return CommandResult.Accept(doc.WithSnow(net).WithOrdinal(mint.NextOrdinal), created);
         }
     }
@@ -396,6 +399,8 @@ namespace MountainPlanner.Domain.Design
             var taken = new HashSet<SnowId>();
             for (int i = 0; i < Points.Count; i++)
             {
+                // BB105: never two on one spot (the network as it grows, so the new guns keep off one another too).
+                if (SnowRules.GunTooClose(net, Points[i])) return Invalid(doc, SnowRules.GunTooCloseText);
                 var h = SnowEdit.NearestFreeHydrant(net, Points[i], taken);
                 if (!h.IsNone) taken.Add(h);
                 int aim = Aims != null && i < Aims.Count ? ((Aims[i] % 36000) + 36000) % 36000 : 0;
@@ -408,7 +413,8 @@ namespace MountainPlanner.Domain.Design
 
         /// <summary>
         /// "Fill hydrants": a gun beside every free hydrant on a pipe, set off the pipe by <paramref name="offsetMm"/> on its
-        /// left (looking along the route), aimed across it. The points for <see cref="AddSnowGuns"/>.
+        /// left (looking along the route), aimed across it. The points for <see cref="AddSnowGuns"/>. A hydrant whose gun
+        /// would stand on another gun (BB105: one already there, or its neighbour's on a tight bend) is left free.
         /// </summary>
         public static void FillPoints(SnowNetwork net, SnowId pipe, int offsetMm, List<PointMm> points, List<int> aims)
         {
@@ -424,7 +430,13 @@ namespace MountainPlanner.Domain.Design
                 double dx = b.X - a.X, dy = b.Y - a.Y, len = Math.Sqrt(dx * dx + dy * dy);
                 if (len <= 0) continue;
                 double lx = -dy / len, ly = dx / len;
-                points.Add(new PointMm((int)Math.Round(t.At.X + lx * offsetMm), (int)Math.Round(t.At.Y + ly * offsetMm)));
+                var at = new PointMm((int)Math.Round(t.At.X + lx * offsetMm), (int)Math.Round(t.At.Y + ly * offsetMm));
+                if (SnowRules.GunTooClose(net, at)) continue;
+                bool crowded = false;
+                long reach = (long)SnowRules.GunSpacingMm * SnowRules.GunSpacingMm;
+                for (int k = 0; k < points.Count && !crowded; k++) crowded = points[k].DistanceSquared(at) < reach;
+                if (crowded) continue;
+                points.Add(at);
                 double yaw = Math.Atan2(-lx, -ly) * 180.0 / Math.PI;   // facing back across the pipe
                 aims.Add((int)Math.Round(((yaw % 360) + 360) % 360 * 100) % 36000);
             }
@@ -611,7 +623,9 @@ namespace MountainPlanner.Domain.Design
             {
                 var n = net.FindNode(end);
                 if (n == null || n.IsTap || n.Kind == SnowNodeKind.House || net.PipesAt(end).Count > 0) continue;
-                net = net.Without(end);
+                // BB105: a hydrant at the line's free end lets its gun go first (the removal was refused: the gun hung on
+                // "a hydrant that isn't there").
+                net = Disconnect(net, end).Without(end);
             }
             return net;
         }

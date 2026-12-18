@@ -272,9 +272,7 @@ namespace MountainPlanner.App
             for (int k = 0; k < s.TrailCount; k++)
             {
                 string name = "?";
-                if (doc != null)
-                    foreach (var t in doc.Trails)
-                        if (t.Id.Value == s.TrailIds[k]) { name = t.Name; break; }
+                if (doc != null) name = SimTrailName(s.TrailIds[k]) ?? name;
                 var label = s.TrailLabelAt(k);
                 line.Append(System.Environment.NewLine).Append("  ").Append(name).Append(": ").Append(label == TrailSnowLabel.None ? "no snow squares" : label.ToString());
                 if (s.TrailWalkFtAt(k) > 0) line.Append($" · walk {s.TrailWalkFtAt(k)} ft");

@@ -164,6 +164,90 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(a.ResortWaterLedger.PumpedIn, Is.GreaterThan(0));
         }
 
+        /// <summary>
+        /// Bug Bash 2 BB112: the screen compiles the network again whenever the ground or the water moves, and that often
+        /// comes out the same network. The worker rightly changes nothing for it, but the screen waits for an answer on the
+        /// network it sent (it matches answers to networks by object): the answer has to move onto the one sent last, or
+        /// every card says "solving…" until the next real change.
+        /// </summary>
+        [Test]
+        public void BB112_TheSameNetworkSentAgainTakesTheAnswerWithIt()
+        {
+            var w = World();
+            w.ApplyNow(SimCommand.Of(SimCommandKind.CheckNetwork, 1));
+            var first = OneGun(GunOverride.On);
+            Send(w, first);
+            Ticks(w, P.SolveLatencyTicks);
+            var before = w.SnowSolution;
+            Assert.That(before, Is.Not.Null);
+            Assert.That(before.Graph, Is.SameAs(first.Graph));
+            ulong state = w.Hash();
+
+            var again = OneGun(GunOverride.On);   // compiled again: another object, the same network
+            Assert.That(again.Hash, Is.EqualTo(first.Hash));
+            Assert.That(again.Graph, Is.Not.SameAs(first.Graph));
+            Send(w, again);
+            var after = w.SnowSolution;
+            Assert.That(after, Is.Not.Null, "the answer stays");
+            Assert.That(after.Graph, Is.SameAs(again.Graph), "on the network sent last");
+            Assert.That(w.SnowCheckSolution.Graph, Is.SameAs(again.Graph), "the Check network answer too");
+            Assert.That((after.Tick, after.GunPsi[0], after.GunStates[0]), Is.EqualTo((before.Tick, before.GunPsi[0], before.GunStates[0])), "the same answer, not a new solve");
+            Assert.That(w.Hash(), Is.EqualTo(state), "and nothing the clock keeps has moved");
+            var snap = new SimSnapshot(P);
+            w.Write(snap);
+            Assert.That(snap.SnowSolvePending, Is.False, "no solve is asked for");
+            Assert.That(snap.Snowmaking.Graph, Is.SameAs(again.Graph));
+
+            // The next solves answer on it too: the screen's, and the hour's.
+            w.ApplyNow(SimCommand.Of(SimCommandKind.CheckNetwork, 0));
+            w.ApplyNow(SimCommand.Of(SimCommandKind.CheckNetwork, 1));
+            Ticks(w, P.SolveLatencyTicks);
+            Assert.That(w.SnowSolution.Graph, Is.SameAs(again.Graph));
+            Assert.That(w.SnowSolution.Tick, Is.GreaterThan(before.Tick));
+            long screen = w.SnowSolution.Tick;
+            SeasonRunner.Run(w, null, (w.FaceMs / Hour + 1) * Hour, null);   // to the next face hour: its solve, or its ask for one
+            Ticks(w, P.SolveLatencyTicks);
+            Assert.That(w.SnowSolution.Tick, Is.GreaterThan(screen));
+            Assert.That(w.SnowSolution.Graph, Is.SameAs(again.Graph), "the hour step's answer");
+        }
+
+        /// <summary>
+        /// BB112, the order a pump's removal gives (found by the scripted run: the first fix stopped the simulation here):
+        /// a new network arrives, and the same one compiled again arrives before the first has been solved. The answer on
+        /// screen is still the old network's and stays that; the solve then lands on the network sent last.
+        /// </summary>
+        [Test]
+        public void BB112_TheSameNetworkSentAgainBeforeItsSolveLandsOnTheLastOne()
+        {
+            var w = World();
+            var old = OneGun(GunOverride.On);
+            Send(w, old);
+            Ticks(w, P.SolveLatencyTicks);
+            Assert.That(w.SnowSolution.Graph, Is.SameAs(old.Graph));
+
+            var next = Fill();                 // another network: more nodes, no gun
+            Assert.That(next.Hash, Is.Not.EqualTo(old.Hash));
+            Send(w, next);
+            var again = Fill();                // and the same one compiled again, before its solve
+            Assert.That(again.Hash, Is.EqualTo(next.Hash));
+            Assert.DoesNotThrow(() => Send(w, again));
+            Assert.That(w.SnowSolution.Graph, Is.SameAs(old.Graph), "the last answer shows until the solve lands");
+            var snap = new SimSnapshot(P);
+            w.Write(snap);
+            Assert.That(snap.SnowSolvePending, Is.True, "the solve asked for is still on its way");
+            Ticks(w, P.SolveLatencyTicks);
+            Assert.That(w.SnowSolution.Graph, Is.SameAs(again.Graph), "and it lands on the network sent last");
+            Assert.That(w.SnowSolution.Solved, Is.True);
+
+            // Paused, the host solves at once: the same there.
+            var third = Fill();
+            Send(w, OneGun(GunOverride.Auto));
+            Send(w, next);
+            Send(w, third);
+            Assert.That(w.SolveSnowNow(), Is.True);
+            Assert.That(w.SnowSolution.Graph, Is.SameAs(third.Graph));
+        }
+
         [Test]
         public void ClearingTheNetworkStopsTheSolves()
         {

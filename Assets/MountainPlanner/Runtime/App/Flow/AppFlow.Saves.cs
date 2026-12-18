@@ -234,9 +234,26 @@ namespace MountainPlanner.App.Flow
                 "Keep playing", "Leave without saving", leave, error: false);
         }
 
+        /// <summary>A scripted run's end on a save's copy: quits without asking to save what the script changed.</summary>
+        internal void QuitScripted(int code)
+        {
+            _quitConfirmed = true;
+            Application.Quit(code);
+        }
+
+        /// <summary>
+        /// The quits that never ask "save before leaving?": one already confirmed (the answer to that question, a scripted
+        /// run's own end through <see cref="QuitScripted"/>, a capture, an update), the game started with <c>-batchmode</c>
+        /// (no window to ask in), and an unattended run stopping itself after it failed
+        /// (<see cref="Diagnostics.UnattendedRun.Quitting"/>: a scripted run on a save's copy that failed sat on the
+        /// question and held its GPU lane, found with Bug Bash 2 BB112's runs). Where the game runs is no reason: a quit
+        /// somebody asks for is always answered with the question while there are changes.
+        /// </summary>
+        internal static bool LeavesWithoutAsking(bool confirmed, bool batchMode, bool unattendedStop) => confirmed || batchMode || unattendedStop;
+
         bool WantsToQuit()
         {
-            if (_quitConfirmed || Application.isBatchMode) return true;
+            if (LeavesWithoutAsking(_quitConfirmed, Application.isBatchMode, Diagnostics.UnattendedRun.Quitting)) return true;
             var open = OpenDesign.Current;
             if (open == null || !open.Dirty || MountainViewer.TitleMode || MountainViewer.PreviewSnowWanted) return true;
             AskBeforeLeaving(() => { _quitConfirmed = true; Application.Quit(); });

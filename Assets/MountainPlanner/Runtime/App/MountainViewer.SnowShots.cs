@@ -191,14 +191,14 @@ namespace MountainPlanner.App
             _toolScripted = false;
             _tools.Close();
 
-            // 06: the Pipe pressure info layer.
+            // 06: Water pressure (Analysis › Snowmaking's map since Bug Bash 2 BB123 part 2).
             Hud.SetToolbox(false);
-            SetLayerForCapture(MapLayers.Pressure, true);
+            SetSnowMapForCapture(Presentation.Snowmaking.SnowMap.Pressure);   // BB123 part 2: the map lives in Analysis › Snowmaking
             yield return WaitSnowSolve();
             LookAt(lineMid, lineLen * 0.95f, Yaw(up) + 25, 55);   // the whole line: the colour falls with the climb
             LogSolve("06-pressure-layer");
             yield return Shot(dir, "06-pressure-layer");
-            SetLayerForCapture(MapLayers.Pressure, false);
+            SetSnowMapForCapture(Presentation.Snowmaking.SnowMap.None, open: false);
 
             // 07: Check: the problems by number, Show me and the fixes.
             Hud.SetToolbox(true);
@@ -232,12 +232,12 @@ namespace MountainPlanner.App
             _toolScripted = false;
             _tools.Close();
             Hud.SetToolbox(false);
-            SetLayerForCapture(MapLayers.Pressure, true);
+            SetSnowMapForCapture(Presentation.Snowmaking.SnowMap.Pressure);   // BB123 part 2: the map lives in Analysis › Snowmaking
             yield return WaitSnowSolve();
             LookAt(lineMid, lineLen * 0.95f, Yaw(up) + 25, 55);
             LogSolve("10-pressure-after-booster");
             yield return Shot(dir, "10-pressure-after-booster");
-            SetLayerForCapture(MapLayers.Pressure, false);
+            SetSnowMapForCapture(Presentation.Snowmaking.SnowMap.None, open: false);
 
             // 11: the lasso: the top half's guns selected, Auto / On / Off offered.
             Hud.SetToolbox(true);
@@ -281,15 +281,15 @@ namespace MountainPlanner.App
                 LogCard("13-gun-card-cut-off");
                 yield return Shot(dir, "13-gun-card-cut-off");
             }
-            // The line's card where it was clicked a quarter of the way up, over the pressure layer.
-            SetLayerForCapture(MapLayers.Pressure, true);
+            // The line's card where it was clicked a quarter of the way up, over the Water pressure map.
+            SetSnowMapForCapture(Presentation.Snowmaking.SnowMap.Pressure);   // BB123 part 2: the map lives in Analysis › Snowmaking
             _snowCardAtMm = SnowGeometry.Length(pipe.Route) * 0.25;
             ShowWaterCardFor(SnowCards.Key(pipe.Id));
             LookAt(Xz(SnowGeometry.At(pipe.Route, _snowCardAtMm)), 260, Yaw(up) + 25, 55);
             yield return SettleCard();
             LogCard("14-pipe-card");
             yield return Shot(dir, "14-pipe-card");
-            SetLayerForCapture(MapLayers.Pressure, false);
+            SetSnowMapForCapture(Presentation.Snowmaking.SnowMap.None, open: false);
             // The wrong-way booster's card, then its Flip button and the card after.
             var bad = net.Nodes.FirstOrDefault(n => n.Kind == SnowNodeKind.Pump && !n.Forward);
             if (bad != null)

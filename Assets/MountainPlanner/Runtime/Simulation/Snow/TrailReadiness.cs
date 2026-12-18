@@ -376,7 +376,7 @@ namespace MountainPlanner.Simulation
         {
             var L = _trailLayout;
             var net = _guestsNetwork;
-            bool edges = net != null && L.NetworkHash == net.ShapeHash;
+            bool edges = net != null && L.NetworkHash == net.TrailHash;
             int bands = Pacing.Bands;
             if (edges)
             {

@@ -30,6 +30,9 @@ namespace MountainPlanner.App
         // The player's trails for the tab, built again when the design, its trails or the snapshot's trails change.
         readonly List<GroomTrailInfo> _groomInfos = new List<GroomTrailInfo>();
         readonly List<int> _groomRowOfK = new List<int>();
+        // BB126: every player's trail holding part of each snapshot trail's run, by length (null: the row above alone).
+        readonly List<GroomShare[]> _groomSharesOfK = new List<GroomShare[]>();
+        readonly Dictionary<ulong, List<(int Row, long Mm)>> _groomHeld = new Dictionary<ulong, List<(int Row, long Mm)>>();
         readonly Dictionary<ulong, int> _groomInfoAt = new Dictionary<ulong, int>();
         // BB102: every run each player's trail holds part of (by the trail's id), so an order reaches them all.
         readonly Dictionary<ulong, HashSet<ulong>> _groomRunsOf = new Dictionary<ulong, HashSet<ulong>>();
@@ -95,7 +98,7 @@ namespace MountainPlanner.App
             if (sig != _groomTabSig || _groomTabModel == null)
             {
                 _groomTabSig = sig;
-                _groomTabModel = GroomingTabModel.Build(v, count, _groomInfos, _groomRowOfK, pins, Hud.GroomingDismissed, Hud.GroomingLastNight, second);
+                _groomTabModel = GroomingTabModel.Build(v, count, _groomInfos, _groomRowOfK, pins, Hud.GroomingDismissed, Hud.GroomingLastNight, second, null, _groomSharesOfK);
                 Hud.SetGrooming(_groomTabModel);
             }
             MorningGroomToast(v);
@@ -136,13 +139,16 @@ namespace MountainPlanner.App
             var doc = Design?.Document;
             long key = count;
             unchecked { for (int k = 0; k < count; k++) key = key * 1000003 + (long)s.TrailIds[k]; }
-            if (ReferenceEquals(doc, _groomInfoDoc) && ReferenceEquals(_sections, _groomInfoSections) && key == _groomInfoKey) return;
+            if (SnowAside(doc, _groomInfoDoc) && ReferenceEquals(_sections, _groomInfoSections) && key == _groomInfoKey) { _groomInfoDoc = doc; return; }   // BB104
             _groomInfoDoc = doc;
             _groomInfoSections = _sections;
             _groomInfoKey = key;
             _groomInfoVersion++;
             _groomInfos.Clear();
             _groomRowOfK.Clear();
+            _groomUnitK.Clear();
+            _groomSharesOfK.Clear();
+            _groomHeld.Clear();
             _groomInfoAt.Clear();
             _groomRunsOf.Clear();
             if (doc == null) return;
@@ -154,7 +160,12 @@ namespace MountainPlanner.App
                     if (!g.HasValue) continue;
                     _groomInfoAt[t.Id.Value] = _groomInfos.Count;
                     var runs = new HashSet<ulong>();
-                    foreach (var seg in t.Segments) runs.Add(seg.Piece.Value);
+                    foreach (var seg in t.Segments)
+                    {
+                        runs.Add(seg.Piece.Value);
+                        if (!_groomHeld.TryGetValue(seg.Piece.Value, out var held)) _groomHeld[seg.Piece.Value] = held = new List<(int Row, long Mm)>();
+                        held.Add((_groomInfos.Count, Math.Abs((long)seg.EndMm - seg.StartMm)));
+                    }
                     _groomRunsOf[t.Id.Value] = runs;
                     _groomInfos.Add(new GroomTrailInfo
                     {
@@ -165,12 +176,20 @@ namespace MountainPlanner.App
             for (int k = 0; k < count; k++)
             {
                 ulong run = s.TrailIds[k];
+                // BB126: the simulation's trail is the player's trail: its own row, whole (no shares).
+                var unit = SimTrail(run);
+                if (unit != null && _groomInfoAt.TryGetValue(unit.Id.Value, out int own))
+                {
+                    _groomRowOfK.Add(own); _groomSharesOfK.Add(null); _groomUnitK.Add(true);
+                    continue;
+                }
+                _groomUnitK.Add(false);
                 ulong row = GroomRowOfRun(doc, run);
                 if (!_groomInfoAt.TryGetValue(row, out int at))
                 {
                     // A run no player's trail holds: its own row, by its own name.
                     var t = doc.FindTrail(new TrailId(run));
-                    if (t == null) { _groomRowOfK.Add(-1); continue; }
+                    if (t == null) { _groomRowOfK.Add(-1); _groomSharesOfK.Add(null); continue; }
                     var g = t.Grooming;
                     at = _groomInfos.Count;
                     _groomInfoAt[run] = at;
@@ -181,8 +200,12 @@ namespace MountainPlanner.App
                     });
                 }
                 _groomRowOfK.Add(at);
+                _groomSharesOfK.Add(_groomHeld.TryGetValue(run, out var parts) ? GroomShare.Of(parts) : null);
             }
         }
+
+        /// <summary>BB126: per snapshot trail, whether it is one of the player's trails (its order goes to it alone).</summary>
+        readonly List<bool> _groomUnitK = new List<bool>();
 
         /// <summary>The player's trail whose grooming a run takes: the one on the run's middle (as the worker is sent it).</summary>
         ulong GroomRowOfRun(DesignDocument doc, ulong run)
@@ -261,7 +284,7 @@ namespace MountainPlanner.App
             // it holds; such a run is worked whole.
             _groomRunsOf.TryGetValue(id, out var held);
             for (int k = 0; k < count; k++)
-                if ((_groomRowOfK[k] == at || held != null && held.Contains(s.TrailIds[k])) && SendGroomOrder(s.TrailIds[k], order, level)) sent++;
+                if ((_groomRowOfK[k] == at || held != null && !(k < _groomUnitK.Count && _groomUnitK[k]) && held.Contains(s.TrailIds[k])) && SendGroomOrder(s.TrailIds[k], order, level)) sent++;
             _groomForce = true;
             return sent > 0 ? null : "The order didn't reach the simulation: try again.";
         }

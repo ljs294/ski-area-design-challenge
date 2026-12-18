@@ -143,5 +143,20 @@ namespace MountainPlanner.Domain.Design
         public TrailLine WithGrooming(TrailGrooming g) => new TrailLine(Id, Name, _spans, Posted, Switch, g, Mowing, Snowmaking);
         public TrailLine WithMowing(TrailMowing m) => new TrailLine(Id, Name, _spans, Posted, Switch, Grooming, m, Snowmaking);
         public TrailLine WithSnowmaking(TrailSnowmaking s) => new TrailLine(Id, Name, _spans, Posted, Switch, Grooming, Mowing, s);
+
+        /// <summary>BB109: whether <paramref name="o"/> is this shaped trail but for its grooming and snowmaking settings
+        /// (<see cref="Trail.SameButUpkeep"/>).</summary>
+        public bool SameButUpkeep(TrailLine o) =>
+            o != null && (ReferenceEquals(this, o)
+                || Id.Equals(o.Id) && Name == o.Name && SameSpans(_spans, o._spans) && Posted == o.Posted && Switch == o.Switch && Mowing == o.Mowing);
+
+        // A copy of a shaped trail holds a copy of its spans (the constructor's), so they are compared one by one.
+        static bool SameSpans(Span[] a, Span[] b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (!a[i].Equals(b[i])) return false;
+            return true;
+        }
     }
 }

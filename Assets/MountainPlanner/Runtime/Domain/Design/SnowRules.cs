@@ -21,6 +21,21 @@ namespace MountainPlanner.Domain.Design
 
         /// <summary>HY-01: a gun's hose, 50 ft.</summary>
         public const int HoseMm = 15_240;
+        /// <summary>Bug Bash 2 BB105: a new gun stands at least 6 ft from every other gun, so a double click can't stack two
+        /// on one spot (Fill hydrants stands its guns 10 ft apart at the closest). Guns already closer stay as they are.</summary>
+        public const int GunSpacingMm = 1_829;
+
+        /// <summary>A gun at <paramref name="at"/> would stand within <see cref="GunSpacingMm"/> of one of the network's
+        /// (<paramref name="but"/> aside: the gun being moved).</summary>
+        public static bool GunTooClose(SnowNetwork net, PointMm at, SnowId but = default)
+        {
+            long reach = (long)GunSpacingMm * GunSpacingMm;
+            foreach (var g in net.Guns)
+                if (g.At.DistanceSquared(at) < reach && g.Id != but) return true;
+            return false;
+        }
+
+        public const string GunTooCloseText = "A gun already stands here.";
         /// <summary>A tap sits on its host's route to within this.</summary>
         public const int OnRouteMm = 5;
         /// <summary>Taps on one pipe stay at least 10 ft apart, and that far from its ends.</summary>
@@ -92,11 +107,18 @@ namespace MountainPlanner.Domain.Design
         /// <see cref="HouseReachMm"/> of it; a design that drifts out of reach later (a pond redrawn) is flagged by the graph
         /// instead (diagnostic 21), so loading never fails on it.
         /// </summary>
-        public static string NetworkProblem(SnowNetwork net, ISourceShores shores = null)
+        /// <param name="before">BB104: a network that already holds every rule (a document's own), to check only what
+        /// changed since: each part list a command leaves alone is the very same list (copy-on-write), and a rule that reads
+        /// only such lists gives the answer it gave. Null checks everything.</param>
+        public static string NetworkProblem(SnowNetwork net, ISourceShores shores = null, SnowNetwork before = null)
         {
             if (net.Nodes.Count > MaxNodes || net.Pipes.Count > MaxPipes || net.Houses.Count > MaxHouses || net.Guns.Count > MaxGuns)
                 return "The snowmaking network is larger than the design holds.";
-            foreach (var p in net.Pipes)
+            bool sameNodes = before != null && ReferenceEquals(net.Nodes, before.Nodes);
+            bool samePipes = before != null && ReferenceEquals(net.Pipes, before.Pipes);
+            bool sameHouses = before != null && ReferenceEquals(net.Houses, before.Houses);
+            bool sameGuns = before != null && ReferenceEquals(net.Guns, before.Guns);
+            if (!(samePipes && sameNodes)) foreach (var p in net.Pipes)
             {
                 if (!ValidDiameter(p.DiameterIn)) return $"A pipe of {p.DiameterIn} in isn't a pipe size.";
                 if (p.Route.Count < 2) return "A pipe needs at least two points.";
@@ -112,7 +134,7 @@ namespace MountainPlanner.Domain.Design
                 if (p.FromSide == PipeSide.Inlet && a.Kind != SnowNodeKind.House || p.ToSide == PipeSide.Inlet && b.Kind != SnowNodeKind.House)
                     return "Only a pump house has an inlet.";
             }
-            foreach (var n in net.Nodes)
+            if (!(sameNodes && samePipes && sameHouses)) foreach (var n in net.Nodes)
             {
                 if (!n.At.InRange) return "A snowmaking node is out of range.";
                 if (n.IsPump && PumpProblem(n.Pump) is string pp) return pp;
@@ -127,7 +149,7 @@ namespace MountainPlanner.Domain.Design
                 else if (n.Kind == SnowNodeKind.Pump) return "An inline pump sits on a pipe's route.";
                 if (n.Kind == SnowNodeKind.House && net.FindHouse(n.House) == null) return "A pump house's node has no pump house.";
             }
-            foreach (var h in net.Houses)
+            if (!(sameHouses && sameNodes && shores == null)) foreach (var h in net.Houses)
             {
                 if (h.LengthMm <= 0 || h.WidthMm <= 0) return "A pump house needs a footprint.";
                 if (h.BearingCentideg < 0 || h.BearingCentideg >= 36000) return "A pump house's bearing is out of range.";
@@ -136,6 +158,7 @@ namespace MountainPlanner.Domain.Design
                 if (FloorProblem(hn.Pump.Hp, h.CompressorCfm) is string f) return f;
                 if (shores != null && h.Source != 0 && ReachProblem(shores, h.Source, h.Centre) is string r) return r;
             }
+            if (sameGuns && sameNodes) return null;
             var taken = new HashSet<SnowId>();
             foreach (var g in net.Guns)
             {

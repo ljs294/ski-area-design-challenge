@@ -45,7 +45,19 @@ namespace MountainPlanner.Simulation
                 return true;
             }
             if (!(payload is SimSnowNetwork n)) return false;
-            if (_snowNet != null && _snowNet.Hash == n.Hash) return true;
+            if (_snowNet != null && _snowNet.Hash == n.Hash)
+            {
+                // The same network compiled again (the ground or the water moved and it came out the same; an undo): nothing
+                // the clock keeps changes and nothing is solved again, but the screen matches answers to networks by
+                // object, so the answers move onto the one it sent last (Bug Bash 2 BB112: it waited on "solving…" for an
+                // answer that never came). The solver keeps the first object: the two read the same. An answer still for a
+                // network before this one (this one's solve is on its way) stays as it is: the solve lands on the new object.
+                var was = _snowNet.Graph;
+                _snowNet = n;
+                if (_snowSolution != null && ReferenceEquals(_snowSolution.Graph, was)) _snowSolution = _snowSolution.On(n.Graph);
+                if (_snowCheckSolution != null && ReferenceEquals(_snowCheckSolution.Graph, was)) _snowCheckSolution = _snowCheckSolution.On(n.Graph);
+                return true;
+            }
             _snowNet = n;
             _snowSolve = new SnowSolve(n.Graph, Pacing.MaxResolves, Pacing.PipeClass);
             _snowCheckSolve = new SnowSolve(n.Graph, Pacing.MaxResolves, Pacing.PipeClass);
@@ -102,12 +114,12 @@ namespace MountainPlanner.Simulation
             if (_snowNet == null) return;
             FillAsks(_snowAsks, false);
             _snowSolve.Run(_snowAsks, Level, cold: true);
-            _snowSolution = new SnowSolution(_snowSolve, tick, false);
+            _snowSolution = new SnowSolution(_snowSolve, tick, false).On(_snowNet.Graph);
             if (_snowCheck)
             {
                 FillAsks(_snowCheckAsks, true);
                 _snowCheckSolve.Run(_snowCheckAsks, Level, cold: true);
-                _snowCheckSolution = new SnowSolution(_snowCheckSolve, tick, true);
+                _snowCheckSolution = new SnowSolution(_snowCheckSolve, tick, true).On(_snowNet.Graph);
             }
         }
 
@@ -125,7 +137,7 @@ namespace MountainPlanner.Simulation
             for (int i = 0; !guns && i < _snowNet.Graph.Guns.Length; i++) guns = _snowAsks[i].Wanted;
             if (!outlets && !guns) { RequestSnowSolve(); return; }
             bool ok = _snowSolve.Run(_snowAsks, Level, cold: true);
-            _snowSolution = new SnowSolution(_snowSolve, Tick, false);
+            _snowSolution = new SnowSolution(_snowSolve, Tick, false).On(_snowNet.Graph);
             if (_snowCheck) RequestSnowSolve();
             if (ok && outlets) MoveOutletWater();
             if (ok) MakeSnow();

@@ -106,7 +106,7 @@ namespace MountainPlanner.Presentation.Guests
         public SkierPaths Paths => _paths;
         public LineLayout Lines => _lines;
         /// <summary>Whether the paths match the column's design (a new design waits for its paths before anything draws).</summary>
-        public bool Ready => _paths != null && _count > 0 && _frameRevision == _paths.Revision;
+        public bool Ready => _paths != null && _count > 0 && _paths.Covers(_frameRevision);
 
         public SkierLayer(Shader shader, int cap)
         {
@@ -289,10 +289,12 @@ namespace MountainPlanner.Presentation.Guests
         /// Task 4.08 PR A: the fine trail snow the ground is drawn lifted by: the atlas's layout (a new one lays the copy out
         /// again), then each slot that has gone up since the last call (4 KB a 2 m slot). Called where <see cref="SetSnow"/> is.
         /// </summary>
-        public void SetFine(FineSnowAtlas atlas)
+        /// <returns>False while slots are still to copy: at most <see cref="FineSlotsPerCall"/> go a call (BB104: a new
+        /// layout's 300 slots at once was a 25 ms frame), so the caller comes back next frame for the rest.</returns>
+        public bool SetFine(FineSnowAtlas atlas)
         {
             var tiles = atlas?.Tiles;
-            if (tiles == null || tiles.Count == 0) { _fineT = 0; _fineLayout = 0; return; }
+            if (tiles == null || tiles.Count == 0) { _fineT = 0; _fineLayout = 0; return true; }
             int T = tiles.TileFine;
             if (_fineLayout != atlas.LayoutHash)
             {
@@ -301,19 +303,25 @@ namespace MountainPlanner.Presentation.Guests
                 if (_finePage.IsCreated) _finePage.Dispose();
                 _fineLift = new NativeArray<float>(tiles.Count * T * T, Allocator.Persistent);
                 _finePage = new NativeArray<int>(tiles.TilesX * tiles.TilesY, Allocator.Persistent);
-                for (int k = 0; k < _fineLift.Length; k++) _fineLift[k] = -1;
-                for (int k = 0; k < _finePage.Length; k++) _finePage[k] = tiles.Slot[k];
+                _fineLift.AsSpan().Fill(-1);
+                NativeArray<int>.Copy(tiles.Slot, _finePage, _finePage.Length);
                 _fineSeen = new int[tiles.Count];
                 _fineT = T; _fineTilesX = tiles.TilesX; _fineTilesY = tiles.TilesY; _fineMetres = atlas.FineMetres;
             }
+            int left = Math.Max(1, FineSlotsPerCall * 4096 / (T * T));   // by cells: a 2 m slot is a quarter of a 1 m one
             for (int s = 0; s < tiles.Count; s++)
             {
                 int v = atlas.SlotVersion(s);
                 if (v == _fineSeen[s]) continue;
+                if (left-- == 0) return false;
                 _fineSeen[s] = v;
                 atlas.CopySlotLift(s, _fineLift, s * T * T);
             }
+            return true;
         }
+
+        /// <summary>How many 1 m slots (4,096 cells each) <see cref="SetFine"/> copies a call.</summary>
+        public const int FineSlotsPerCall = 8;
 
         /// <summary>Per lift index (the design's order): its rope travel drawn now, whether riders show, its line now, and
         /// (task 4.22) whether it is a carpet, whose figures stand on the belt rather than the ground; (task 4.24 PR B, RD-2)

@@ -61,10 +61,55 @@ namespace MountainPlanner.App
             _trailMap ??= new TrailSurfaceMap();
             _liftMaterials ??= new LiftMaterials(LiftStructureMaterial, LiftGlassMaterial, LiftChairMaterial);
             if (_cableMaterial == null && CableShader != null) _cableMaterial = new Material(CableShader) { name = "Haul rope" };
+            _stepTo = default;   // another design: its first change is a whole one
+            _designEpoch++;
+            SnowOnlyChange(session.History.Current);
             _builtDirty = true;
         }
 
-        void MarkBuiltDirty(DesignSnapshot _) => _builtDirty = true;
+        // Bug Bash 2 BB104: a snowmaking-only edit on the same ground (a gun, a hydrant, a water line) changes nothing the
+        // built work draws (trails, lifts, their lists and labels) or the ski network reads, so none of it is redone.
+        void MarkBuiltDirty(DesignSnapshot snapshot) { if (!SnowOnlyChange(snapshot)) _builtDirty = true; }
+
+        DesignSnapshot _stepTo;
+        bool _stepSnowOnly;
+        /// <summary>Counts the design changes that weren't snowmaking-only on the same ground: two designs of one count
+        /// share their built work and their ski network.</summary>
+        long _designEpoch;
+
+        /// <summary>
+        /// Whether <paramref name="now"/> differs from the design before it only in its snowmaking network, with the ground
+        /// the very same (a pump house or a booster lays a pad, so that is a whole change). One answer per change, whoever
+        /// of the design's followers asks first.
+        /// </summary>
+        bool SnowOnlyChange(DesignSnapshot now)
+        {
+            if (ReferenceEquals(now.Document, _stepTo.Document) && ReferenceEquals(now.Terrain, _stepTo.Terrain)) return _stepSnowOnly;
+            // Bug Bash 2 BB109: a trail's grooming or snowmaking setting chosen is such a change too: nothing built, drawn or
+            // skied reads them (it was the whole resort drawn again, a new ski network and the lift lines laid out twice: a
+            // second's freeze a click).
+            _stepSnowOnly = _stepTo.Document != null && now.Document != null && ReferenceEquals(now.Terrain, _stepTo.Terrain)
+                            && now.Document.SameButSnowAndUpkeep(_stepTo.Document);
+            if (!_stepSnowOnly) _designEpoch++;
+            _stepTo = now;
+            return _stepSnowOnly;
+        }
+
+        /// <summary>
+        /// BB104: whether what was made from <paramref name="was"/> still stands for <paramref name="doc"/>, for the things that
+        /// read none of a design's snowmaking network (grooming, mowing, the groomers' ways, the water): the very same design,
+        /// or one that differs only in that network.
+        /// </summary>
+        static bool SnowAside(DesignDocument doc, object was) => ReferenceEquals(doc, was) || doc != null && was is DesignDocument w && doc.SameButSnow(w);
+
+        /// <summary>
+        /// BB109: as <see cref="SnowAside"/>, across a trail's grooming or snowmaking setting too, for the things that read
+        /// neither (the groomers' ways and depot, the mowing, the water): <see cref="DesignDocument.SameButSnowAndUpkeep"/>.
+        /// </summary>
+        static bool UpkeepAside(DesignDocument doc, object was) => ReferenceEquals(doc, was) || doc != null && was is DesignDocument w && doc.SameButSnowAndUpkeep(w);
+
+        /// <summary>The count <paramref name="doc"/> belongs to when it is the current design, else -1 (never matched).</summary>
+        long EpochOf(DesignDocument doc) => doc != null && ReferenceEquals(doc, _stepTo.Document) ? _designEpoch : -1;
 
         /// <summary>TW-02 v4: each tower's base level from the lift's own earthwork (the ground before hand grading), or null.</summary>
         static List<double> FixedBases(LiftBuild.Works works, Lift lift)
@@ -324,6 +369,7 @@ namespace MountainPlanner.App
             int chairs = 0;
             foreach (var kv in _liftViews) chairs += kv.Value.View != null ? kv.Value.View.ChairCount : 0;
             LastBuiltMs = builtWatch.Elapsed.TotalMilliseconds;
+            _countBuilt++;
             // The split (task P3-11): the trail look (its own stages), the Trails layer, the lifts, and the lists and labels.
             if (trails > 0 || _liftViews.Count > 0)
                 Debug.Log($"[Built] {trails} trails, {_liftViews.Count} lifts drawn, {chairs} chairs ({LastBuiltMs:F1} ms{(mapPrepared ? ", prepared while the ground landed" : "")}: trail look {mapMs:F1} ({_trailMap.LastSplit}), " +
@@ -465,20 +511,21 @@ namespace MountainPlanner.App
             else if (_tools.Active is MountainPlanner.UI.Tools.RemoveLiftTool remove) remove.Choose(lift);
         }
 
-        // The Lifts map layer (task 09, LT7): the models, rope and chairs and the map lines, all together.
+        // The Lifts map layer (task 09, LT7; Bug Bash 2 BB127, owner 2026-12-16: "turning off the lift layers shouldn't hide
+        // lifts, just their map icons"): off hides the lifts' map lines, names and planned lines; the models, rope, chairs and
+        // their riders always draw, and the lifts still pick.
         bool _liftsShown = true;
         void ShowLifts(bool on, bool force)
         {
             if (on == _liftsShown && !force) return;
             _liftsShown = on;
-            foreach (var kv in _liftViews) if (kv.Value.View?.Root != null) kv.Value.View.Root.SetActive(on && !LiftHidden(kv.Key));
-            if (_draftView != null && !on) _draftView.Root.SetActive(false);   // shown again at the draft's next redraw
+            foreach (var kv in _liftViews) if (kv.Value.View?.Root != null) kv.Value.View.Root.SetActive(!LiftHidden(kv.Key));
             _mapLines?.SetVisible(on && !_networkOn && !TrafficOn);   // the Network view's diagram stands in for them (task P3-10)
         }
 
         void DrawChairs()
         {
-            if (_liftViews.Count == 0 || Camera == null || !_liftsShown) return;
+            if (_liftViews.Count == 0 || Camera == null) return;
             var cam = Camera.GetComponent<UnityEngine.Camera>();
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             using (ChairsMarker.Auto())
@@ -532,10 +579,10 @@ namespace MountainPlanner.App
             _areaLabels?.Update(cam, _resort?.Surface, _liftsShown && _hudShown && !PhotoOpen && (Hud == null || Hud.LabelsOn));   // NW-15: the Areas' names (task P3-10)
             UpdateTowerNumbers(cam);   // LD3: T1…Tn over the draft's towers
             // The Network view picks its own way (MountainViewer.Network.cs, task P3-10).
-            bool picking = !_networkOn && (_tools == null || !_tools.Armed || _tools.Active is MountainPlanner.UI.Tools.IPicksLifts || _focusedLiftId != 0);
+            bool picking = !_networkOn && !_snowTabOn && (_tools == null || !_tools.Armed || _tools.Active is MountainPlanner.UI.Tools.IPicksLifts || _focusedLiftId != 0);
             bool draft = DraftView != null;
             if (!draft) _draftPart = int.MinValue;
-            if ((_liftViews.Count > 0 && picking || draft) && cam != null && !PhotoOpen && !_riding && _liftsShown)
+            if ((_liftViews.Count > 0 && picking || draft) && cam != null && !PhotoOpen && !_riding)
             {
                 // -hoverlift (captures): the pointer on the first built lift on screen, a fifth of the way round its rope (a
                 // carpet: its middle).
@@ -574,7 +621,7 @@ namespace MountainPlanner.App
             LiftView held = null;
             ulong holding = _riding ? 0 : _heldLiftId != 0 ? _heldLiftId : _focusedLiftId;   // a tool's lift, else Analysis' row or card (none while riding)
             if (holding != 0) foreach (var kv in _liftViews) if (kv.Key.Value == holding) { held = kv.Value.View; break; }
-            if (!_networkOn && !_riding) OpenLiftCardOnClick(cam);
+            if (!_networkOn && !_snowTabOn && !_riding) OpenLiftCardOnClick(cam);   // BB123 part 2: only snowmaking parts pick under its tab
             if (hit == _hovered && held == _held && _draftLit == _draftLitShown) return;
             _draftLitShown = _draftLit;
             _hovered?.SetHighlight(false);

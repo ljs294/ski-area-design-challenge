@@ -14,7 +14,31 @@ namespace MountainPlanner.Simulation
     {
         public readonly long Revision;
         /// <summary>SI-22: a hash of the document's canonical bytes (<see cref="DesignBytes"/>).</summary>
-        public readonly ulong RevisionHash;
+        /// <remarks>BB104: <see cref="WithRevision"/>'s is worked out the first time it is read (by the worker, for its state's
+        /// hash or a save), not by the click that made the revision: the whole document's bytes are milliseconds on a large
+        /// resort. The number is the same whoever reads it first.</remarks>
+        public ulong RevisionHash
+        {
+            get
+            {
+                if (_hashLock == null) return _revisionHash;
+                lock (_hashLock)
+                {
+                    if (_hashOf != null)
+                    {
+                        _revisionHash = Pacing.Fnv64(DesignBytes.Encode(_hashOf));
+                        _hashOf = null;
+                    }
+                    return _revisionHash;
+                }
+            }
+        }
+
+        ulong _revisionHash;
+        /// <summary>The document <see cref="_revisionHash"/> is still to be worked out from, and its lock; both null when the
+        /// hash was given.</summary>
+        DesignDocument _hashOf;
+        readonly object _hashLock;
         /// <summary>The design's seed: the resort's seed every season seed is drawn from (SI-15).</summary>
         public readonly ulong ResortSeed;
         public readonly DayHours Hours;
@@ -30,7 +54,7 @@ namespace MountainPlanner.Simulation
         {
             if (hours.Problem is string p) throw new ArgumentException("The resort's hours: " + p, nameof(hours));
             Revision = revision;
-            RevisionHash = revisionHash;
+            _revisionHash = revisionHash;
             ResortSeed = resortSeed;
             Hours = hours;
             Lifts = lifts ?? Array.Empty<LiftInput>();
@@ -42,6 +66,30 @@ namespace MountainPlanner.Simulation
                 foreach (var l in Lifts)
                     if (l.TopNode >= network.NodeCount || l.BottomNode >= network.NodeCount)
                         throw new ArgumentException("A lift's station is outside the network.", nameof(lifts));
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB104: these inputs again for <paramref name="snapshot"/>, a revision that differs from the one they were
+        /// made from only in what the simulation doesn't read here (its snowmaking network, which goes to the worker by its
+        /// own commands): the same lifts and network, the new revision and the new document's own hash (SI-22).
+        /// </summary>
+        public SimDesign WithRevision(DesignSnapshot snapshot)
+        {
+            var doc = snapshot.Document ?? throw new ArgumentNullException(nameof(snapshot));
+            return new SimDesign(snapshot.Revision, doc, this);
+        }
+
+        /// <summary><paramref name="from"/>'s inputs under another revision, its hash worked out when first read.</summary>
+        SimDesign(long revision, DesignDocument hashOf, SimDesign from)
+        {
+            Revision = revision;
+            _hashOf = hashOf;
+            _hashLock = new object();
+            ResortSeed = from.ResortSeed;
+            Hours = from.Hours;
+            Lifts = from.Lifts;
+            BuiltTrails = from.BuiltTrails;
+            Network = from.Network;
         }
 
         /// <summary>The design-inputs builder (SI-21): from a design revision, on any thread.</summary>

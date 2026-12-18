@@ -46,6 +46,8 @@ namespace MountainPlanner.Domain.Design
         public const ulong BuildingTag = 22;
         /// <summary>Task 4.16's SM-02 v4: each hydrant's keyed wet bulb jitter (a key, never an ID).</summary>
         public const ulong GunJitterTag = 23;
+        /// <summary>BB126: the simulation's id for a player's trail that is neither a saved trail nor the top of its run (<see cref="ResolvedTrail.UnitId"/>).</summary>
+        public const ulong TrailUnitTag = 24;
 
         public static ulong Hash(ulong seed, ulong tag, ulong a) => Hash(seed, tag, a, 0);
 

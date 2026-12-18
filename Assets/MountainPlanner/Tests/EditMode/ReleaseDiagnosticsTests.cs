@@ -184,6 +184,35 @@ namespace MountainPlanner.Tests
             LogAssert.Expect(LogType.Exception, "DivideByZeroException: Attempted to divide by zero.");
             Assert.IsFalse(UnattendedRun.FailRun("a test", new DivideByZeroException()));
             Assert.IsFalse(UnattendedRun.FailRun("a test, already logged"));
+            Assert.IsFalse(UnattendedRun.Quitting, "a run that isn't unattended never marks itself as quitting");
+        }
+
+        [Test]
+        public void OnlyAQuitTheGameItselfMakesSkipsTheSaveQuestion()
+        {
+            // Bug Bash 2 (0.0's check): where the game runs (a GPU lane's variable) is not among the reasons, so a player
+            // with changes is always asked.
+            Assert.IsFalse(MountainPlanner.App.Flow.AppFlow.LeavesWithoutAsking(confirmed: false, batchMode: false, unattendedStop: false), "a quit somebody asks for");
+            Assert.IsTrue(MountainPlanner.App.Flow.AppFlow.LeavesWithoutAsking(confirmed: true, batchMode: false, unattendedStop: false), "answered, or a script's own end");
+            Assert.IsTrue(MountainPlanner.App.Flow.AppFlow.LeavesWithoutAsking(confirmed: false, batchMode: true, unattendedStop: false), "-batchmode has no window to ask in");
+            Assert.IsTrue(MountainPlanner.App.Flow.AppFlow.LeavesWithoutAsking(confirmed: false, batchMode: false, unattendedStop: true), "an unattended run that failed");
+            var p = typeof(MountainPlanner.App.Flow.AppFlow).GetMethod("LeavesWithoutAsking", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetParameters();
+            Assert.AreEqual(3, p.Length, "three reasons and no more");
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB114: a run on a scratch data folder keeps its error logs there, so it can't fill the player's
+        /// own Logs folder or push the player's logs out of it; -errorlogs still names any folder.
+        /// </summary>
+        [Test]
+        public void BB114_ARunOnItsOwnDataFolderKeepsItsLogsThere()
+        {
+            string own = Path.Combine(Path.GetTempPath(), "players-data");
+            string scratch = Path.Combine(Path.GetTempPath(), "scratch-data");
+            Assert.AreEqual(ErrorLog.FolderIn(own), ErrorReporter.FolderFor(new[] { "game.exe" }, own), "a player's session: the data root");
+            Assert.AreEqual(ErrorLog.FolderIn(Path.GetFullPath(scratch)), ErrorReporter.FolderFor(new[] { "game.exe", "-data", scratch, "-continue" }, own));
+            Assert.AreEqual("elsewhere", ErrorReporter.FolderFor(new[] { "game.exe", "-data", scratch, "-errorlogs", "elsewhere" }, own), "-errorlogs wins");
+            Assert.AreEqual(ErrorLog.FolderIn(own), ErrorReporter.FolderFor(new[] { "game.exe", "-data" }, own), "-data with no folder changes nothing");
         }
     }
 }

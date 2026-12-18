@@ -95,6 +95,10 @@ namespace MountainPlanner.Domain.Design
         public static bool PadsDiffer(DesignDocument a, DesignDocument b)
         {
             if (ReferenceEquals(a, b)) return false;
+            // BB104: the pads come from the buildings, the pump houses and the pumps on their pipes; with those lists the
+            // very same (a gun or a hydrant's gun changed), so are the pads.
+            if (ReferenceEquals(a.Buildings, b.Buildings) && ReferenceEquals(a.Snow.Houses, b.Snow.Houses)
+                && ReferenceEquals(a.Snow.Nodes, b.Snow.Nodes) && ReferenceEquals(a.Snow.Pipes, b.Snow.Pipes)) return false;
             var x = Pads(a);
             var y = Pads(b);
             if (x.Count != y.Count) return true;

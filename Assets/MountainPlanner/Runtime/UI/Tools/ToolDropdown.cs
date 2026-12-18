@@ -19,6 +19,7 @@ namespace MountainPlanner.UI.Tools
         readonly VisualElement _host;
         readonly Action<int> _picked;
         readonly string _name;
+        readonly EventCallback<GeometryChangedEvent> _hostMoved;
         VisualElement _menu;
         string[] _options = Array.Empty<string>();
         bool[] _disabled;
@@ -41,7 +42,9 @@ namespace MountainPlanner.UI.Tools
             caret.AddToClassList("tw-dd__caret");
             Button.Add(caret);
             Button.RegisterCallback<GeometryChangedEvent>(_ => Place());
-            host.RegisterCallback<GeometryChangedEvent>(_ => Place());
+            // Bug Bash 2 BB109: the host hears of its layout only while the menu is open. Every menu ever made used to stay
+            // registered on the HUD for good, and the tables make hundreds of them.
+            _hostMoved = _ => Place();
         }
 
         public bool Open => _menu != null;
@@ -55,7 +58,7 @@ namespace MountainPlanner.UI.Tools
             _disabled = disabled;
             _chosen = chosen;
             _caption.text = caption ?? (chosen >= 0 && chosen < _options.Length ? _options[chosen] : "");
-            if (_menu != null) { Close(); Toggle(); }
+            if (_menu != null) { _quiet = true; Close(); _quiet = false; Toggle(); }   // the same menu, drawn again: not a close
         }
 
         /// <summary>Task 4.37 (the push levels): a word at each option's right ("~4.5 h"), a second line under it, and a
@@ -119,6 +122,7 @@ namespace MountainPlanner.UI.Tools
             // button has its layout (a menu opened the frame the window appears waits a frame, hidden).
             _menu.style.visibility = Visibility.Hidden;
             _host.Add(_menu);
+            _host.RegisterCallback(_hostMoved);
             _menu.RegisterCallback<GeometryChangedEvent>(_ => Place());   // its own size, once laid out, settles which way it opens
             _menu.schedule.Execute(Place).Every(100);   // and it follows its button when the window under it is laid out again
             Place();
@@ -198,8 +202,10 @@ namespace MountainPlanner.UI.Tools
         {
             if (_menu == null) return false;
             _host.panel?.visualTree.UnregisterCallback<PointerDownEvent>(Outside, TrickleDown.TrickleDown);
+            _host.UnregisterCallback(_hostMoved);
             _menu.RemoveFromHierarchy();
             _menu = null;
+            if (!_quiet) Closed?.Invoke(this);
             return true;
         }
 
@@ -212,6 +218,14 @@ namespace MountainPlanner.UI.Tools
         }
 
         internal event Action<ToolDropdown> Opened;
+        /// <summary>
+        /// The menu closed (a pick, a click elsewhere, Esc, its button again, or the code closing it). Bug Bash 2 BB110: a
+        /// screen that held a redraw while the menu was open does it now, instead of closing the menu under the player's
+        /// pointer or waiting for the next figure to move. A pick raises it before the pick is acted on: listeners that
+        /// redraw should wait a frame.
+        /// </summary>
+        internal event Action<ToolDropdown> Closed;
+        bool _quiet;
         internal static void CloseAll(List<ToolDropdown> all) { foreach (var d in all) d.Close(); }
     }
 }

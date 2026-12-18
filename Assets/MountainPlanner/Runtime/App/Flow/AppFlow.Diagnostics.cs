@@ -37,7 +37,7 @@ namespace MountainPlanner.App.Flow
             Screens.ShowErrorNotice();
         }
 
-        static string ErrorLogFolder => ErrorReporter.Folder ?? ErrorLog.FolderIn(MountainViewer.DataRoot);
+        static string ErrorLogFolder => ErrorReporter.Folder ?? ErrorReporter.FolderFor(Environment.GetCommandLineArgs(), MountainViewer.DataRoot);
 
         void OpenErrorLogs()
         {

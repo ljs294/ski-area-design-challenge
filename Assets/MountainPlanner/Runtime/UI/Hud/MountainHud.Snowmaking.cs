@@ -52,6 +52,8 @@ namespace MountainPlanner.UI
             _snowTabEmpty = Cell(SnowTabModel.EmptyLine, "sn-empty");
             _snowTabEmpty.name = "snowmaking-empty";
             _snowTab.Add(_snowTabEmpty);
+            WireSnowMaps();   // BB123 part 2: the Maps menu at the top of the tab
+            _snowTab.Add(_snowMapsRow);
             _snowTabSub = new VisualElement { name = "snowmaking-subtabs" };
             _snowTabSub.AddToClassList("gr-sw");
             _snowTab.Add(_snowTabSub);
@@ -101,6 +103,7 @@ namespace MountainPlanner.UI
                 foreach (var d in _snowTabDropdowns) d.Close();
                 SnowmakingHovered?.Invoke(SnowRowKind.None, 0);
             }
+            ShowSnowView(on);   // BB123 part 2: the tab's view follows it (Analysis open on this tab)
         }
 
         // ---------- filling ----------
@@ -113,6 +116,7 @@ namespace MountainPlanner.UI
             _snowTabDropdowns.Clear();
             _snowTabDirty = false;
             _snowTabEmpty.EnableInClassList("hidden", !m.Empty);
+            _snowMapsRow?.EnableInClassList("hidden", m.Empty);
             _snowTabSub.EnableInClassList("hidden", m.Empty);
             _snowTabSum.EnableInClassList("hidden", m.Empty);
             _snowTabBody.EnableInClassList("hidden", m.Empty);
@@ -211,17 +215,28 @@ namespace MountainPlanner.UI
             head.Add(Col(Cell("gpm", "gr-head", true), 0, 46));
             head.Add(Col(Cell("cfm", "gr-head", true), 0, 38));
             table.Add(head);
-            var rows = new ScrollView(ScrollViewMode.Vertical);
-            rows.AddToClassList("gr-rows");
+            // BB109: the rows are kept between fills; only a row that shows something new is built again.
+            _snowRows ??= new KeptRows("gr-rows");
+            _snowRows.Begin();
             var shown = m.RowsFor(_snowTabFilter);
-            if (shown.Count == 0) rows.Add(Cell("No trails here.", "gr-cell--lead"));
-            foreach (var r in shown) rows.Add(SnowTrailRow(r));
-            table.Add(rows);
+            foreach (var r in shown)
+            {
+                var row = r;
+                _snowTabDropdowns.AddRange(_snowRows.Row(row.Loose ? ulong.MaxValue : row.Id, SnowRowSig(row), keep => SnowTrailRow(row, keep)));
+            }
+            _snowRows.End(shown.Count == 0 ? Cell("No trails here.", "gr-cell--lead") : null);
+            table.Add(_snowRows.View);
             table.Add(Cell(SnowTabModel.TrailsFoot, "sn-foot"));
             _snowTabBody.Add(table);
         }
 
-        VisualElement SnowTrailRow(SnowTabModel.TrailRow r)
+        KeptRows _snowRows;
+
+        /// <summary>Everything a trail's row in the tab shows (BB109): the row is built again only when this changes.</summary>
+        static string SnowRowSig(SnowTabModel.TrailRow r) =>
+            $"{r.Id}|{r.Name}|{r.Symbol}|{r.Loose}|{r.Make}|{r.Priority}|{r.TargetIn}|{r.Guns}|{r.Running}|{(int)r.State}|{(int)r.Lamp}|{r.Now}|{r.NowTail}|{r.MakeTip}|{r.Depth}|{r.Gpm}|{r.Cfm}|{r.AtTargetPercent}";
+
+        VisualElement SnowTrailRow(SnowTabModel.TrailRow r, List<ToolDropdown> keep)
         {
             var row = GrRow(false);
             ulong id = r.Id;
@@ -253,18 +268,18 @@ namespace MountainPlanner.UI
                 box.Add(tick);
                 chk.Add(box);
                 row.Add(Col(chk, 0, 22));
-                var pri = new ToolDropdown("snowmaking-prio-" + id, _root.Q("hud"), true, i => ChooseSnowRow(id, null, (byte)(i + 1), null, null));
+                var pri = HudMenu("snowmaking-prio-" + id, true, i => ChooseSnowRow(id, null, (byte)(i + 1), null, null));
                 int p = Math.Max(0, Math.Min(4, r.Priority - 1));
                 pri.Set(SnowPriorityNames, p, null, (p + 1).ToString());
                 pri.Button.tooltip = "Who gets water, air and power first when they run short: 1 first, 5 last";
                 pri.Button.EnableInClassList("gr-dd--set", r.Priority != TrailSnowmaking.DefaultPriority);
-                _snowTabDropdowns.Add(pri);
+                keep.Add(pri);
                 row.Add(Col(pri.Button, 0, 40));
-                var target = new ToolDropdown("snowmaking-target-" + id, _root.Q("hud"), true, i => ChooseSnowRow(id, null, null, TrailSnowmaking.Targets[i], null));
+                var target = HudMenu("snowmaking-target-" + id, true, i => ChooseSnowRow(id, null, null, TrailSnowmaking.Targets[i], null));
                 target.Set(TargetNames(), Math.Max(0, Array.IndexOf(TrailSnowmaking.Targets, r.TargetIn)), null, SnowTabModel.TargetShort(r.TargetIn));
                 target.Button.tooltip = r.TargetIn == TrailSnowmaking.NoTarget ? "No target: the guns keep making snow whenever they can" : "Its Auto guns stop when the trail is at this depth";
                 target.Button.EnableInClassList("gr-dd--set", r.TargetIn != TrailSnowmaking.DefaultTargetIn);
-                _snowTabDropdowns.Add(target);
+                keep.Add(target);
                 row.Add(Col(target.Button, 0, 62));
             }
             var now = new VisualElement { pickingMode = PickingMode.Ignore };

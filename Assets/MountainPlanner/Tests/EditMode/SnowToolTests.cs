@@ -92,6 +92,7 @@ namespace MountainPlanner.Tests
                     return new SourceNear(Pond, "Pond 1", new PointMm(Math.Min(p.X, PondWater.X), p.Y), d, true);
                 };
                 c.SetSnowCheck = on => _checkOn = on;
+                c.SnowAllGuns = () => _checkOn;
                 // SM-02 v5: a trail with Make snow off east of x = 60 m (its guns' patches land east of the gun).
                 c.OffTrailUnderGun = (p, aim, model) => _offTrailEast && p.X > 60_000 ? "Gun Run" : null;
                 return c;
@@ -356,15 +357,152 @@ namespace MountainPlanner.Tests
             if (!r.Accepted) r = _design.Submit(new AddSnowTap(_design.Revision, SnowNodeKind.Pump, pipe.Id, PointMm.FromMetres(100, 0), false, PumpSpec.Booster), null);
             Assert.That(r.Accepted, Is.True, r.Reason);
             Assert.That(_host.Choose(CheckNetworkTool.ToolId), Is.True);
-            Assert.That(_checkOn, Is.False, "as they're set by default");
+            Assert.That(_checkOn, Is.False, "Current Plan by default");
             ((CheckNetworkTool)_host.Active).Read(true);
             Assert.That(_checkOn, Is.True);
             _host.Close();
-            Assert.That(_checkOn, Is.False, "leaving Check stops the every-gun solve");
+            // Bug Bash 2 BB123 part 2: one Guns choice with Analysis › Snowmaking's maps; it holds when the tool closes (the
+            // game asks for the every-gun solve only while something shows it) and the tool opens on it.
+            Assert.That(_checkOn, Is.True, "the Guns choice holds");
+            Assert.That(_host.Choose(CheckNetworkTool.ToolId), Is.True);
+            Assert.That(_checkOn, Is.True, "the tool opens on All Guns");
+            ((CheckNetworkTool)_host.Active).Read(false);
+            _host.Close();
+            Assert.That(_checkOn, Is.False);
             var pump = Net.Nodes.Single(n => n.Kind == SnowNodeKind.Pump);
             var flip = new EditSnowPump(_design.Revision, pump.Id, pump.Pump, !pump.Forward);
             Assert.That(_design.Submit(flip, null).Accepted, Is.True);
             Assert.That(Net.FindNode(pump.Id).Forward, Is.True);
+        }
+
+        // ---------- Bug Bash 2 BB105: taking parts out ----------
+
+        SnowId _under;
+
+        /// <summary>The Remove tool with the part "under the pointer" set by the test (the game picks it as the cards do).</summary>
+        RemoveWaterTool RemoveTool()
+        {
+            Assert.That(_host.Choose(RemoveWaterTool.ToolId), Is.True);
+            _host.Context.SnowUnderPointer = () => _under;
+            return (RemoveWaterTool)_host.Active;
+        }
+
+        int FillGuns()
+        {
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            ((SnowGunTool)_host.Active).Choose(GunModel.Stick20, 1);
+            Click(50, 0);
+            Assert.That(Net.Guns.Count, Is.GreaterThan(3));
+            Assert.That(Net.Guns.All(g => !g.Hydrant.IsNone), Is.True);
+            return Net.Guns.Count;
+        }
+
+        [Test]
+        public void BB105_TheRemoveToolTakesAGunOnOneClickAndALineWithItsGunsOnTwo()
+        {
+            BuildHouse();
+            var pipe = BuildLine();
+            int guns = FillGuns();
+            var tool = RemoveTool();
+            _under = Net.Guns.First().Id;
+            Click(300, 300);
+            Assert.That(Net.Guns.Count, Is.EqualTo(guns - 1), "a gun goes on the click");
+            long rev = _design.Revision;
+            _under = pipe.Id;
+            Click(300, 300);
+            Assert.That(tool.SnowArmed, Is.EqualTo(pipe.Id), "the first click on a line selects it");
+            Assert.That(Net.Pipes.Count, Is.EqualTo(1));
+            Assert.That(_design.Revision, Is.EqualTo(rev));
+            Click(300, 300);
+            Assert.That(Net.Pipes, Is.Empty, "the second click removes it");
+            Assert.That(Net.Guns, Is.Empty, "Guns too is on: its guns went with it");
+            Assert.That(Net.Nodes.Any(n => n.Kind == SnowNodeKind.Hydrant), Is.False, "and its hydrants");
+            Assert.That(Net.Houses.Count, Is.EqualTo(1), "the pump house stays");
+            Assert.That(_design.Revision, Is.EqualTo(rev + 1), "one step");
+            Assert.That(tool.SnowArmed.IsNone, Is.True);
+            Assert.That(_design.Undo(), Is.True);
+            Assert.That(Net.Pipes.Count, Is.EqualTo(1), "one Ctrl+Z puts the line back");
+            Assert.That(Net.Guns.Count, Is.EqualTo(guns - 1), "with its guns");
+            Assert.That(Net.Guns.All(g => !g.Hydrant.IsNone), Is.True, "hooked as they were");
+        }
+
+        [Test]
+        public void BB105_WithGunsTooOffALinesGunsStayUnhookedAndEnterRemoves()
+        {
+            BuildHouse();
+            var pipe = BuildLine();
+            int guns = FillGuns();
+            var tool = RemoveTool();
+            tool.WithGuns = false;
+            _under = pipe.Id;
+            Click(300, 300);
+            Assert.That(tool.SnowArmed, Is.EqualTo(pipe.Id));
+            Assert.That(tool.Escape(), Is.EqualTo(ToolBackOut.Stepped), "Esc keeps it");
+            Assert.That(tool.SnowArmed.IsNone, Is.True);
+            Assert.That(Net.Pipes.Count, Is.EqualTo(1));
+            Click(300, 300);
+            _under = SnowId.None;
+            _host.Tick(new ToolInput { Keys = ToolKeys.Next });   // Enter
+            Assert.That(Net.Pipes, Is.Empty);
+            Assert.That(Net.Guns.Count, Is.EqualTo(guns), "the guns stay where they stand");
+            Assert.That(Net.Guns.All(g => g.Hydrant.IsNone), Is.True, "unhooked");
+        }
+
+        [Test]
+        public void BB105_AHydrantGoesOnAClickAndALinesEndDoesNotGoAlone()
+        {
+            BuildHouse();
+            var pipe = BuildLine();
+            FillGuns();
+            var tool = RemoveTool();
+            var tap = Net.TapsOn(pipe.Id).First(t => t.Kind == SnowNodeKind.Hydrant);
+            var gun = Net.GunOn(tap.Id);
+            _under = tap.Id;
+            Click(300, 300);
+            Assert.That(Net.FindNode(tap.Id), Is.Null, "a hydrant goes on the click");
+            Assert.That(Net.FindGun(gun.Id), Is.Null, "with its gun (Guns too)");
+            int nodes = Net.Nodes.Count;
+            _under = pipe.To;   // the free end's hydrant
+            Click(300, 300);
+            Assert.That(Net.Nodes.Count, Is.EqualTo(nodes));
+            StringAssert.Contains("remove the line", _host.Context.Window.Message);
+            // A pump house: selected first, then gone, its line left on a junction.
+            var house = Net.Houses.Single();
+            _under = house.Id;
+            Click(300, 300);
+            Assert.That(tool.SnowArmed, Is.EqualTo(house.Id));
+            Click(300, 300);
+            Assert.That(Net.Houses, Is.Empty);
+            Assert.That(Net.Pipes.Count, Is.EqualTo(1), "its line stays");
+        }
+
+        [Test]
+        public void BB105_ADoubleClickPlacesOneGunAndTheLassoRemovesGuns()
+        {
+            BuildHouse();
+            BuildLine();
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            var tool = (SnowGunTool)_host.Active;
+            var hydrant = Net.Nodes.Where(n => n.Kind == SnowNodeKind.Hydrant).OrderBy(n => n.At.X).Skip(2).First();
+            float x = hydrant.At.X / 1000f + 1, z = hydrant.At.Y / 1000f - 4;
+            Click(x, z);
+            Click(x, z);
+            Assert.That(Net.Guns.Count, Is.EqualTo(1), "the second click of a double click places nothing");
+            StringAssert.Contains("already stands", _host.Context.Window.Message);
+            Click(x + 0.5f, z);
+            Assert.That(Net.Guns.Count, Is.EqualTo(1), "nor half a metre away");
+            tool.Choose(GunModel.Stick20, 1);
+            Click(50, 0);
+            int guns = Net.Guns.Count;
+            Assert.That(guns, Is.GreaterThan(3));
+            tool.Choose(GunModel.Stick20, 2);
+            tool.Pick(Net.Guns.Take(3).Select(g => g.Id).ToList());
+            long rev = _design.Revision;
+            tool.RemovePicked();
+            Assert.That(Net.Guns.Count, Is.EqualTo(guns - 3), "the lasso's Remove takes its guns");
+            Assert.That(_design.Revision, Is.EqualTo(rev + 1), "in one step");
+            Assert.That(tool.Picked, Is.Empty);
+            Assert.That(Net.Nodes.Count(n => n.Kind == SnowNodeKind.Hydrant && Net.GunOn(n.Id) == null), Is.GreaterThanOrEqualTo(3), "their hydrants are free again");
         }
     }
 }

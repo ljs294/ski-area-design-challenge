@@ -14,8 +14,13 @@ namespace MountainPlanner.Presentation
         {
             public readonly Color Colour;
             public readonly string Label, Figure;
-            /// <summary>White hatching over the swatch (double black).</summary>
+            /// <summary>White hatching over the swatch (double black; a pipe over its limit).</summary>
             public readonly bool Hatched;
+            /// <summary>BB123 part 2: a swatch that shades from <see cref="Colour"/> to <see cref="To"/>, left to right.</summary>
+            public readonly bool Gradient;
+            public readonly Color To;
+            /// <summary>BB123 part 2: a dashed swatch (no water reaches).</summary>
+            public readonly bool Dashed;
 
             public Entry(Color colour, string label, string figure, bool hatched = false)
             {
@@ -23,6 +28,27 @@ namespace MountainPlanner.Presentation
                 Label = label;
                 Figure = figure;
                 Hatched = hatched;
+                Gradient = Dashed = false;
+                To = colour;
+            }
+
+            public Entry(Color from, Color to, string label, string figure)
+            {
+                Colour = from;
+                To = to;
+                Gradient = true;
+                Label = label;
+                Figure = figure;
+                Hatched = Dashed = false;
+            }
+
+            public Entry(Color colour, string label, bool dashed)
+            {
+                Colour = To = colour;
+                Label = label;
+                Figure = "";
+                Dashed = dashed;
+                Hatched = Gradient = false;
             }
         }
 
@@ -184,18 +210,65 @@ namespace MountainPlanner.Presentation
         public const string TrafficLiftsHead = "Lifts: how full the chairs run";
         public const string TrafficNote = "A circle at a lift's bottom grows with its line: the line and the wait beside it.";
 
-        // ---------- Pipe pressure (task 4.15, the approved mockup's legend) ----------
+        // ---------- Analysis › Snowmaking's maps (Bug Bash 2 BB123 part 2, the owner's mockup 2026-12-16) ----------
 
-        public const string PressureTitle = "Pipe pressure";
-        /// <summary>One fixed scale for every network (plan: anchored at the 200 psi a gun needs), so colours compare between edits.</summary>
-        public static Entry[] Pressure => new[]
+        public const string SnowPipesTitle = "Snow pipes";
+        public const string SnowPipesNote = "Pick a map at the top of the Snowmaking tab to colour the pipes. The ground shows the snow depth.";
+
+        public const string FlowTitle = "Water flow";
+        /// <summary>The flow bar's marks: the words and where each sits along the bar (0 to 1).</summary>
+        public static (string Word, float At)[] FlowMarks => new[]
         {
-            new Entry(Snowmaking.SnowNetworkView.PressureColour(120), "Guns can't start", "under 200 psi"),
-            new Entry(Snowmaking.SnowNetworkView.PressureColour(500), "Enough for a gun", "200–800"),
-            new Entry(Snowmaking.SnowNetworkView.PressureColour(900), "Near the pipe class", "800–1,000"),
-            new Entry(Snowmaking.SnowNetworkView.PressureColour(1100), "Over the class", "over 1,000"),
+            ("20 gpm", 0f), ("200", Snowmaking.SnowMapColours.FlowShare(200)), ("4,000+", 1f),
         };
-        public const string PressureNote = "Psi at grade, on one scale for every network, so colours compare between edits. Greyed while a change is being solved.";
+        public static Entry FlowNone => new Entry(Snowmaking.SnowMapColours.NoWater, "No Water Flow", false);
+        public const string FlowNote = "Diameter of pipe is represented by width of line. Water flows direction of arrows.";
+
+        public const string PressureTitle = "Water pressure";
+        /// <summary>The bands, top to bottom (the owner's version B), from the palette and the guns' own needs.</summary>
+        public static Entry[] Pressure
+        {
+            get
+            {
+                string limit = Psi(Snowmaking.SnowMapColours.LimitPsi), most = Psi(Snowmaking.SnowMapColours.OptimalPsi), least = Psi(Snowmaking.SnowMapColours.MarginalPsi);
+                return new[]
+                {
+                    new Entry(Snowmaking.SnowMapColours.OverRed, Snowmaking.SnowMapColours.BandWord(Snowmaking.PressureBand.Over), "over " + limit + " psi", hatched: true),
+                    new Entry(Snowmaking.SnowMapColours.Dark, Snowmaking.SnowMapColours.Light, Snowmaking.SnowMapColours.BandWord(Snowmaking.PressureBand.Optimal), limit + " to " + most),
+                    new Entry(Snowmaking.SnowMapColours.PaleOrange, Snowmaking.SnowMapColours.BandWord(Snowmaking.PressureBand.Marginal), least + " to " + most),
+                    new Entry(Snowmaking.SnowMapColours.Orange, Snowmaking.SnowMapColours.BandWord(Snowmaking.PressureBand.Low), "under " + least),
+                    new Entry(Snowmaking.SnowMapColours.NoWater, Snowmaking.SnowMapColours.BandWord(Snowmaking.PressureBand.NoWater), true),
+                };
+            }
+        }
+        public const string PressureNote = "Marginal: Only snowmakers with lower pressure requirements can run.\nLow/No: No snowmakers are able to run.";
+
+        public const string FrictionTitle = "Friction loss";
+        public static string FrictionHead(UnitSystem units) => units == UnitSystem.Imperial ? "Psi lost per 1,000 ft of pipe" : "Psi lost per 100 m of pipe";
+
+        /// <summary>Low, Medium and High as gradients, with their ranges in the player's units (per 100 m: the same breaks).</summary>
+        public static Entry[] Friction(UnitSystem units)
+        {
+            var c = Snowmaking.SnowMapColours.FrictionAt;
+            string Per(float perThousandFt) => units == UnitSystem.Imperial ? perThousandFt.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                                                                             : (perThousandFt / 3.048f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            float med = Snowmaking.SnowMapColours.MediumLoss, high = Snowmaking.SnowMapColours.HighLoss;
+            return new[]
+            {
+                new Entry(Snowmaking.SnowMapColours.Friction(c[0]), Snowmaking.SnowMapColours.Friction(med), Snowmaking.SnowMapColours.LossWords[0], "under " + Per(med)),
+                new Entry(Snowmaking.SnowMapColours.Friction(med), Snowmaking.SnowMapColours.Friction(high), Snowmaking.SnowMapColours.LossWords[1], Per(med) + " to " + Per(high)),
+                new Entry(Snowmaking.SnowMapColours.Friction(high), Snowmaking.SnowMapColours.Friction(c[c.Length - 1]), Snowmaking.SnowMapColours.LossWords[2], "over " + Per(high)),
+                new Entry(Snowmaking.SnowMapColours.NoWater, "No Water Flow", false),
+            };
+        }
+        public const string FrictionNote = "High also where water runs faster than 15 ft/s. Water flows direction of arrows.";
+
+        public const string GunsHead = "Guns";
+        /// <summary>The Guns dropdown's two choices (shared with the Check network tool).</summary>
+        public static readonly string[] GunsChoices = { "Current Plan", "All Guns" };
+        public const string NoGunsRunning = "No guns running. Try All Guns.";
+
+        static string Psi(float psi) => psi.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture);
 
         public const string SlopeTitle = "Slope angle", ExposureTitle = "Slope exposure", SnowDepthTitle = "Snow depth";
         public const string SlopeNote = "Grade: rise over run (100% is 45°).";

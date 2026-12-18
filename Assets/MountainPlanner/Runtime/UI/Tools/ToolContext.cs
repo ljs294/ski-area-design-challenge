@@ -148,12 +148,23 @@ namespace MountainPlanner.UI.Tools
         /// <summary>Task 4.15: whether the game's solve is waiting on its latency after an edit (the result shows greyed).</summary>
         public Func<bool> SnowPending { get; set; }
 
-        /// <summary>Task 4.15: turns the game's "every gun running" check on or off.</summary>
+        /// <summary>Task 4.15: turns the game's "every gun running" check on or off (Bug Bash 2 BB123 part 2: the Guns choice,
+        /// Current Plan or All Guns, which Analysis › Snowmaking's maps share; it holds when the tool closes).</summary>
         public Action<bool> SetSnowCheck { get; set; }
+
+        /// <summary>BB123 part 2: the Guns choice now (true: All Guns).</summary>
+        public Func<bool> SnowAllGuns { get; set; }
 
         /// <summary>Task 4.15: lights network pieces on the map (pipes, nodes, houses, guns; empty for none) and the
         /// "Show me" flight to one point (null: stay).</summary>
         public Action<IReadOnlyList<SnowId>, PointMm?> ShowSnow { get; set; }
+
+        /// <summary>Lights snowmaking parts in red on the pipe map: what a removal takes (Bug Bash 2 BB105); empty for none.</summary>
+        public Action<IReadOnlyList<SnowId>> ShowSnowGoing { get; set; }
+
+        /// <summary>Bug Bash 2 BB105: the snowmaking part under the pointer as the cards pick it (a gun's pin or model, a node
+        /// or pump house, then a water line within a few pixels), or none. For the Remove tool. Allocates nothing.</summary>
+        public Func<SnowId> SnowUnderPointer { get; set; }
 
         /// <summary>Where confirmed earthwork is paid for (BR19): the Phase 4 economy; null until then, so nothing is charged.</summary>
         public IEarthworkCharges Charges { get; set; }

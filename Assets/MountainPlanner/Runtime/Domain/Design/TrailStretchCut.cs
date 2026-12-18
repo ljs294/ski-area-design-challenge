@@ -23,6 +23,9 @@ namespace MountainPlanner.Domain.Design
 
         /// <summary>How far a cross-cut reaches either side of the centreline at most: 1,000 ft.</summary>
         const double ReachMetres = 304.8;
+        /// <summary>BB126: the shortest part of a run a removal leaves, metres: 100 ft, the distance nodes merge within (NT42),
+        /// so no leftover is a sliver no trail can tell apart from its neighbour's node.</summary>
+        public const double LeftoverMinMetres = 100 * 0.3048;
         /// <summary>A cross-cut ends this far past the last painted cell.</summary>
         const int PastCells = 3;
         /// <summary>The centreline sampled this often when checking that the cut holds.</summary>
@@ -43,7 +46,8 @@ namespace MountainPlanner.Domain.Design
             double from = Math.Max(0, fromMm / 1000.0), to = Math.Min(length, toMm / 1000.0);
             if (line.Count < 4 || to - from < 0.5) return "That stretch is too short to take out.";
             var mask = run.Shape.Mask;
-            bool keepsTop = from > 0.5, keepsBottom = to < length - 0.5;
+            // BB126 (clean leftovers): a part above or below shorter than a node merge (NT42, 100 ft) goes with the stretch.
+            bool keepsTop = from > LeftoverMinMetres, keepsBottom = to < length - LeftoverMinMetres;
 
             // The cells walled off: the paint less both cross-cuts.
             var walled = new TrailMask.Builder(mask.Row0, mask.RowEnd);

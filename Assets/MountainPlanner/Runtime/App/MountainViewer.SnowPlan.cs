@@ -44,11 +44,16 @@ namespace MountainPlanner.App
         internal static SimSnowPlan SnowPlanFor(DesignDocument doc, TrailSections sections, ITrailGeometry geometry)
         {
             var runs = new List<KeyValuePair<ulong, TrailSnowmaking>>();
-            foreach (var t in doc.Trails)
+            var seen = new HashSet<ulong>();
+            if (sections != null)
             {
-                if (t.Stage != WorkStage.Built) continue;
-                runs.Add(new KeyValuePair<ulong, TrailSnowmaking>(t.Id.Value, SnowmakingOn(doc, sections, geometry, t)));
+                // BB126: each built trail's own schedule, by the id the simulation knows the trail by.
+                foreach (var t in TrailUnits.Built(sections))
+                    if (seen.Add(t.UnitId)) runs.Add(new KeyValuePair<ulong, TrailSnowmaking>(t.UnitId, TrailUnits.SnowmakingOf(doc, t)));
             }
+            else
+                foreach (var t in doc.Trails)
+                    if (t.Stage == WorkStage.Built) runs.Add(new KeyValuePair<ulong, TrailSnowmaking>(t.Id.Value, t.Snowmaking));
             return SimSnowPlan.From(runs);
         }
 
@@ -90,9 +95,11 @@ namespace MountainPlanner.App
             var map = _simNow?.GunTrails;
             var net = Design?.Document?.Snow;
             if (map == null || net == null) return list;
+            // BB126: the worker's map names the trail under each gun by the id it knows the trail by.
             var runs = new HashSet<ulong>();
             var t = TrailRowOf(id);
-            if (t != null) foreach (var s in t.Segments) runs.Add(s.Piece.Value);
+            if (t != null && t.UnitId != 0) runs.Add(t.UnitId);
+            else if (t != null) foreach (var s in t.Segments) runs.Add(s.Piece.Value);
             else runs.Add(id);
             foreach (var g in net.Guns)
             {
@@ -124,6 +131,8 @@ namespace MountainPlanner.App
         bool? TrailMakeOfRun(ulong runId)
         {
             var doc = Design?.Document;
+            var unit = doc != null ? SimTrail(runId) : null;   // BB126: the worker's id for a trail
+            if (unit != null) return TrailUnits.SnowmakingOf(doc, unit).Make;
             var run = doc?.FindTrail(new TrailId(runId));
             return run != null && run.Stage == WorkStage.Built ? SnowmakingOn(doc, _sections, _netGeometry, run).Make : (bool?)null;
         }
@@ -168,7 +177,8 @@ namespace MountainPlanner.App
                 guns += live.Guns[i]; running += live.AutoRunning[i]; target = live.TargetIn[i];
                 if (live.Measured[i]) { shareSum += live.AtTargetPermille[i]; measured++; }
             }
-            if (t != null) { var seen = new HashSet<ulong>(); foreach (var s in t.Segments) if (seen.Add(s.Piece.Value)) Take(s.Piece.Value); }
+            if (t != null && t.UnitId != 0) Take(t.UnitId);   // BB126: the worker's rows are the player's trails
+            else if (t != null) { var seen = new HashSet<ulong>(); foreach (var s in t.Segments) if (seen.Add(s.Piece.Value)) Take(s.Piece.Value); }
             else Take(id);
             if (guns == 0) return null;
             string head = guns == 1 ? "1 gun" : $"{guns} guns";
@@ -181,6 +191,8 @@ namespace MountainPlanner.App
         /// <summary>The name the player sees for a built run's trail (its shaped trail's, else its own), or null.</summary>
         string SnowTrailName(ulong runId)
         {
+            var unit = SimTrail(runId);   // BB126: the worker's id for a trail
+            if (unit != null && !string.IsNullOrEmpty(unit.Name)) return unit.Name;
             var id = new TrailId(runId);
             var resolved = _sections?.TrailOf(id);
             if (resolved != null && !string.IsNullOrEmpty(resolved.Name)) return resolved.Name;

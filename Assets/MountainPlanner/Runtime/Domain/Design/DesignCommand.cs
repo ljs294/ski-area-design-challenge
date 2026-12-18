@@ -68,8 +68,10 @@ namespace MountainPlanner.Domain.Design
             if (doc == null) throw new ArgumentNullException(nameof(doc));
             var result = Run(doc);
             // NT43: whatever a command did to the runs, the shaped trails keep only what's there (TrailLines.Normalise).
-            if (!result.Accepted || !result.Document.TrailsDifferFrom(doc)) return result;
-            var whole = TrailLines.Normalise(result.Document);
+            if (!result.Accepted) return result;
+            var whole = result.Document.TrailsDifferFrom(doc) ? TrailLines.Normalise(result.Document) : result.Document;
+            // BB126: a shaped trail that goes hands its settings down to the runs it leaves on their own.
+            whole = TrailLines.HandDown(doc, whole);
             return ReferenceEquals(whole, result.Document) ? result : CommandResult.Accept(whole, result.Created);
         }
 

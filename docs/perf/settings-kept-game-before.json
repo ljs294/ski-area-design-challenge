@@ -1,0 +1,586 @@
+{
+    "schema": "mountain-planner-settings-benchmark/1",
+    "commit": "1ac054f8c10cfca669f34c04546809ccfc9098ee",
+    "measuredUtc": "2026-12-16T02:20:04.8671158Z",
+    "gpu": "NVIDIA GeForce RTX 3060 Ti",
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor ",
+    "screen": "1920x1080",
+    "quality": "High",
+    "commitDirty": true,
+    "development": false,
+    "pass": false,
+    "trails": 41,
+    "lifts": 7,
+    "guns": 241,
+    "frameBudgetMs": 20.0,
+    "idleFrame": {
+        "count": 120,
+        "mean": 10.89888858795166,
+        "p50": 10.347200393676758,
+        "p95": 12.35109806060791,
+        "max": 35.13779830932617
+    },
+    "series": [
+        {
+            "name": "card: grooming priority",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 6.280795097351074,
+                "p50": 6.26639986038208,
+                "p95": 7.355500221252441,
+                "max": 7.622099876403809
+            },
+            "worstFrame": {
+                "count": 20,
+                "mean": 1051.679931640625,
+                "p50": 1047.1146240234375,
+                "p95": 1074.2379150390625,
+                "max": 1076.85986328125
+            },
+            "settled": {
+                "count": 20,
+                "mean": 1973.8831787109375,
+                "p50": 2009.8416748046875,
+                "p95": 2041.298095703125,
+                "max": 2049.417236328125
+            },
+            "framesOver": 199,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 20,
+            "designsSent": 40,
+            "builtRuns": 20,
+            "skiNetworkBuilds": 20,
+            "skierPathBuilds": 39
+        },
+        {
+            "name": "card: grooming setting",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 6.304355144500732,
+                "p50": 6.285200119018555,
+                "p95": 6.405900001525879,
+                "max": 6.620200157165527
+            },
+            "worstFrame": {
+                "count": 20,
+                "mean": 1047.3233642578125,
+                "p50": 1046.2862548828125,
+                "p95": 1067.2623291015625,
+                "max": 1076.6778564453125
+            },
+            "settled": {
+                "count": 20,
+                "mean": 2006.6241455078125,
+                "p50": 2005.3653564453125,
+                "p95": 2032.9176025390625,
+                "max": 2033.6142578125
+            },
+            "framesOver": 198,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 20,
+            "designsSent": 40,
+            "builtRuns": 20,
+            "skiNetworkBuilds": 20,
+            "skierPathBuilds": 40
+        },
+        {
+            "name": "card: snow priority",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 6.4581451416015629,
+                "p50": 6.299300193786621,
+                "p95": 6.772200107574463,
+                "max": 8.392800331115723
+            },
+            "worstFrame": {
+                "count": 20,
+                "mean": 1040.1934814453125,
+                "p50": 1038.90234375,
+                "p95": 1057.575927734375,
+                "max": 1074.5606689453125
+            },
+            "settled": {
+                "count": 20,
+                "mean": 2002.504638671875,
+                "p50": 1998.4000244140625,
+                "p95": 2036.093505859375,
+                "max": 2040.20849609375
+            },
+            "framesOver": 201,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 20,
+            "designsSent": 40,
+            "builtRuns": 20,
+            "skiNetworkBuilds": 20,
+            "skierPathBuilds": 40
+        },
+        {
+            "name": "card: snow target",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 6.445990085601807,
+                "p50": 6.296800136566162,
+                "p95": 6.66379976272583,
+                "max": 8.645099639892579
+            },
+            "worstFrame": {
+                "count": 20,
+                "mean": 1041.0582275390625,
+                "p50": 1031.9296875,
+                "p95": 1060.65966796875,
+                "max": 1164.7139892578125
+            },
+            "settled": {
+                "count": 20,
+                "mean": 2001.1873779296875,
+                "p50": 1985.9727783203125,
+                "p95": 2024.509033203125,
+                "max": 2130.3701171875
+            },
+            "framesOver": 192,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 20,
+            "designsSent": 40,
+            "builtRuns": 20,
+            "skiNetworkBuilds": 20,
+            "skierPathBuilds": 40
+        },
+        {
+            "name": "card: Make snow",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 6.742024898529053,
+                "p50": 6.328999996185303,
+                "p95": 7.264900207519531,
+                "max": 13.28279972076416
+            },
+            "worstFrame": {
+                "count": 20,
+                "mean": 1032.2254638671875,
+                "p50": 1029.7308349609375,
+                "p95": 1040.7506103515625,
+                "max": 1051.4693603515625
+            },
+            "settled": {
+                "count": 20,
+                "mean": 1990.7733154296875,
+                "p50": 1988.433837890625,
+                "p95": 2013.2542724609375,
+                "max": 2030.425048828125
+            },
+            "framesOver": 192,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 20,
+            "designsSent": 40,
+            "builtRuns": 20,
+            "skiNetworkBuilds": 20,
+            "skierPathBuilds": 40
+        },
+        {
+            "name": "card: another trail",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 0.6531050205230713,
+                "p50": 0.6074000000953674,
+                "p95": 0.9807999730110169,
+                "max": 1.0383000373840333
+            },
+            "worstFrame": {
+                "count": 20,
+                "mean": 13.776390075683594,
+                "p50": 13.399199485778809,
+                "p95": 15.358304977416993,
+                "max": 15.796797752380371
+            },
+            "settled": {
+                "count": 20,
+                "mean": 13.786270141601563,
+                "p50": 13.419300079345704,
+                "p95": 15.421199798583985,
+                "max": 17.128000259399415
+            },
+            "framesOver": 0,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 0,
+            "designsSent": 0,
+            "builtRuns": 0,
+            "skiNetworkBuilds": 0,
+            "skierPathBuilds": 0
+        },
+        {
+            "name": "Grooming tab: a row's priority",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 6.035910129547119,
+                "p50": 6.000800132751465,
+                "p95": 6.091300010681152,
+                "max": 6.635000228881836
+            },
+            "worstFrame": {
+                "count": 20,
+                "mean": 1026.7943115234375,
+                "p50": 1024.033447265625,
+                "p95": 1047.759033203125,
+                "max": 1094.2408447265625
+            },
+            "settled": {
+                "count": 20,
+                "mean": 2270.68701171875,
+                "p50": 2258.01220703125,
+                "p95": 2287.466552734375,
+                "max": 2453.947021484375
+            },
+            "framesOver": 213,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 20,
+            "designsSent": 40,
+            "builtRuns": 20,
+            "skiNetworkBuilds": 20,
+            "skierPathBuilds": 40
+        },
+        {
+            "name": "Snowmaking tab: a row's target",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 0.011760000139474869,
+                "p50": 0.002199999988079071,
+                "p95": 0.00279999990016222,
+                "max": 0.19300000369548798
+            },
+            "worstFrame": {
+                "count": 0,
+                "mean": 0.0,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0.0
+            },
+            "settled": {
+                "count": 0,
+                "mean": 0.0,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0.0
+            },
+            "framesOver": 0,
+            "refused": 20,
+            "neverSettled": 0,
+            "designSteps": 0,
+            "designsSent": 0,
+            "builtRuns": 0,
+            "skiNetworkBuilds": 0,
+            "skierPathBuilds": 0
+        },
+        {
+            "name": "tabs: Grooming and Snowmaking in turn",
+            "clock": "paused",
+            "click": {
+                "count": 20,
+                "mean": 6.2367401123046879,
+                "p50": 5.681600093841553,
+                "p95": 7.620100021362305,
+                "max": 7.881999969482422
+            },
+            "worstFrame": {
+                "count": 20,
+                "mean": 34.174686431884769,
+                "p50": 25.175800323486329,
+                "p95": 43.88090133666992,
+                "max": 45.291603088378909
+            },
+            "settled": {
+                "count": 20,
+                "mean": 34.72248458862305,
+                "p50": 25.915000915527345,
+                "p95": 44.481998443603519,
+                "max": 46.04759979248047
+            },
+            "framesOver": 20,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 0,
+            "designsSent": 0,
+            "builtRuns": 0,
+            "skiNetworkBuilds": 0,
+            "skierPathBuilds": 0
+        },
+        {
+            "name": "card: grooming priority",
+            "clock": "running",
+            "click": {
+                "count": 10,
+                "mean": 6.318419933319092,
+                "p50": 6.264400005340576,
+                "p95": 6.79010009765625,
+                "max": 6.79010009765625
+            },
+            "worstFrame": {
+                "count": 10,
+                "mean": 1051.05908203125,
+                "p50": 1046.350830078125,
+                "p95": 1082.5810546875,
+                "max": 1082.5810546875
+            },
+            "settled": {
+                "count": 10,
+                "mean": 2015.94091796875,
+                "p50": 2005.622802734375,
+                "p95": 2082.73583984375,
+                "max": 2082.73583984375
+            },
+            "framesOver": 107,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 10,
+            "designsSent": 20,
+            "builtRuns": 10,
+            "skiNetworkBuilds": 10,
+            "skierPathBuilds": 20
+        },
+        {
+            "name": "card: grooming setting",
+            "clock": "running",
+            "click": {
+                "count": 10,
+                "mean": 6.298669815063477,
+                "p50": 6.259399890899658,
+                "p95": 6.582699775695801,
+                "max": 6.582699775695801
+            },
+            "worstFrame": {
+                "count": 10,
+                "mean": 1052.736083984375,
+                "p50": 1041.8138427734375,
+                "p95": 1101.94189453125,
+                "max": 1101.94189453125
+            },
+            "settled": {
+                "count": 10,
+                "mean": 2025.0076904296875,
+                "p50": 2016.773681640625,
+                "p95": 2069.080810546875,
+                "max": 2069.080810546875
+            },
+            "framesOver": 88,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 10,
+            "designsSent": 20,
+            "builtRuns": 10,
+            "skiNetworkBuilds": 10,
+            "skierPathBuilds": 20
+        },
+        {
+            "name": "card: snow priority",
+            "clock": "running",
+            "click": {
+                "count": 10,
+                "mean": 6.705920219421387,
+                "p50": 6.290500164031982,
+                "p95": 9.400500297546387,
+                "max": 9.400500297546387
+            },
+            "worstFrame": {
+                "count": 10,
+                "mean": 1045.1077880859375,
+                "p50": 1038.89404296875,
+                "p95": 1086.782470703125,
+                "max": 1086.782470703125
+            },
+            "settled": {
+                "count": 10,
+                "mean": 2026.0528564453125,
+                "p50": 2026.6363525390625,
+                "p95": 2049.017333984375,
+                "max": 2049.017333984375
+            },
+            "framesOver": 109,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 10,
+            "designsSent": 20,
+            "builtRuns": 10,
+            "skiNetworkBuilds": 10,
+            "skierPathBuilds": 20
+        },
+        {
+            "name": "card: snow target",
+            "clock": "running",
+            "click": {
+                "count": 10,
+                "mean": 6.306819915771484,
+                "p50": 6.2652997970581059,
+                "p95": 6.542900085449219,
+                "max": 6.542900085449219
+            },
+            "worstFrame": {
+                "count": 10,
+                "mean": 1042.1986083984375,
+                "p50": 1031.929931640625,
+                "p95": 1074.98779296875,
+                "max": 1074.98779296875
+            },
+            "settled": {
+                "count": 10,
+                "mean": 2026.18017578125,
+                "p50": 2028.8182373046875,
+                "p95": 2047.737060546875,
+                "max": 2047.737060546875
+            },
+            "framesOver": 109,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 10,
+            "designsSent": 20,
+            "builtRuns": 10,
+            "skiNetworkBuilds": 10,
+            "skierPathBuilds": 20
+        },
+        {
+            "name": "card: another trail",
+            "clock": "running",
+            "click": {
+                "count": 10,
+                "mean": 0.6085399985313416,
+                "p50": 0.6018000245094299,
+                "p95": 0.679099977016449,
+                "max": 0.679099977016449
+            },
+            "worstFrame": {
+                "count": 10,
+                "mean": 15.091719627380371,
+                "p50": 14.140100479125977,
+                "p95": 17.64000129699707,
+                "max": 17.64000129699707
+            },
+            "settled": {
+                "count": 10,
+                "mean": 14.72404956817627,
+                "p50": 14.282699584960938,
+                "p95": 17.455299377441408,
+                "max": 17.455299377441408
+            },
+            "framesOver": 0,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 0,
+            "designsSent": 0,
+            "builtRuns": 0,
+            "skiNetworkBuilds": 0,
+            "skierPathBuilds": 0
+        },
+        {
+            "name": "Grooming tab: a row's priority",
+            "clock": "running",
+            "click": {
+                "count": 10,
+                "mean": 6.180570125579834,
+                "p50": 5.972899913787842,
+                "p95": 7.520400047302246,
+                "max": 7.520400047302246
+            },
+            "worstFrame": {
+                "count": 10,
+                "mean": 1035.2239990234375,
+                "p50": 1023.4617919921875,
+                "p95": 1070.1402587890625,
+                "max": 1070.1402587890625
+            },
+            "settled": {
+                "count": 10,
+                "mean": 2284.758544921875,
+                "p50": 2271.9072265625,
+                "p95": 2361.923828125,
+                "max": 2361.923828125
+            },
+            "framesOver": 119,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 10,
+            "designsSent": 20,
+            "builtRuns": 10,
+            "skiNetworkBuilds": 10,
+            "skierPathBuilds": 20
+        },
+        {
+            "name": "Snowmaking tab: a row's target",
+            "clock": "running",
+            "click": {
+                "count": 10,
+                "mean": 0.004769999999552965,
+                "p50": 0.0024999999441206457,
+                "p95": 0.024900000542402269,
+                "max": 0.024900000542402269
+            },
+            "worstFrame": {
+                "count": 0,
+                "mean": 0.0,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0.0
+            },
+            "settled": {
+                "count": 0,
+                "mean": 0.0,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0.0
+            },
+            "framesOver": 0,
+            "refused": 10,
+            "neverSettled": 0,
+            "designSteps": 0,
+            "designsSent": 0,
+            "builtRuns": 0,
+            "skiNetworkBuilds": 0,
+            "skierPathBuilds": 0
+        },
+        {
+            "name": "tabs: Grooming and Snowmaking in turn",
+            "clock": "running",
+            "click": {
+                "count": 10,
+                "mean": 6.833409786224365,
+                "p50": 7.575900077819824,
+                "p95": 8.208999633789063,
+                "max": 8.208999633789063
+            },
+            "worstFrame": {
+                "count": 10,
+                "mean": 37.253292083740237,
+                "p50": 30.016206741333009,
+                "p95": 49.6100959777832,
+                "max": 49.6100959777832
+            },
+            "settled": {
+                "count": 10,
+                "mean": 37.7765998840332,
+                "p50": 30.223800659179689,
+                "p95": 50.91630172729492,
+                "max": 50.91630172729492
+            },
+            "framesOver": 10,
+            "refused": 0,
+            "neverSettled": 0,
+            "designSteps": 0,
+            "designsSent": 0,
+            "builtRuns": 0,
+            "skiNetworkBuilds": 0,
+            "skierPathBuilds": 0
+        }
+    ]
+}

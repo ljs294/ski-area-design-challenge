@@ -42,6 +42,9 @@ namespace MountainPlanner.Presentation
         byte[][] _state;
         bool[] _dirty, _uploaded;
         int[] _slotVersion;
+        /// <summary>Per listed tile: its place in the atlas's textures (row × <see cref="_perRow"/> + column), which the page
+        /// holds + 1. A tile keeps its place from one layout to the next (BB104).</summary>
+        int[] _place;
         readonly System.Collections.Generic.Queue<int> _queue = new System.Collections.Generic.Queue<int>();
         Texture2D _lift, _stateTex, _page;
         Texture2D[] _stripLift, _stripState;
@@ -80,6 +83,8 @@ namespace MountainPlanner.Presentation
         /// <summary>Moves on whenever a slot goes up.</summary>
         public int Version { get; private set; }
         public int SlotsWaiting => _queue.Count;
+        /// <summary>Tiles the textures hold places for (a layout with more makes them again).</summary>
+        public int Places => _perRow * _perRow;
         public int TilesTaken { get; private set; }
 
         public FineSnowAtlas(Rect ring, float[] keep, int gridWidth, int gridHeight)
@@ -90,7 +95,8 @@ namespace MountainPlanner.Presentation
 
         /// <summary>
         /// Lays the atlas out for <paramref name="layout"/> (the one sent to the worker); a layout on another grid is refused.
-        /// The same layout again keeps what is there. Until its tiles come in nothing draws from it.
+        /// The same layout again keeps what is there. Until its tiles come in nothing draws from it, but for the tiles the
+        /// layout before it listed too (BB104, <see cref="Carry"/>): those keep drawing what they held.
         /// </summary>
         public bool Bind(TrailSnowLayout layout)
         {
@@ -103,18 +109,31 @@ namespace MountainPlanner.Presentation
                 Unbind();
                 return false;
             }
-            Unbind();
             var tiles = new FineTiles(layout);
-            Tiles = tiles; LayoutHash = layout.Hash(); FineMetres = layout.FineMetres;
             int n = tiles.Count;
+            int pad = tiles.TileFine + 2 * Gutter;
+            // BB104: a layout the textures here still hold (the same fine size and grid, no more tiles than places: a snow
+            // gun's apron added a few squares) takes them over, each tile both layouts list in the place it has.
+            if (n > 0 && Tiles != null && _lift != null && pad == _pad && n <= _perRow * _perRow && layout.FineMetres == FineMetres
+                && tiles.TilesX == Tiles.TilesX && tiles.TilesY == Tiles.TilesY)
+            {
+                Carry(tiles, layout);
+                return true;
+            }
+            Unbind();
+            Tiles = tiles; LayoutHash = layout.Hash(); FineMetres = layout.FineMetres;
             _stateStaged = null;
             _depth = new ushort[n][]; _state = new byte[n][]; _dirty = new bool[n]; _uploaded = new bool[n]; _slotVersion = new int[n];
             _slotMoguls = new bool[n]; _mogulSlots = 0;
+            _place = new int[n];
+            for (int s = 0; s < n; s++) _place[s] = s;
             SlotsThisFrame = Mathf.Clamp(8192 / (tiles.TileFine * tiles.TileFine), 1, SlotsPerFrame);
             if (n == 0) return true;
-            _pad = tiles.TileFine + 2 * Gutter;
-            _perRow = Mathf.CeilToInt(Mathf.Sqrt(n));
+            _pad = pad;
+            // One row and column to spare, so the tiles a later layout adds find a place without a new texture.
+            _perRow = Mathf.CeilToInt(Mathf.Sqrt(n)) + 1;
             _side = _perRow * _pad;
+            Debug.Log($"[FineSnowAtlas] the atlas made for {n} tiles ({_perRow * _perRow} places, {_side} x {_side} texels)");
             _lift = new Texture2D(_side, _side, TextureFormat.RG32, false, true)
             {
                 name = "Fine snow lift", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
@@ -128,8 +147,7 @@ namespace MountainPlanner.Presentation
                 name = "Fine snow pages", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
             };
             ClearTexture(_lift); ClearTexture(_stateTex);
-            var pages = _page.GetPixelData<float>(0);
-            for (int t = 0; t < pages.Length; t++) pages[t] = 0;
+            _page.GetPixelData<float>(0).AsSpan().Clear();
             _page.Apply(false);
             _stripLift = new Texture2D[Strips]; _stripState = new Texture2D[Strips];
             for (int k = 0; k < Strips; k++)
@@ -150,9 +168,58 @@ namespace MountainPlanner.Presentation
 
         static void ClearTexture(Texture2D t)
         {
-            var data = t.GetPixelData<byte>(0);
-            for (int i = 0; i < data.Length; i++) data[i] = 0;
+            t.GetPixelData<byte>(0).AsSpan().Clear();   // BB104: at once (a byte at a time was most of a layout's 22 ms frame)
             t.Apply(false);
+        }
+
+        /// <summary>
+        /// BB104: a new layout over the textures of the one before. A tile both list keeps its place in the atlas, its copy
+        /// and its page, so it draws on without a gap until the worker's tile for the new layout replaces it (every tile is
+        /// staged again after a layout); a tile only the old one listed loses its page; a new tile takes a free place and
+        /// draws when it comes in. Before, every layout (each snow gun whose snow lands off its trail) made the textures
+        /// again and the trails drew the 8 m snow until every tile was back.
+        /// </summary>
+        void Carry(FineTiles tiles, TrailSnowLayout layout)
+        {
+            var old = Tiles;
+            int n = tiles.Count, places = _perRow * _perRow;
+            var depth = new ushort[n][]; var state = new byte[n][]; var uploaded = new bool[n]; var version = new int[n];
+            var moguls = new bool[n]; var place = new int[n];
+            var taken = new bool[places];
+            int mogulSlots = 0, kept = 0;
+            bool drawing = false;
+            for (int s = 0; s < n; s++)
+            {
+                int was = old.Slot[tiles.Tiles[s]];
+                if (was < 0) { place[s] = -1; continue; }
+                place[s] = _place[was]; taken[place[s]] = true;
+                depth[s] = _depth[was]; state[s] = _state[was]; uploaded[s] = _uploaded[was]; version[s] = _slotVersion[was];
+                moguls[s] = _slotMoguls[was];
+                if (moguls[s]) mogulSlots++;
+                drawing |= uploaded[s];
+                kept++;
+            }
+            for (int s = 0, next = 0; s < n; s++)
+            {
+                if (place[s] >= 0) continue;
+                while (taken[next]) next++;
+                place[s] = next; taken[next] = true;
+            }
+            var pages = _page.GetPixelData<float>(0);
+            bool pagesChanged = false;
+            for (int s = 0; s < old.Count; s++)
+            {
+                int t = old.Tiles[s];
+                if (tiles.Slot[t] < 0 && pages[t] != 0) { pages[t] = 0; pagesChanged = true; }
+            }
+            if (pagesChanged) _page.Apply(false);
+            Tiles = tiles; LayoutHash = layout.Hash();
+            _depth = depth; _state = state; _uploaded = uploaded; _slotVersion = version; _slotMoguls = moguls; _place = place;
+            _dirty = new bool[n]; _queue.Clear(); _stateStaged = null;
+            _mogulSlots = mogulSlots;
+            _drawing = drawing;
+            Shader.SetGlobalVector(ParamsId, new Vector4(drawing ? 1 : 0, FineMetres, tiles.TileFine, _pad));
+            Debug.Log($"[FineSnowAtlas] a new layout took the atlas over: {kept} tiles kept their places, {n - kept} new, {old.Count - kept} gone ({places} places)");
         }
 
         void Unbind()
@@ -161,6 +228,7 @@ namespace MountainPlanner.Presentation
             Destroy(_lift); Destroy(_stateTex); Destroy(_page);
             if (_stripLift != null) for (int k = 0; k < Strips; k++) { Destroy(_stripLift[k]); Destroy(_stripState[k]); }
             _lift = _stateTex = _page = null; _stripLift = _stripState = null;
+            _pad = _perRow = _side = 0;
             Tiles = null; LayoutHash = 0; _queue.Clear(); _drawing = false; _stateStaged = null;
             _slotMoguls = null; _mogulSlots = 0; _mogulCode = false;
             Shader.SetKeyword(Keywords.Moguls, false);
@@ -282,7 +350,7 @@ namespace MountainPlanner.Presentation
                 Pad(s, staged * texels);
                 _placed[staged++] = s;
                 int t = Tiles.Tiles[s];
-                if (pages[t] != s + 1) { pages[t] = s + 1; pagesChanged = true; }
+                if (pages[t] != _place[s] + 1) { pages[t] = _place[s] + 1; pagesChanged = true; }
             }
             if (copy)
             {
@@ -293,7 +361,7 @@ namespace MountainPlanner.Presentation
                 sl.Apply(false); ss.Apply(false);
                 for (int k = 0; k < staged; k++)
                 {
-                    int s = _placed[k], ox = s % _perRow * _pad, oy = s / _perRow * _pad;
+                    int at = _place[_placed[k]], ox = at % _perRow * _pad, oy = at / _perRow * _pad;
                     Graphics.CopyTexture(sl, 0, 0, 0, k * _pad, _pad, _pad, _lift, 0, 0, ox, oy);
                     Graphics.CopyTexture(ss, 0, 0, 0, k * _pad, _pad, _pad, _stateTex, 0, 0, ox, oy);
                 }
@@ -304,7 +372,7 @@ namespace MountainPlanner.Presentation
                 var state = _stateTex.GetPixelData<byte>(0);
                 for (int k = 0; k < staged; k++)
                 {
-                    int s = _placed[k], ox = s % _perRow * _pad, oy = s / _perRow * _pad;
+                    int at = _place[_placed[k]], ox = at % _perRow * _pad, oy = at / _perRow * _pad;
                     for (int j = 0; j < _pad; j++)
                     {
                         NativeArray<ushort>.Copy(_scratchLift, (k * texels + j * _pad) * 2, lift, ((oy + j) * _side + ox) * 2, _pad * 2);

@@ -89,6 +89,25 @@ namespace MountainPlanner.Tests
             Assert.That(Sections(h).Trails.Select(t => t.Name), Is.EqualTo(new[] { "Split" }));
         }
 
+        // BB126: a shaped trail that goes hands its grooming down to the run it leaves on its own; one that stays doesn't.
+        [Test]
+        public void BB126_AShapedTrailThatGoesHandsItsSettingsDown()
+        {
+            var (h, main) = MainRun();
+            var ts = Sections(h);
+            Submit(h, TrailSectionsEdit.Rename(h.Document, h.Revision, ts, ts.TrailOf(main), "Shaped"));
+            ts = Sections(h);
+            Submit(h, SetTrailGrooming.For(h.Revision, Named(ts, "Shaped"), GroomSetting.EveryNight, GroomPriority.High));
+            var doc = h.Document;
+            Assert.That(doc.Lines.Count, Is.EqualTo(1), "Main is a shaped trail now");
+            Assert.That(doc.FindTrail(main).Grooming.Setting, Is.EqualTo(GroomSetting.Default), "the run's own copy is untouched while the trail holds it");
+            Assert.That(TrailLines.HandDown(doc, doc), Is.SameAs(doc));
+
+            var gone = TrailLines.HandDown(doc, doc.WithLines(new List<TrailLine>()));
+            Assert.That(gone.FindTrail(main).Grooming.Setting, Is.EqualTo(GroomSetting.EveryNight), "the run carries on as the trail was set");
+            Assert.That(gone.FindTrail(main).Grooming.Priority, Is.EqualTo(GroomPriority.High));
+        }
+
         [Test]
         public void BB36_RemovingAMiddleStretchLeavesARunAboveAndBelow()
         {
@@ -119,6 +138,23 @@ namespace MountainPlanner.Tests
 
             h.Undo();
             Assert.That(h.Document.Trails.Count, Is.EqualTo(1), "undo brings the run back whole");
+        }
+
+        /// <summary>BB126 (clean leftovers): a part shorter than 100 ft above or below the stretch goes with it, never left
+        /// as a sliver of a run.</summary>
+        [Test]
+        public void BB126_ARemovalLeavesNoSliver()
+        {
+            var (h, main) = MainRun();
+            var run = h.Document.FindTrail(main);
+            var line = new TrailNetworkGeometry(Site).CentrelineOf(run);
+            Assert.That(TrailStretchCut.Cut(run, line, Site, Ft(60), Ft(1500), out var upper, out var lower), Is.Null);
+            Assert.That(upper.IsEmpty, Is.True, "60 ft above the stretch goes with it");
+            Assert.That(lower.IsEmpty, Is.False);
+            Assert.That(TrailStretchCut.Cut(run, line, Site, Ft(1500), Ft(2940), out upper, out lower), Is.Null);
+            Assert.That(lower.IsEmpty, Is.True, "60 ft below goes too");
+            Assert.That(TrailStretchCut.Cut(run, line, Site, Ft(150), Ft(1500), out upper, out _), Is.Null);
+            Assert.That(upper.IsEmpty, Is.False, "150 ft is a run's part");
         }
 
         [Test]

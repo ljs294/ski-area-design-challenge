@@ -330,8 +330,7 @@ namespace MountainPlanner.Simulation
             {
                 var ids = new ulong[n];
                 Array.Copy(L.TrailId, ids, n);
-                var map = new int[_gIds.Length];
-                for (int o = 0; o < _gIds.Length; o++) map[o] = Array.IndexOf(ids, _gIds[o]);
+                var map = L.RowsFrom(_gIds, _gHeadRun, _gMain);   // BB126: by id, then by the painted run a trail is mostly made of
                 _gOrder = Remap(_gOrder, map, n); _gPowderNights = Remap(_gPowderNights, map, n); _gWarned = Remap(_gWarned, map, n);
                 _gNewUm = Remap(_gNewUm, map, n); _gSwePrev = Remap(_gSwePrev, map, n); _gStormUm = Remap(_gStormUm, map, n);
                 _gLast = Remap(_gLast, map, n); _gCarryPpm = Remap(_gCarryPpm, map, n); _gTonight = Remap(_gTonight, map, n);
@@ -370,12 +369,16 @@ namespace MountainPlanner.Simulation
                 foreach (int cell in _gWorkedPending) { int b = L.BlockOf(cell); if (b >= 0 && b < _blockWorked.Length) _blockWorked[b] = true; }
                 _gWorkedPending = null;
             }
+            _gMain = L.TrailMainRun; _gHeadRun = L.TrailHeadRun;
             _gSetting = new GroomSetting[n]; _gPrio = new GroomPriority[n];
             _gKey = new long[n]; _gSort = new int[n];
             MapGroomSettings();
             GroomStatics();
             GroomSince();
         }
+
+        /// <summary>BB126: each row's main painted run when the layout was last mapped (never saved; see RowsFrom).</summary>
+        ulong[] _gMain, _gHeadRun;
 
         static T[] Remap<T>(T[] old, int[] map, int n)
         {

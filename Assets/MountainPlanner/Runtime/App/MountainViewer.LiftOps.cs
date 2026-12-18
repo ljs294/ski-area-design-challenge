@@ -17,6 +17,8 @@ namespace MountainPlanner.App
         NetworkGraph _simGraph;
         INetworkFacts _simFacts;
         DesignDocument _simGraphDoc;
+        /// <summary>BB104: the count of designs (<see cref="_designEpoch"/>) the graph was built in, or -1.</summary>
+        long _simGraphEpoch = -1;
         DesignSnapshot _simSent;
         float _nextLiftLive;
         const float LiftLiveSeconds = 0.5f;
@@ -28,11 +30,16 @@ namespace MountainPlanner.App
         INetworkFacts SimFactsFor(DesignDocument doc) => doc != null && ReferenceEquals(doc, _simGraphDoc) ? _simFacts : null;
 
         /// <summary>A network build finished: the simulation gets it with the design it belongs to, if that's the one it runs.</summary>
-        void NetworkForSimulation(DesignDocument doc, NetworkGraph graph, INetworkFacts facts = null)
+        void NetworkForSimulation(DesignDocument doc, NetworkGraph graph, INetworkFacts facts = null, long epoch = -1)
         {
             _simGraph = graph;
             _simFacts = facts;
             _simGraphDoc = doc;
+            _simGraphEpoch = epoch;
+            // BB104: snowmaking-only edits made on the same ground while this was being built asked for no network of their
+            // own (the built work stood still): this one is the newest design's too.
+            var sent = _simSent.Document;
+            if (sent != null && !ReferenceEquals(sent, doc) && epoch >= 0 && epoch == EpochOf(sent)) _simGraphDoc = doc = sent;
             LogGuestNetwork(graph);
             if (_sim != null && _simSent.Document != null && ReferenceEquals(_simSent.Document, doc)) SendDesign(_simSent);
         }

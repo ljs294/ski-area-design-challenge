@@ -65,6 +65,16 @@ namespace MountainPlanner.Presentation.Guests
         /// <summary>The simulation's design revision these paths belong to (the render frame names the one it was written for).</summary>
         public long Revision { get; private set; } = -1;
 
+        long _first = -1;
+
+        /// <summary>BB104: these paths go on for <paramref name="revision"/>, a later design revision that carries the very same
+        /// lifts and network (a snowmaking-only edit), so they aren't built again.</summary>
+        public void Stamp(long revision) => Revision = revision;
+
+        /// <summary>Whether a frame written for design revision <paramref name="revision"/> runs on these paths: the one they
+        /// were built for, and every later one they went on for (so the dots don't blink out while the worker catches up).</summary>
+        public bool Covers(long revision) => revision == Revision || revision >= _first && revision <= Revision;
+
         public static SkierPaths Build(long revision, IReadOnlyList<EdgeInput> edges, IReadOnlyList<Vector3[]> lifts, IReadOnlyList<Vector3> nodes,
                                        Func<float, float, float> ground)
         {
@@ -72,7 +82,7 @@ namespace MountainPlanner.Presentation.Guests
             var side = new List<float2>();
             var laneY = new List<float>();
             var table = new List<float3>();
-            var p = new SkierPaths { Revision = revision };
+            var p = new SkierPaths { Revision = revision, _first = revision };
             p.Edges = new NativeArray<int4>(edges.Count, Allocator.Persistent);
             p.EdgeSize = new NativeArray<float2>(edges.Count, Allocator.Persistent);
             for (int e = 0; e < edges.Count; e++)

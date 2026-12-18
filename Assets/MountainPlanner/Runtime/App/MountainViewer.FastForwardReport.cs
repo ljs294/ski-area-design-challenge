@@ -26,7 +26,9 @@ namespace MountainPlanner.App
         /// <summary>The Simulation's state hash of the snow's inputs as last sent (the clone's; patches follow it).</summary>
         ulong _simSnowTerrainHash;
         /// <summary>The design revision last sent to the worker, by hash.</summary>
-        ulong _simSentRevisionHash;
+        /// <summary>The design last sent to the worker; its hash is the shelf's key (read when asked: BB104).</summary>
+        SimDesign _simSentDesign;
+        ulong _simSentRevisionHash => _simSentDesign?.RevisionHash ?? 0;
         ulong _simResortSeed;
 
         /// <summary>The build's half of the key: what the simulation is (its code, its numbers and its saved shape).</summary>
@@ -109,7 +111,7 @@ namespace MountainPlanner.App
                 for (int k = 0; k < s.TrailCount; k++)
                 {
                     string tn = "?";
-                    if (doc != null) foreach (var t in doc.Trails) if (t.Id.Value == s.TrailIds[k]) { tn = t.Name; break; }
+                    if (doc != null) tn = SimTrailName(s.TrailIds[k]) ?? tn;
                     var label = s.TrailLabelAt(k);
                     r.Append($"| {tn} | {(label == TrailSnowLabel.None ? "no snow squares" : label.ToString())}{(s.TrailWalkFtAt(k) > 0 ? $" (walk {s.TrailWalkFtAt(k)} ft)" : "")} " +
                              $"| {s.TrailCoverPct[k]}% | {RatingWords[s.TrailRatingAt(k)]} | {s.TrailStatus[k]} |\n");

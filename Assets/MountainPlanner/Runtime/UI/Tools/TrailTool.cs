@@ -34,7 +34,11 @@ namespace MountainPlanner.UI.Tools
         const int MinFeet = 25, MaxFeet = 400, StepFeet = 5;
 
         // The brush width is remembered for the session (the mockup's S.trailWidth).
-        static int _lastFeet = 100;
+        static int _lastFeet = DefaultFeet;
+        const int DefaultFeet = 100;
+
+        /// <summary>Bug Bash 2 BB117: forgets the session's brush width, so one test's brush can't reach the next.</summary>
+        internal static void ForgetBrush() => _lastFeet = DefaultFeet;
 
         enum Step { Pick, Paint, Ends, Review }
 

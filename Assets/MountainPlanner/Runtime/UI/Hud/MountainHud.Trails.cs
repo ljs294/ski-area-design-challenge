@@ -39,10 +39,7 @@ namespace MountainPlanner.UI
     public sealed partial class MountainHud
     {
         AnalysisList _trailsList;
-        VisualElement _trailCard;
-        Label _trailCardName, _trailCardSymbol, _trailCardKind;
-        VisualElement _trailCardKv;
-        ulong _trailCardId;
+        // The card's own parts live in its slot (MountainHud.CardPins.cs, BB111): there can be several trail cards.
         readonly Dictionary<ulong, TrailRow> _trailRows = new Dictionary<ulong, TrailRow>();
 
         /// <summary>A trail row under the pointer (0 for none), or its card open: the app lights it on the map.</summary>
@@ -56,14 +53,6 @@ namespace MountainPlanner.UI
         /// </summary>
         public Func<ulong, Domain.Design.TrailSwitch?> TrailSwitchOf;
         public Func<ulong, Domain.Design.TrailSwitch, string> TrailSwitchChosen;
-        VisualElement _trailCardSnowKv, _trailCardSwitch;
-        /// <summary>
-        /// Owner 2026-11-23: the card opens short (Posted, Length, Vertical, Status, Conditions and the switch); More details
-        /// unfolds the rest (the grade, the snow and grass, grooming). It stays as the player left it for the next trail.
-        /// </summary>
-        Button _trailCardMore;
-        Label _trailCardMoreText, _trailCardMoreCaret;
-        bool _trailCardMoreOpen;
         /// <summary>Task 4.07 B2: each line's word with its reason and its snow, from the simulation (built trails only).</summary>
         readonly Dictionary<ulong, (string Word, TrailCardModel Snow, long Sig)> _trailWhy = new Dictionary<ulong, (string, TrailCardModel, long)>();
         static readonly (string, string)[] ConditionsBins = { ("Covered", "Covered"), ("Marginal", "Marginal"), ("Bare", "Bare"), ("None", "No snow yet") };
@@ -109,7 +98,12 @@ namespace MountainPlanner.UI
             _trailsList.Hovered += id => TrailFocused?.Invoke(id != 0 ? id : _trailCardId);
             _trailsList.Chosen += OpenTrailCard;
 
-            // The focus card (the mockup's .pn.fcard), right of the map.
+            NewTrailSlot();
+        }
+
+        /// <summary>The focus card (the mockup's .pn.fcard), right of the map, built into the slot in hand (BB111).</summary>
+        void BuildTrailCard()
+        {
             _trailCard = new VisualElement { name = "trail-card" };
             _trailCard.AddToClassList("mp-win");
             _trailCard.AddToClassList("an-card");
@@ -133,12 +127,14 @@ namespace MountainPlanner.UI
             var gap = new VisualElement();
             gap.style.flexGrow = 1;
             head.Add(gap);
+            head.Add(PinButton(_tc, "trail-card-pin"));
             var x = new Button(CloseTrailCard) { name = "trail-card-x", text = "✕", tooltip = "Close (Esc)" };
             x.AddToClassList("mp-x");
             head.Add(x);
             _trailCard.Add(head);
             _trailCardKv = new VisualElement();
             _trailCardKv.AddToClassList("tw-kv");
+            _trailCardRows = new KvRows(_trailCardKv);
             _trailCard.Add(_trailCardKv);
             // Task 4.07 B2: the switch (the approved mockup's .sched row); then the fold and its details, the snow among them.
             _trailCardSwitch = new VisualElement { name = "trail-card-switch" };
@@ -156,6 +152,7 @@ namespace MountainPlanner.UI
             _trailCardSnowKv = new VisualElement { name = "trail-card-snow" };
             _trailCardSnowKv.AddToClassList("tw-kv");
             _trailCardSnowKv.AddToClassList("trail-card__snow");
+            _trailCardSnowRows = new KvRows(_trailCardSnowKv);
             _trailCard.Add(_trailCardSnowKv);
             var acts = new VisualElement();
             acts.AddToClassList("tw-btns");
@@ -167,7 +164,6 @@ namespace MountainPlanner.UI
             acts.Add(edit);
             acts.Add(remove);
             _trailCard.Add(acts);
-            _root.Q("hud").Add(_trailCard);   // in the HUD's layer, as its windows are
         }
 
         readonly Dictionary<ulong, OperatingStatus> _trailLive = new Dictionary<ulong, OperatingStatus>();
@@ -192,7 +188,7 @@ namespace MountainPlanner.UI
             long sig = snow?.Signature ?? 0;
             if (_trailWhy.TryGetValue(id, out var was) && was.Word == word && ReferenceEquals(was.Snow, snow) && was.Sig == sig) return;
             _trailWhy[id] = (word, snow, sig);
-            _liveDirty = true;
+            _trailListLive = true;
         }
 
         /// <summary>
@@ -203,7 +199,7 @@ namespace MountainPlanner.UI
         {
             if (_trailLive.TryGetValue(id, out var was) && was == status) return;
             _trailLive[id] = status;
-            _liveDirty = true;
+            _trailListLive = true;
         }
 
         /// <summary>
@@ -217,10 +213,11 @@ namespace MountainPlanner.UI
 
         void SetPopularity(Dictionary<ulong, int> into, ulong id, int share)
         {
-            if (share < 0) { if (into.Remove(id)) _liveDirty = true; return; }
+            if (share < 0) { if (into.Remove(id)) Moved(); return; }
             if (into.TryGetValue(id, out int was) && was == share) return;
             into[id] = share;
-            _liveDirty = true;
+            Moved();
+            void Moved() { if (ReferenceEquals(into, _liftPop)) _liftListLive = true; else _trailListLive = true; }
         }
 
         /// <summary>The simulation's Popularity for an entity, or the row's own when it has none yet.</summary>
@@ -236,7 +233,7 @@ namespace MountainPlanner.UI
             _liftLive.Clear();
             _trailPop.Clear();
             _liftPop.Clear();
-            _liveDirty = true;
+            _liftListLive = _trailListLive = _liftCardLive = true;
         }
 
         /// <summary>The trails Analysis › Trails lists (rebuilt when the design changes, never per tick).</summary>
@@ -250,11 +247,9 @@ namespace MountainPlanner.UI
                 rows.Add(new AnalysisList.Row { Id = t.Id, Data = t });
             }
             _trailsList.SetRows(rows, "");
-            if (_trailCardId != 0)
-            {
-                if (_trailRows.ContainsKey(_trailCardId)) FillTrailCard();
-                else CloseTrailCard();
-            }
+            foreach (var s in _trailCards.ToArray())
+                if (s.Open && !_trailRows.ContainsKey(s.Id)) CloseSlot(s);   // its trail is gone: pinned or not
+            FillTrailCard();
             ShowTrailsTab();
         }
 
@@ -270,12 +265,13 @@ namespace MountainPlanner.UI
 
         void OpenTrailCard(ulong id)
         {
-            CloseSkierCardIfOpen();   // one card at a time (task 4.13)
-            CloseWaterCardIfOpen();   // and the water card (task 4.14)
-            CloseGroomCardIfOpen();   // and the groomer cards (task 4.25 PR B)
+            // One card at a time (task 4.13, 4.14, 4.25 PR B; BB111: the lift card too), unless a card is pinned. A trail
+            // with a pinned card gets that card in hand; any other opens in the one card that isn't pinned.
+            CloseUnpinnedCards("trail");
+            _tc = TrailSlotShowing(id) ?? FreeTrailSlot();
             _trailCardId = id;
             _trailsList.SetFocused(id);
-            FillTrailCard();
+            FillOneTrailCard(true);
             _trailCard.RemoveFromClassList("hidden");
             TrailFocused?.Invoke(id);
             CardsChanged(false);   // task P3-10, NT12
@@ -283,7 +279,6 @@ namespace MountainPlanner.UI
 
         /// <summary>The card's name renamed (one undoable step); the app returns why it can't be, or null.</summary>
         public Func<ulong, string, string> TrailRenamed;
-        TextField _trailCardField;
 
         // Sections finding 3: the card's name becomes a text field in its place (finding 8), its symbol kept beside it; Enter
         // or a click elsewhere keeps it, Esc puts the old one back.
@@ -303,7 +298,8 @@ namespace MountainPlanner.UI
             if (_trailCardField.parent != null) return;
             _trailCardField.SetValueWithoutNotify(row.Name);
             InlineName.Open(_trailCardName, _trailCardField);
-            _trailCardField.schedule.Execute(() => { _trailCardField.Focus(); _trailCardField.SelectAll(); });
+            var field = _trailCardField;   // this card's, whichever card is in hand a frame on
+            field.schedule.Execute(() => { field.Focus(); field.SelectAll(); });
         }
 
         void EndRenameTrailCard(bool keep)
@@ -321,39 +317,32 @@ namespace MountainPlanner.UI
         /// <summary>Closes the trail card (captures).</summary>
         public void CloseTrailCardForCapture() => CloseTrailCard();
 
-        void FillTrailCard()
+        /// <summary>The card in hand from its trail (<see cref="FillTrailCard"/> does every open card).</summary>
+        void FillOneTrailCard(bool force)
         {
             if (!_trailRows.TryGetValue(_trailCardId, out var t)) return;
+            bool hold = !force && (_trailCardGroomMenus.Exists(d => d.Open) || _trailCardSnowMenus.Exists(d => d.Open));
+            _trailCardHeld = false;
             _trailCardSymbol.text = SymbolOf(t.Posted);
             _trailCardSymbol.EnableInClassList("hidden", _trailCardSymbol.text.Length == 0);
             _trailCardName.text = t.Name;
             _trailCardKind.text = t.Kind ?? "Trail";   // F5
-            _trailCardKv.Clear();
-            void Kv(string k, string v)
-            {
-                var row = new VisualElement();
-                row.AddToClassList("tw-kv__row");
-                var kl = new Label(k);
-                kl.AddToClassList("tw-kv__k");
-                var vl = new Label(v);
-                vl.AddToClassList("tw-kv__v");
-                vl.AddToClassList("mono");
-                row.Add(kl);
-                row.Add(vl);
-                _trailCardKv.Add(row);
-            }
+            var rows = _trailCardRows;
+            rows.Begin();
+            void Kv(string k, string v) => rows.Row(k, v);
             Kv("Posted", TrailTool.Posted(t.Posted));   // TD-07: read only; Edit trail changes it (R2) and shows the game's (F3)
             Kv("Length", ToolFormat.Length(t.LengthMetres));
             Kv("Vertical", ToolFormat.Length(t.VerticalMetres));
             Kv("Status", TrailStatusWord(t));   // F4: no Grading row; task 4.07 B2: with its reason
             if (t.Built) Kv("Conditions", SnowOf(t)?.Conditions() ?? "—");
+            rows.End();
             _trailCardMoreText.text = _trailCardMoreOpen ? "Fewer details" : "More details";
             _trailCardMoreCaret.text = _trailCardMoreOpen ? "▴" : "▾";
             _trailCardMore.tooltip = _trailCardMoreOpen ? "Back to the short card" : "The grade, the snow and grass, grooming and snowmaking";
             _trailCardMore.EnableInClassList("trail-card__more--on", _trailCardMoreOpen);
             FillTrailSnow(t);
-            FillTrailGrooming(t);   // task 4.25 PR B: its setting, priority and last groom
-            FillTrailSnowmaking(t); // task 4.16 commit 3: Make snow, priority, target and the live line
+            FillTrailGrooming(t, hold);   // task 4.25 PR B: its setting, priority and last groom
+            FillTrailSnowmaking(t, hold); // task 4.16 commit 3: Make snow, priority, target and the live line
         }
 
         void ToggleTrailCardMore()
@@ -379,38 +368,42 @@ namespace MountainPlanner.UI
         /// </summary>
         void FillTrailSnow(TrailRow t)
         {
-            _trailCardSnowKv.Clear();
-            _trailCardSwitch.Clear();
             var sw = t.Built ? TrailSwitchOf?.Invoke(t.Id) : null;
             bool details = t.Built || !double.IsNaN(t.MeanPercent);
             _trailCardMore.EnableInClassList("hidden", !details);
             _trailCardSnowKv.EnableInClassList("hidden", !details || !_trailCardMoreOpen);
             _trailCardSwitch.EnableInClassList("hidden", !sw.HasValue);
             var snow = t.Built ? SnowOf(t) : null;
-            void Kv(string k, string v)
-            {
-                var row = new VisualElement();
-                row.AddToClassList("tw-kv__row");
-                var kl = new Label(k);
-                kl.AddToClassList("tw-kv__k");
-                var vl = new Label(v);
-                vl.AddToClassList("tw-kv__v");
-                vl.AddToClassList("mono");
-                row.Add(kl);
-                row.Add(vl);
-                _trailCardSnowKv.Add(row);
-            }
+            var rows = _trailCardSnowRows;
+            rows.Begin();
+            void Kv(string k, string v) => rows.Row(k, v);
             if (!double.IsNaN(t.MeanPercent)) Kv("Average grade", $"{Math.Round(t.MeanPercent):0}%");
-            if (!t.Built) return;
+            if (!t.Built) { rows.End(); SwitchRow(t.Id, null, null); return; }
             Kv("Cover", snow?.CoverText() ?? "—");
             Kv("Snow rating", snow?.RatingText() ?? "—");
             Kv("Snow", snow?.Surface() ?? "—");
             Kv("Grass", snow?.GrassText(t.Graded, MountainPlanner.Presentation.DisplayUnits.Current == MountainPlanner.Domain.Measure.UnitSystem.Imperial) ?? "—");   // task 4.29 PR B
+            rows.End();
+            SwitchRow(t.Id, sw, snow);
+        }
+
+        /// <summary>The card's Open switch and its hint. The buttons are built when the switch changes; the hint is text.</summary>
+        void SwitchRow(ulong id, Domain.Design.TrailSwitch? sw, TrailCardModel snow)
+        {
+            string sig = sw.HasValue ? $"{id}|{sw.Value}" : "";
+            string hint = !sw.HasValue ? null : snow != null ? snow.SwitchHint(sw.Value) : new TrailCardModel().SwitchHint(sw.Value);
+            if (sig == _trailCardSwitchSig)
+            {
+                if (_trailCardSwitchHint != null && hint != null) _trailCardSwitchHint.text = hint;
+                return;
+            }
+            _trailCardSwitchSig = sig;
+            _trailCardSwitch.Clear();
+            _trailCardSwitchHint = null;
             if (!sw.HasValue) return;
             var now = sw.Value;
             var choices = TrailCardModel.Choices;
             var opts = new (string, bool, string, Action)[choices.Length];
-            ulong id = t.Id;
             for (int i = 0; i < choices.Length; i++)
             {
                 var c = choices[i];
@@ -423,10 +416,9 @@ namespace MountainPlanner.UI
             row2.Add(k2);
             row2.Add(Seg("trail-card-switch-seg", opts));
             _trailCardSwitch.Add(row2);
-            string hint = snow != null ? snow.SwitchHint(now) : new TrailCardModel().SwitchHint(now);
-            var hl = new Label(hint) { name = "trail-card-switch-hint" };
-            hl.AddToClassList("lift-sched__hint");
-            _trailCardSwitch.Add(hl);
+            _trailCardSwitchHint = new Label(hint) { name = "trail-card-switch-hint" };
+            _trailCardSwitchHint.AddToClassList("lift-sched__hint");
+            _trailCardSwitch.Add(_trailCardSwitchHint);
         }
 
         void ChooseTrailSwitch(ulong id, Domain.Design.TrailSwitch sw)
@@ -456,24 +448,36 @@ namespace MountainPlanner.UI
                     using (var e = NavigationSubmitEvent.GetPooled()) { e.target = b; b.SendEvent(e); }
         }
 
+        /// <summary>Closes the card in hand (its ✕, Edit, Remove; its trail gone). Another open trail card is in hand after it.</summary>
         void CloseTrailCard()
         {
+            var slot = _tc;
+            ulong id = slot.Id;
+            foreach (var d in _trailCardGroomMenus) d.Close();
+            foreach (var d in _trailCardSnowMenus) d.Close();
             _trailCardId = 0;
-            _trailsList?.SetFocused(0);
             _trailCard?.AddToClassList("hidden");
-            TrailFocused?.Invoke(0);
+            if (slot.Pinned) SetPinned(slot, false);   // closed, it is a free card again
+            KeepTrailCardInHandOpen();
+            _trailsList?.SetFocused(_trailCardId);
+            TrailFocused?.Invoke(_trailCardId);
+            ClosedCardKind = "trail";
+            ClosedCardId = id;
             CardsChanged(true);   // task P3-10, NT11/NT12
         }
 
-        /// <summary>Whether a trail's card is open (Esc closes it first).</summary>
+        /// <summary>Whether a trail's card is open.</summary>
         public bool TrailCardOpen => _trailCardId != 0;
 
-        /// <summary>Esc: closes the card (true when it did).</summary>
+        /// <summary>
+        /// Esc, another card opening, the app's pick moving: closes the trail card that isn't pinned (true when it did).
+        /// A pinned card stays (BB111).
+        /// </summary>
         public bool CloseTrailCardIfOpen()
         {
-            if (_trailCardId == 0) return false;
-            CloseTrailCard();
-            return true;
+            foreach (var s in _trailCards)
+                if (s.Open && !s.Pinned) { CloseSlot(s); return true; }
+            return false;
         }
 
         /// <summary>

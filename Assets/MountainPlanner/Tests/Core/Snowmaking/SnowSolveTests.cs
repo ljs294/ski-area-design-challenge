@@ -381,6 +381,207 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(Psi(true), Is.EqualTo(Psi(false)));
         }
 
+        // ---------------- Bug Bash 2, the boosters' loop (2026-12-15) ----------------
+
+        /// <summary>
+        /// A pump house, a trunk to a junction, and two lines from that junction to a second one: "Direct" with a booster
+        /// on it and "Round" beside it. The booster's water can run down Round back to its own inlet.
+        /// </summary>
+        static (SnowNet n, SnowNode booster, SnowPipe direct, SnowPipe round, SnowNode far) Looped(bool boosterOn = true)
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            var house = n.House(0, 0, Pond, PumpSpec.House);
+            var j1 = n.Node(SnowNodeKind.Junction, 1000, 0);
+            var j2 = n.Node(SnowNodeKind.Junction, 2000, 0);
+            var far = n.Node(SnowNodeKind.Hydrant, 3000, 0);
+            n.Pipes.Add(n.Pipe(house, j1, 12).WithName("Trunk")); n.Pipes.RemoveAt(n.Pipes.Count - 2);
+            n.Pipes.Add(n.Pipe(j1, j2, 8).WithName("Direct")); n.Pipes.RemoveAt(n.Pipes.Count - 2);
+            var direct = n.Pipes[n.Pipes.Count - 1];
+            n.Pipes.Add(n.Pipe(j1, j2, 8, (1500, 500)).WithName("Round")); n.Pipes.RemoveAt(n.Pipes.Count - 2);
+            var round = n.Pipes[n.Pipes.Count - 1];
+            n.Pipes.Add(n.Pipe(j2, far, 8).WithName("Top")); n.Pipes.RemoveAt(n.Pipes.Count - 2);
+            var booster = n.Tap(SnowNodeKind.Pump, direct, 1500, 0, forward: true, pump: PumpSpec.Booster.WithOn(boosterOn));
+            n.Gun(far, GunOverride.Off);
+            return (n, booster, direct, round, far);
+        }
+
+        static int PumpLinkOf(HydraulicGraph g, SnowId node)
+        {
+            for (int k = 0; k < g.LinkCount; k++) if (g.LinkKind[k] == HLinkKind.Pump && g.LinkDesign[k] == node) return k;
+            return -1;
+        }
+
+        /// <summary>HY-09 24: a pump whose water runs round a loop to its own inlet is named, with the lines and a valve that ends it.</summary>
+        [Test]
+        public void D24_PumpOnALoop()
+        {
+            var (n, booster, direct, round, _) = Looped();
+            var g = n.Compile();
+            var d = g.Diagnostics.Single(x => x.Code == 24);
+            Assert.That(d.On, Is.EqualTo(booster.Id));
+            Assert.That(d.IsWarning, Is.True);
+            Assert.That(d.Text, Does.Contain("Direct").And.Contain("Round"));
+            Assert.That(d.Text, Does.Not.Contain("Trunk").And.Not.Contain("Top"), "only the lines of the loop");
+            Assert.That(d.Other, Is.EqualTo(round.Id), "Direct's first end would leave the pump no inlet");
+
+            // Round the loop it is at its power limit with every gun off and adds a fraction of its 300 psi.
+            var s = new SnowSolve(g);
+            Assert.That(s.Run(SnowNet.Asks(g, Cold), n.Level), Is.True);
+            int k = PumpLinkOf(g, booster.Id);
+            double adds = (s.Solver.H[g.B[k]] - s.Solver.H[g.A[k]]) / HydraulicGraph.FtPerPsi;
+            Assert.That(s.PumpStates[k], Is.EqualTo(PumpState.PowerLimited));
+            Assert.That(adds, Is.LessThan(PumpSpec.Booster.BoostPsi * 0.75));
+
+            // The valve it names, closed: no loop, nothing cut off, and the pump holds its setpoint.
+            int at = n.Pipes.IndexOf(round);
+            n.Pipes[at] = round.WithValves(round.FromClosed || d.OtherFrom, round.ToClosed || !d.OtherFrom);
+            g = n.Compile();
+            Assert.That(g.Diagnostics.Any(x => x.Code == 24 || x.Code == 19 || x.Code == 7), Is.False);
+            s = new SnowSolve(g);
+            Assert.That(s.Run(SnowNet.Asks(g, Cold), n.Level), Is.True);
+            k = PumpLinkOf(g, booster.Id);
+            adds = (s.Solver.H[g.B[k]] - s.Solver.H[g.A[k]]) / HydraulicGraph.FtPerPsi;
+            Assert.That(adds, Is.EqualTo(PumpSpec.Booster.BoostPsi).Within(1.0));
+        }
+
+        /// <summary>HY-09 24 is only for a pump that pushes: a pump on a dead-end line, or switched off on a loop, has none.</summary>
+        [Test]
+        public void D24_NotOnADeadEndNorWhenOff()
+        {
+            var (line, _, pipe, _) = Line(4);
+            line.Tap(SnowNodeKind.Pump, pipe, 250, 0, forward: true, pump: PumpSpec.Booster);
+            Assert.That(line.Compile().Diagnostics.Any(x => x.Code == 24), Is.False);
+            var (off, _, _, _, _) = Looped(boosterOn: false);
+            Assert.That(off.Compile().Diagnostics.Any(x => x.Code == 24), Is.False);
+        }
+
+        /// <summary>
+        /// SG-07 / HY-08: no gun goes that the rest could have carried. Of the guns shed on a 4 in line, the last in the
+        /// drop-out order (the nearest) is short again when it alone is asked back, and with the shed guns left out nothing sheds.
+        /// </summary>
+        [Test]
+        public void NoGunGoesThatTheRestCouldCarry()
+        {
+            var (n, _, _, _) = Line(20, diameter: 4, pump: new PumpSpec(1000, 850, 300, true));
+            var g = n.Compile();
+            var s = new SnowSolve(g);
+            Assert.That(s.Run(SnowNet.Asks(g, 50), n.Level), Is.True);
+            var shed = Enumerable.Range(0, g.Guns.Length).Where(i => s.GunStates[i] == GunState.ShortOfPressure).ToList();
+            Assert.That(shed, Is.Not.Empty);
+            Assert.That(s.Resolves, Is.LessThanOrEqualTo(SnowSolve.DefaultMaxResolves));
+            int nearest = shed.OrderBy(i => g.FromWaterFt[g.GunNode[i]]).First();
+
+            var without = SnowNet.Asks(g, 50);
+            foreach (int i in shed) without[i].Wanted = without[i].Forced = false;
+            var t = new SnowSolve(g);
+            Assert.That(t.Run(without, n.Level), Is.True);
+            Assert.That(t.GunStates.Count(x => x == GunState.ShortOfPressure), Is.EqualTo(0));
+            Assert.That(t.GunStates.Count(x => x == GunState.Running), Is.EqualTo(g.Guns.Length - shed.Count));
+
+            var oneBack = SnowNet.Asks(g, 50);
+            foreach (int i in shed) if (i != nearest) oneBack[i].Wanted = oneBack[i].Forced = false;
+            var u = new SnowSolve(g);
+            Assert.That(u.Run(oneBack, n.Level), Is.True);
+            Assert.That(u.GunStates.Count(x => x == GunState.ShortOfPressure), Is.GreaterThan(0), "one more gun was one too many");
+        }
+
+        /// <summary>
+        /// A branch no pump can reach (its hydrants stand 600 ft up, past a 300 psi house) loses its guns and takes none of
+        /// another branch's with them: that branch runs the guns it runs when the high branch has none asked.
+        /// </summary>
+        [Test]
+        public void ADeadBranchTakesNoOtherGunsWithIt()
+        {
+            (SnowSolve s, HydraulicGraph g, List<SnowNode> low, List<SnowNode> high) Build(bool askHigh)
+            {
+                var n = new SnowNet().Water(Pond, 0);
+                n.GroundFt = (x, y) => y > 100 ? Math.Min(600, (y - 100) * 2) : 0;
+                var house = n.House(0, 0, Pond, new PumpSpec(1000, 850, 300, true));
+                var tee = n.Node(SnowNodeKind.Junction, 200, 0);
+                n.Pipe(house, tee, 12);
+                var lowEnd = n.Node(SnowNodeKind.Junction, 200 + 100 * 21, 0);
+                var lowLine = n.Pipe(tee, lowEnd, 4);
+                var highEnd = n.Node(SnowNodeKind.Junction, 200, 1000);
+                var highLine = n.Pipe(tee, highEnd, 8);
+                var low = new List<SnowNode>();
+                var high = new List<SnowNode>();
+                for (int i = 1; i <= 20; i++) low.Add(n.Tap(SnowNodeKind.Hydrant, lowLine, 200 + 100 * i, 0));
+                for (int i = 0; i < 6; i++) high.Add(n.Tap(SnowNodeKind.Hydrant, highLine, 200, 500 + 80 * i));
+                foreach (var h in low) n.Gun(h);
+                foreach (var h in high) n.Gun(h, askHigh ? GunOverride.On : GunOverride.Off);
+                var g = n.Compile();
+                var s = new SnowSolve(g);
+                Assert.That(s.Run(SnowNet.Asks(g, 50), n.Level), Is.True);
+                return (s, g, low, high);
+            }
+            int Running(SnowSolve s, HydraulicGraph g, List<SnowNode> on) =>
+                Enumerable.Range(0, g.Guns.Length).Count(i => s.GunStates[i] == GunState.Running && on.Any(h => h.Id == g.Guns[i].Hydrant));
+
+            var (alone, ga, lowA, _) = Build(askHigh: false);
+            var (both, gb, lowB, highB) = Build(askHigh: true);
+            Assert.That(Running(both, gb, highB), Is.EqualTo(0));
+            Assert.That(Running(alone, ga, lowA), Is.GreaterThan(0).And.LessThan(20), "the 4 in line sheds some of its own");
+            Assert.That(Running(both, gb, lowB), Is.EqualTo(Running(alone, ga, lowA)));
+        }
+
+        /// <summary>
+        /// HY-07: only the pump that pushes a stretch over its class gives way. A booster set to 600 psi behind a 600 psi
+        /// house throttles to the class; the house keeps its 600 psi for the branch beside it.
+        /// </summary>
+        [Test]
+        public void OnlyThePumpOverItsClassGivesWay()
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            var house = n.House(0, 0, Pond, PumpSpec.House);
+            var tee = n.Node(SnowNodeKind.Junction, 500, 0);
+            n.Pipe(house, tee, 12);
+            var sideEnd = n.Node(SnowNodeKind.Hydrant, 500, 800);
+            n.Pipe(tee, sideEnd, 8);
+            var upEnd = n.Node(SnowNodeKind.Hydrant, 2000, 0);
+            var up = n.Pipe(tee, upEnd, 8);
+            var booster = n.Tap(SnowNodeKind.Pump, up, 1000, 0, forward: true, pump: new PumpSpec(250, 850, 600, true));
+            n.Gun(sideEnd);
+            n.Gun(upEnd);
+            var s = Run(n, Cold, out bool ok);
+            Assert.That(ok, Is.True);
+            var g = s.Graph;
+            int kb = PumpLinkOf(g, booster.Id);
+            int kh = Enumerable.Range(0, g.LinkCount).Single(k => g.LinkKind[k] == HLinkKind.Pump && k != kb);
+            Assert.That(s.PumpStates[kb], Is.EqualTo(PumpState.Throttled));
+            Assert.That(s.PumpStates[kh], Is.Not.EqualTo(PumpState.Throttled));
+            double highest = Enumerable.Range(0, g.NodeCount).Where(i => g.Unknown[i] >= 0).Max(i => s.Solver.Psi(i));
+            Assert.That(highest, Is.LessThanOrEqualTo(SnowSolve.DefaultPipeClassPsi + 1));
+            Assert.That(highest, Is.GreaterThan(SnowSolve.DefaultPipeClassPsi - 25), "throttled to the class, not twice over");
+            int side = Array.FindIndex(g.Guns, x => x.Hydrant == sideEnd.Id);
+            Assert.That(s.GunPsi[side], Is.GreaterThan(PumpSpec.House.BoostPsi - 40), "the house's branch keeps the house's pressure");
+        }
+
+        /// <summary>
+        /// HY-07: a booster that is off hides nothing. A 900 psi house feeding a line that drops 400 ft past an off booster
+        /// is over the class at the bottom; the house gives way.
+        /// </summary>
+        [Test]
+        public void TheHouseGivesWayPastAnOffBooster()
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            n.GroundFt = (x, y) => x > 1000 ? -Math.Min(400, (x - 1000) * 0.5) : 0;
+            var house = n.House(0, 0, Pond, new PumpSpec(1000, 850, 900, true));
+            var end = n.Node(SnowNodeKind.Hydrant, 2500, 0);
+            var line = n.Pipe(house, end, 8);
+            var booster = n.Tap(SnowNodeKind.Pump, line, 600, 0, forward: true, pump: PumpSpec.Booster.WithOn(false));
+            n.Gun(end, GunOverride.Off);
+            var s = Run(n, Cold, out bool ok);
+            Assert.That(ok, Is.True);
+            var g = s.Graph;
+            int kb = PumpLinkOf(g, booster.Id);
+            int kh = Enumerable.Range(0, g.LinkCount).Single(k => g.LinkKind[k] == HLinkKind.Pump && k != kb);
+            Assert.That(s.PumpStates[kh], Is.EqualTo(PumpState.Throttled));
+            Assert.That(s.PumpStates[kb], Is.EqualTo(PumpState.Off));
+            double highest = Enumerable.Range(0, g.NodeCount).Where(i => g.Unknown[i] >= 0).Max(i => s.Solver.Psi(i));
+            Assert.That(highest, Is.LessThanOrEqualTo(SnowSolve.DefaultPipeClassPsi + 1));
+            Assert.That(highest, Is.GreaterThan(SnowSolve.DefaultPipeClassPsi - 25));
+        }
+
         sealed class NoGround : IGroundHeights
         {
             public bool TryHeightMm(PointMm p, out int heightMm) { heightMm = 0; return false; }

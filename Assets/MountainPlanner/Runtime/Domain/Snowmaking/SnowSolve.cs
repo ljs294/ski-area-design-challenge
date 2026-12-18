@@ -63,6 +63,14 @@ namespace MountainPlanner.Domain.Snowmaking
     /// air, solves, throttles pumps over the pipe class, sheds guns short of pressure in SG-07's order and re-solves (at
     /// most <see cref="MaxResolves"/> times), then reads every pressure, flow and diagnostic into its result arrays. The tools'
     /// live preview and the simulation's job both run it; it touches no other state.
+    /// <para>
+    /// **Which guns go (Bug Bash 2, the boosters' loop, 2026-12-15).** Shutting a gun off only ever raises the pressure
+    /// everywhere, so the guns short with every asked gun running are the only ones that can need to go, and "the first m
+    /// of them in SG-07's order" is enough for the rest from some m on: that m is found by halving, a solve a step, and no
+    /// gun goes that the rest could have carried. (It shed half of the short guns a round and never looked back: on the
+    /// owner's 240-gun network 204 went and the 36 left stood at 438 psi and more, needing 100.) Where the guns differ in
+    /// priority, the ones short even with every other gun off go first, whatever their priority: no other gun's going helps them.
+    /// </para>
     /// </summary>
     public sealed class SnowSolve
     {
@@ -95,6 +103,10 @@ namespace MountainPlanner.Domain.Snowmaking
         readonly bool[] _active;
         readonly List<int> _short = new List<int>();
         readonly int[] _order;
+        /// <summary>Each gun's pressure with every asked gun running (the first solve), psi: what it is shed on.</summary>
+        readonly double[] _askedPsi;
+        readonly bool[] _hopeless, _isShort;
+        int _solves;
 
         public SnowSolve(HydraulicGraph g, int maxResolves = DefaultMaxResolves, double pipeClassPsi = DefaultPipeClassPsi)
         {
@@ -113,6 +125,9 @@ namespace MountainPlanner.Domain.Snowmaking
             AirDrawn = new int[g.ComponentCfm.Length];
             _active = new bool[guns];
             _order = new int[guns];
+            _askedPsi = new double[guns];
+            _hopeless = new bool[guns];
+            _isShort = new bool[guns];
         }
 
         /// <summary>Runs the solve. <paramref name="asks"/> is indexed like <see cref="HydraulicGraph.Guns"/>.</summary>
@@ -193,10 +208,82 @@ namespace MountainPlanner.Domain.Snowmaking
                 }
             }
 
-            for (int k = 0; k < g.LinkCount; k++) s.BoostPsi[k] = 0;
             bool warmStart = !cold && s.HasSolution;
             Solved = false;
-            for (int round = 0; ; round++)
+            _solves = 0;
+            for (int i = 0; i < g.Guns.Length; i++) _askedPsi[i] = double.NaN;
+            // Every gun that may run.
+            if (!Settle(ref warmStart, 1)) return NotConverged();
+            if (FindShort(record: true) > 0)
+            {
+                // SG-07's order over the guns short now: no other gun can come short once guns go.
+                int shortCount = DropOrder(asks, i => _isShort[i]);
+                // The first lo going isn't enough; the first hi going is; `at` of them stand off in the solver now. Every
+                // solve but the last leaves one re-solve for it, so the answer read is always the one for the guns left on.
+                int lo = 0, hi = shortCount, at = 0;
+                if (_solves < MaxResolves)
+                {
+                    // With none of them running: a gun short even so is short whatever else goes, so those go first, and a
+                    // dead branch's guns don't take with them the guns of a branch that a few going would have saved.
+                    Drop(shortCount);
+                    at = shortCount;
+                    if (!Settle(ref warmStart, 1)) return NotConverged();
+                    int pinned = 0;
+                    for (int j = 0; j < shortCount; j++)
+                    {
+                        int i = _order[j];
+                        _hopeless[i] = s.GradePsi(g.GunNode[i]) < MinPsiOf(i) - 1e-6;
+                        if (_hopeless[i]) pinned++;
+                    }
+                    if (pinned > 0)
+                    {
+                        Array.Sort(_order, 0, shortCount, Comparer<int>.Create((x, y) =>
+                            _hopeless[x] != _hopeless[y] ? (_hopeless[x] ? -1 : 1) : Rank(asks, x, y)));
+                        lo = pinned == shortCount ? shortCount : pinned - 1;
+                    }
+                }
+                while (hi - lo > 1 && _solves < MaxResolves)
+                {
+                    int mid = (lo + hi) / 2;
+                    Drop(mid);
+                    at = mid;
+                    if (!Settle(ref warmStart, 1)) return NotConverged();
+                    if (FindShort(record: false) > 0) lo = mid; else hi = mid;
+                }
+                Drop(hi);
+                if (at != hi && !Settle(ref warmStart, 0)) return NotConverged();
+                for (int j = 0; j < hi; j++) GunStates[_order[j]] = GunState.ShortOfPressure;
+            }
+            Resolves = Math.Max(0, _solves - 1);
+            Solved = true;
+            Read();
+            return true;
+        }
+
+        bool NotConverged()
+        {
+            Resolves = Math.Max(0, _solves - 1);
+            Diagnostics.Add(new SnowDiagnostic(10, SnowId.None, "The hydraulic equations did not converge: the last good solution stands."));
+            return false;
+        }
+
+        /// <summary>The first <paramref name="m"/> guns of the drop order stand off, the rest of it run.</summary>
+        void Drop(int m)
+        {
+            for (int j = 0; j < _short.Count; j++) _active[_order[j]] = j >= m;
+        }
+
+        /// <summary>
+        /// Solves for the guns running now, the pumps throttled to the pipe class for this set of guns alone (HY-07): a
+        /// throttle found with fewer guns running is not kept for more. It stops throttling when only <paramref name="reserve"/>
+        /// re-solves are left of HY-08's ten. False when the equations don't converge.
+        /// </summary>
+        bool Settle(ref bool warmStart, int reserve)
+        {
+            var g = Graph;
+            var s = Solver;
+            for (int k = 0; k < g.LinkCount; k++) s.BoostPsi[k] = 0;
+            for (;;)
             {
                 s.ClearDemands();
                 DemandGpm = 0;
@@ -204,44 +291,31 @@ namespace MountainPlanner.Domain.Snowmaking
                     if (_active[i]) { s.AddDemand(g.GunNode[i], GunStages[i].WaterGpm); DemandGpm += GunStages[i].WaterGpm; }
                 bool ok = s.Solve(warmStart);
                 TotalIterations += s.Iterations;
-                if (!ok)
-                {
-                    Diagnostics.Add(new SnowDiagnostic(10, SnowId.None, "The hydraulic equations did not converge: the last good solution stands."));
-                    return false;
-                }
+                _solves++;
+                if (!ok) return false;
                 warmStart = true;
-                if (round >= MaxResolves)
-                {
-                    // Out of re-solves: any gun still short shuts off without another solve (HY-08).
-                    for (int i = 0; i < g.Guns.Length; i++)
-                        if (_active[i] && s.GradePsi(g.GunNode[i]) < MinPsiOf(i) - 1e-6) { _active[i] = false; GunStates[i] = GunState.ShortOfPressure; }
-                    break;
-                }
-                // HY-07: a pump that pushes its network over the pipe class throttles to it.
-                if (Throttle()) { Resolves++; continue; }
-                _short.Clear();
-                for (int i = 0; i < g.Guns.Length; i++)
-                {
-                    if (!_active[i]) continue;
-                    double psi = s.GradePsi(g.GunNode[i]);
-                    GunPsi[i] = psi;
-                    if (psi < MinPsiOf(i) - 1e-6) _short.Add(i);
-                }
-                if (_short.Count == 0) break;
-                // SG-07: shed the short guns in order, half of them a round (all of them on the last), then solve again.
-                int n = DropOrder(asks, i => _short.Contains(i));
-                int drop = round == MaxResolves - 1 ? n : (n + 1) / 2;
-                for (int j = 0; j < drop; j++)
-                {
-                    int i = _order[j];
-                    _active[i] = false;
-                    GunStates[i] = GunState.ShortOfPressure;
-                }
-                Resolves++;
+                if (_solves + reserve > MaxResolves || !Throttle()) return true;
             }
-            Solved = true;
-            Read();
-            return true;
+        }
+
+        /// <summary>The running guns under their least pressure, into <see cref="_short"/> (and, the first time, every running
+        /// gun's pressure for the drop order and the diagnostics).</summary>
+        int FindShort(bool record)
+        {
+            var g = Graph;
+            var s = Solver;
+            if (record) { _short.Clear(); Array.Clear(_isShort, 0, _isShort.Length); }
+            int n = 0;
+            for (int i = 0; i < g.Guns.Length; i++)
+            {
+                if (!_active[i]) continue;
+                double psi = s.GradePsi(g.GunNode[i]);
+                if (record) { GunPsi[i] = psi; _askedPsi[i] = psi; }
+                if (psi >= MinPsiOf(i) - 1e-6) continue;
+                n++;
+                if (record) { _short.Add(i); _isShort[i] = true; }
+            }
+            return n;
         }
 
         // SG-07: low priority first (5 before 1), then the lowest pressure, then the furthest from the water, then by ID.
@@ -250,35 +324,91 @@ namespace MountainPlanner.Domain.Snowmaking
             var g = Graph;
             int n = 0;
             for (int i = 0; i < g.Guns.Length; i++) if (pick(i)) _order[n++] = i;
-            Array.Sort(_order, 0, n, Comparer<int>.Create((x, y) =>
-            {
-                int c = asks[y].Priority.CompareTo(asks[x].Priority);
-                if (c != 0) return c;
-                double px = double.IsNaN(GunPsi[x]) ? 0 : GunPsi[x], py = double.IsNaN(GunPsi[y]) ? 0 : GunPsi[y];
-                c = px.CompareTo(py);
-                if (c != 0) return c;
-                c = g.FromWaterFt[g.GunNode[y]].CompareTo(g.FromWaterFt[g.GunNode[x]]);
-                return c != 0 ? c : g.Guns[x].Id.CompareTo(g.Guns[y].Id);
-            }));
+            Array.Sort(_order, 0, n, Comparer<int>.Create((x, y) => Rank(asks, x, y)));
             return n;
         }
 
+        int Rank(GunAsk[] asks, int x, int y)
+        {
+            var g = Graph;
+            int c = asks[y].Priority.CompareTo(asks[x].Priority);
+            if (c != 0) return c;
+            double px = double.IsNaN(GunPsi[x]) ? 0 : GunPsi[x], py = double.IsNaN(GunPsi[y]) ? 0 : GunPsi[y];
+            c = px.CompareTo(py);
+            if (c != 0) return c;
+            c = g.FromWaterFt[g.GunNode[y]].CompareTo(g.FromWaterFt[g.GunNode[x]]);
+            return c != 0 ? c : g.Guns[x].Id.CompareTo(g.Guns[y].Id);
+        }
+
+        List<int>[] _adj;
+        bool[] _zone;
+        readonly Stack<int> _walk = new Stack<int>();
+
+        /// <summary>
+        /// HY-07: where a pipe stands over its class, the pumps that push that stretch give way, and only those (Bug Bash 2,
+        /// the boosters' loop: every operating pump on the network gave way by the same amount, so a booster high on the
+        /// mountain cut the pump house's pressure for lines it never fed, and two pumps in a row gave way twice over). The
+        /// worst node of each network is found; the stretch it stands in is everything joined to it by pipes, reaching back
+        /// through a pump that is off or already throttled to nothing; the operating pumps that discharge into that stretch
+        /// throttle by the excess. One stretch a network a round: the next solve shows what is still over.
+        /// </summary>
         bool Throttle()
         {
             var g = Graph;
             var s = Solver;
-            bool any = false;
-            var worst = new double[g.ComponentHasWater.Length];
+            int comps = g.ComponentHasWater.Length;
+            var worst = new double[comps];
+            var worstAt = new int[comps];
+            for (int c = 0; c < comps; c++) worstAt[c] = -1;
             for (int i = 0; i < g.NodeCount; i++)
-                if (g.Unknown[i] >= 0) worst[g.Component[i]] = Math.Max(worst[g.Component[i]], s.Psi(i));
-            for (int k = 0; k < g.LinkCount; k++)
             {
-                if (g.LinkKind[k] != HLinkKind.Pump || !g.Pump[k].On || s.Shut[k]) continue;
-                double over = worst[g.Component[g.A[k]]] - ClassPsi;
+                if (g.Unknown[i] < 0) continue;
+                int c = g.Component[i];
+                double psi = s.Psi(i);
+                if (worstAt[c] < 0 || psi > worst[c]) { worst[c] = psi; worstAt[c] = i; }
+            }
+            bool any = false;
+            for (int c = 0; c < comps; c++)
+            {
+                if (worstAt[c] < 0) continue;
+                double over = worst[c] - ClassPsi;
                 if (over <= 0.5) continue;
-                double boost = (s.BoostPsi[k] > 0 ? s.BoostPsi[k] : g.Pump[k].BoostPsi) - over;
-                s.BoostPsi[k] = Math.Max(1, boost);
-                any = true;
+                _adj ??= g.Adjacency();
+                _zone ??= new bool[g.NodeCount];
+                Array.Clear(_zone, 0, _zone.Length);
+                _walk.Clear();
+                _zone[worstAt[c]] = true;
+                _walk.Push(worstAt[c]);
+                while (_walk.Count > 0)
+                {
+                    int x = _walk.Pop();
+                    foreach (int k in _adj[x])
+                    {
+                        if (g.ValveClosed[k] || s.Shut[k]) continue;
+                        int y;
+                        if (g.LinkKind[k] == HLinkKind.Pipe) y = g.A[k] == x ? g.B[k] : g.A[k];
+                        else if (g.LinkKind[k] == HLinkKind.Pump && g.B[k] == x)
+                        {
+                            // Upstream through a pump: one that pushes gives way here; one that adds nothing is a pipe.
+                            bool pushes = g.Pump[k].On && !(s.BoostPsi[k] > 0 && s.BoostPsi[k] <= 1);
+                            if (pushes)
+                            {
+                                // From what it adds now: at its power limit that is less than its setpoint.
+                                double set = s.BoostPsi[k] > 0 ? s.BoostPsi[k] : g.Pump[k].BoostPsi;
+                                double adds = (s.H[g.B[k]] - s.H[g.A[k]]) / HydraulicGraph.FtPerPsi;
+                                double boost = Math.Min(set, Math.Max(adds, 0)) - over;
+                                s.BoostPsi[k] = Math.Max(1, boost);
+                                any = true;
+                                continue;
+                            }
+                            y = g.A[k];
+                        }
+                        else continue;
+                        if (_zone[y]) continue;
+                        _zone[y] = true;
+                        _walk.Push(y);
+                    }
+                }
             }
             return any;
         }
@@ -291,7 +421,13 @@ namespace MountainPlanner.Domain.Snowmaking
             {
                 if (g.GunNode[i] >= 0) GunPsi[i] = s.GradePsi(g.GunNode[i]);
                 if (GunStates[i] == GunState.ShortOfPressure)
-                    Diagnostics.Add(new SnowDiagnostic(12, g.Guns[i].Id, $"Short of pressure: needs {MinPsiOf(i)} psi, has {Math.Max(0, GunPsi[i]):0}."));
+                {
+                    // Off, its hydrant reads what the running guns leave it: over its least pressure, it went for the others.
+                    double asked = double.IsNaN(_askedPsi[i]) ? GunPsi[i] : _askedPsi[i];
+                    Diagnostics.Add(new SnowDiagnostic(12, g.Guns[i].Id, GunPsi[i] < MinPsiOf(i) - 1e-6
+                        ? $"Short of pressure: needs {MinPsiOf(i)} psi, has {Math.Max(0, GunPsi[i]):0}."
+                        : $"Short of pressure: needs {MinPsiOf(i)} psi and would have {Math.Max(0, asked):0} with every gun running, so it is off in its turn."));
+                }
                 // Task 4.16 (owner's first test, 2026-12-01): one reason a gun: "too warm" only for a forced gun still running
                 // after the air and the pressure (a gun short of either is listed for that alone).
                 else if (GunStates[i] == GunState.RunningWarm)
@@ -319,8 +455,8 @@ namespace MountainPlanner.Domain.Snowmaking
                 double psi = Math.Max(s.Unknown(g.A[k]) ? s.Psi(g.A[k]) : 0, s.Unknown(g.B[k]) ? s.Psi(g.B[k]) : 0);
                 if (psi > ClassWarnPsi && over.Add(g.LinkDesign[k]))
                     Diagnostics.Add(new SnowDiagnostic(13, g.LinkDesign[k], psi > ClassPsi + 0.5
-                        ? $"Over its {ClassPsi:#,0} psi class at {psi:0} psi: the pumps throttle."
-                        : $"Near its {ClassPsi:#,0} psi class at {psi:0} psi."));
+                        ? $"{psi:#,0} psi, over the {ClassPsi:#,0} psi pipe limit: the pumps hold back."
+                        : $"{psi:#,0} psi, near the {ClassPsi:#,0} psi pipe limit."));
             }
             for (int i = 0; i < g.NodeCount; i++)
             {
@@ -329,7 +465,7 @@ namespace MountainPlanner.Domain.Snowmaking
                 {
                     var pipe = SnowId.None;
                     for (int k = 0; k < g.LinkCount; k++) if (g.A[k] == i || g.B[k] == i) { pipe = g.LinkDesign[k]; break; }
-                    Diagnostics.Add(new SnowDiagnostic(15, pipe, "Air lock: the pipe's high point is below atmospheric pressure."));
+                    Diagnostics.Add(new SnowDiagnostic(15, pipe, "Air lock: the pipe's highest point can't stay full of water."));
                 }
             }
         }

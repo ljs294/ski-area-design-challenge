@@ -135,6 +135,36 @@ namespace MountainPlanner.Tests
                 "a run no one changed keeps its default");
         }
 
+        /// <summary>BB126: each player's trail has an id for the simulation that an edit elsewhere doesn't move.</summary>
+        [Test]
+        public void BB126_ATrailsUnitIdIsItsRunsOrItsOwnAndStaysPut()
+        {
+            var (h, g, cornice, chute, run2) = Cornice();
+            var ts = Sections(h.Document, g);
+            Assert.That(ts.Trails.Select(t => t.UnitId), Is.EquivalentTo(new[] { cornice.Value, chute.Value, run2.Value }), "whole runs are known by their run ids");
+
+            // Cornice's bottom segment becomes a trail of its own: a saved trail, known by its own id; Cornice's top keeps the run's.
+            var trail = ts.TrailOf(cornice);
+            Submit(h, TrailSectionsEdit.TakeOut(h.Document, h.Revision, ts, trail, ts.SegmentsOf(cornice)[2]));
+            ts = Sections(h.Document, g);
+            var top = ts.TrailOf(ts.SegmentsOf(cornice)[0]);
+            var taken = ts.TrailOf(ts.SegmentsOf(cornice)[2]);
+            Assert.That(top.UnitId, Is.EqualTo(top.Line != null ? top.Line.Id.Value : cornice.Value), "a saved trail's own id, else the run's");
+            Assert.That(taken.UnitId, Is.EqualTo(taken.Line.Id.Value));
+            ulong topId = top.UnitId;
+            Assert.That(ts.Trails.Select(t => t.UnitId).Distinct().Count(), Is.EqualTo(ts.Trails.Count), "no two trails share one");
+
+            // Cornice's middle goes to Chute: what's left of Cornice is its top (the run's id still) and nothing else moves.
+            var before = ts.Trails.ToDictionary(t => t.Name, t => t.UnitId);
+            var chuteTrail = ts.TrailOf(chute);
+            Submit(h, TrailSectionsEdit.Add(h.Document, h.Revision, ts, chuteTrail, TrailSectionsEdit.Route(ts, chuteTrail, ts.SegmentsOf(cornice)[1])));
+            ts = Sections(h.Document, g);
+            Assert.That(ts.TrailOf(ts.SegmentsOf(cornice)[0]).UnitId, Is.EqualTo(topId), "Cornice's top is known as before");
+            Assert.That(ts.TrailOf(ts.SegmentsOf(cornice)[2]).UnitId, Is.EqualTo(taken.UnitId), "the taken-out trail is known as before");
+            Assert.That(ts.TrailOf(run2).UnitId, Is.EqualTo(before[ts.TrailOf(run2).Name]));
+            Assert.That(ts.Trails.Select(t => t.UnitId).Distinct().Count(), Is.EqualTo(ts.Trails.Count));
+        }
+
         [Test]
         public void BB102_TheMostGroomingWins()
         {

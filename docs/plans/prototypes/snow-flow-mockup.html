@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snowmaking maps: water flow, water pressure, friction loss (mockup, round 2)</title>
+<meta name="claude:search" content="An interactive mockup of three map layers for a ski resort game's snowmaking network: water flow, water pressure and friction loss, drawn over a made-up hill with pipes, a pump house, a booster and snow guns. Switch maps, compare two colour versions for low pressure, flip between guns as set and every gun running, point at any pipe for its figures and tap a gun for why its pressure is what it is.">
+<style>
+/* Bug Bash 2, BB123, Gate 1 round 2 (owner 2026-12-16). One made-up network on a made-up hill, drawn as the three
+   proposed maps (Water flow, Water pressure in two versions, Friction loss) and the game's two looks today. The figures are
+   worked out on the page with the game's own pipe formula (Hazen-Williams, C 120, coefficient 10.44), a 1,000 hp pump house
+   that holds 600 psi and a booster, so the pictures behave like the game would. Nothing here is game code. State lives in
+   the address after # so a picture of any state can be taken. */
+:root { --bg: #eef1ee; --fg: #1b252c; --muted: #56656f; --line: #d3dbde; --card: #ffffff; --accent: #155ab6;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color-scheme: light; }
+:root[data-theme=dark] { --bg: #0e151a; --fg: #e6edf1; --muted: #a8b7c0; --line: #2c3a43; --card: #16212a; --accent: #80bef2; color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) { --bg: #0e151a; --fg: #e6edf1; --muted: #a8b7c0; --line: #2c3a43; --card: #16212a; --accent: #80bef2; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); padding: 18px 14px 40px; }
+.wrap { max-width: 1140px; margin: 0 auto; display: grid; gap: 16px; }
+h1 { margin: 0; font-size: 21px; font-weight: 600; }
+h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 86ch; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--card); }
+.seg button { font: inherit; font-size: 13px; padding: 6px 11px; border: 0; background: none; color: var(--fg); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.frame { position: relative; width: 100%; overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: 6px; background: #f2f5f7; touch-action: pan-x pan-y; }
+.stage { position: absolute; left: 0; top: 0; width: 1100px; height: 620px; transform-origin: 0 0; user-select: none; -webkit-user-select: none; color: #f1f4f6; font-size: 13px; }
+.stage.cvd { filter: url(#deutan); }
+.stage svg { position: absolute; inset: 0; width: 1100px; height: 620px; }
+.panel { position: absolute; background: #1d262d; border: 1px solid #36434c; border-radius: 4px; padding: 9px 11px; line-height: 1.4; }
+.panel h3 { margin: 0 0 5px; font-size: 13px; font-weight: 700; color: #fff; }
+.legend { right: 10px; bottom: 10px; width: 292px; }
+.legend .row { display: flex; align-items: center; gap: 8px; padding: 1.5px 0; }
+.legend .sw { flex: none; width: 34px; height: 10px; border-radius: 2px; }
+.legend .lab { flex: 1; } .legend .fig { color: #aebac3; white-space: nowrap; }
+.legend .note { margin-top: 6px; color: #aebac3; font-size: 12px; }
+.legend .wd { flex: none; width: 34px; display: grid; place-items: center; } .legend .wd i { display: block; width: 34px; background: #2f7fd6; border-radius: 2px; }
+.legend .guns { margin-top: 8px; padding-top: 7px; border-top: 1px solid #36434c; }
+.legend .guns .t { color: #aebac3; font-size: 12px; margin-bottom: 4px; }
+.legend .two { display: flex; border: 1px solid #55636d; border-radius: 4px; overflow: hidden; }
+.legend .two button { flex: 1; font: inherit; font-size: 12.5px; padding: 4px 6px; border: 0; background: #26313a; color: #e8eef2; cursor: pointer; }
+.legend .two button + button { border-left: 1px solid #55636d; }
+.legend .two button[aria-pressed="true"] { background: #e9eef1; color: #1d262d; font-weight: 600; }
+.legend .idle { margin-top: 6px; color: #f5c96a; font-size: 12px; }
+.readout { left: 10px; top: 10px; min-width: 300px; max-width: 430px; }
+.readout .name { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #fff; }
+.readout .chip { width: 12px; height: 12px; border-radius: 2px; flex: none; box-shadow: 0 0 0 1px #55636d; }
+.readout .kv { display: grid; grid-template-columns: auto 1fr; gap: 1px 12px; margin-top: 4px; }
+.readout .kv span:nth-child(odd) { color: #aebac3; }
+.readout .idle { color: #aebac3; }
+.card { left: 10px; top: 152px; width: 330px; }
+.card .x { position: absolute; right: 6px; top: 4px; border: 0; background: none; color: #dfe6ea; font-size: 18px; cursor: pointer; padding: 2px 6px; }
+.card .kv { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+.card .kv .v { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.card .sub { grid-column: 1 / -1; color: #aebac3; font-size: 12px; padding-left: 10px; }
+.card .sum { border-top: 1px solid #44525c; margin-top: 5px; padding-top: 5px; font-weight: 700; color: #fff; }
+.card .why { margin: 7px 0 4px; font-weight: 700; color: #fff; }
+.card button.act { margin-top: 8px; font: inherit; font-size: 13px; padding: 5px 10px; border: 1px solid #5c6b75; border-radius: 4px; background: #2b3740; color: #fff; cursor: pointer; }
+.card button.act[aria-pressed="true"] { background: #e9eef1; color: #1d262d; }
+.ok { color: #7fdc95; } .bad { color: #ff8d80; } .warn { color: #f5c96a; }
+.notes { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.notes > div { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+.notes ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.notes b { color: var(--fg); font-weight: 600; }
+body.solo { padding: 0; } body.solo .wrap { max-width: none; gap: 0; } body.solo header, body.solo .controls, body.solo .notes { display: none; }
+body.solo .frame { border: 0; border-radius: 0; width: 1100px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="deutan" color-interpolation-filters="linearRGB">
+  <!-- Machado, Oliveira and Fernandes (2009), deuteranopia at full strength: how a red-green colour-blind player sees it. -->
+  <feColorMatrix type="matrix" values="0.367322 0.860646 -0.227968 0 0  0.280085 0.672501 0.047413 0 0  -0.011820 0.042940 0.968881 0 0  0 0 0 1 0"/>
+</filter></svg>
+<div class="wrap">
+<header>
+  <h1>Snowmaking maps, round 2: water flow, water pressure, friction loss</h1>
+  <p>One made-up network, drawn as the three proposed maps and the game's two looks today. Water pressure comes in two versions for too little pressure: A fades to white, B turns orange. Move the pointer along any pipe (or tap it) to read that spot. Click a hydrant or gun for the reason behind its pressure. Each map's legend has the guns switch.</p>
+</header>
+<div class="controls">
+  <div class="ctl">Map <div class="seg" id="view">
+    <button data-v="flow">Water flow</button><button data-v="pa">Water pressure A (white)</button><button data-v="pb">Water pressure B (orange, picked)</button>
+    <button data-v="friction">Friction loss</button><button data-v="plain">Today: pipes</button><button data-v="old">Today: Pipe pressure</button></div></div>
+  <div class="ctl">Gun icons <div class="seg" id="icons"><button data-v="pins">Pins</button><button data-v="dots">Dots</button></div></div>
+  <div class="ctl">Colour-blind check <div class="seg" id="cvd"><button data-v="off">Off</button><button data-v="d">Red-green (deuteranope)</button></div></div>
+</div>
+<div class="frame" id="frame"><div class="stage" id="stage">
+  <svg id="map" viewBox="0 0 1100 620" aria-label="The network on the hill"></svg>
+  <div class="panel legend" id="legend"></div>
+  <div class="panel readout" id="readout"></div>
+  <div class="panel card" id="card" hidden></div>
+</div></div>
+<div class="notes">
+  <div><h2>One meaning per colour</h2><ul>
+    <li><b>Blue</b>: water is fine. On Water pressure, darker blue is more pressure.</li>
+    <li><b>Diagonal red hatching</b>: too much pressure, over the 1,000 psi pipe class. Only on Water pressure. The stripes still read where a colour-blind player can't tell red from orange.</li>
+    <li><b>Too little</b> (B, picked): <b>yellow-orange</b> where some guns work (fan guns need 100 psi, the other guns 200), <b>deep orange</b> where no gun works. A fades the blue to white instead.</li>
+    <li><b>Pale lavender to deep plum</b>: pressure lost to friction, Low / Medium / High. Only on Friction loss.</li>
+    <li><b>Grey</b>: no water moving, or no water reaches. Every line keeps its dark edge, so a white line still shows on snow.</li></ul></div>
+  <div><h2>The three maps</h2><ul>
+    <li><b>Water flow</b> (first): colour shades from pale aqua (a trickle) to deep blue (a lot of water), width is pipe size, arrows the way it goes.</li>
+    <li><b>Water pressure</b>: can a gun run here. Psi numbers at the pump house, the booster and line ends.</li>
+    <li><b>Friction loss</b>: is the pipe big enough. Each line's loss end to end beside its name.</li>
+    <li>Plain Snow pipes (no info layer, or a tool in hand) stay one blue, as today.</li></ul></div>
+  <div><h2>Guns</h2><ul>
+    <li><b>The legend's switch</b>, Current Plan / All Guns, is one switch for all three maps and Check network.</li>
+    <li>Pins keep their lights: green making snow, yellow on standby, red off.</li>
+    <li>A gun standing <b>over the pipe class</b> gets the "!" on its pin or dot, as a gun short of pressure does. Its card says why.</li>
+    <li>In the game a pump that pushes a pipe over its class throttles back, so red mostly shows where the hill alone does it; here the booster doesn't throttle, so the gully runs red.</li></ul></div>
+</div>
+</div>
+<script>
+'use strict';
+// ---------- the network (1 px = 10 ft on the ground; each point: x, y, elevation ft) ----------
+const FT = 10, GPM = 58, MIN = 200, FAN = 100, CLASS = 1000, PUMP_PSI = 600, PUMP_LIMIT = 1000 * 0.85 * 1714, FTPSI = 2.31;
+const HOUSE = { x: 118, y: 546, elev: 6300, name: 'Pump house' };
+const LINES = [
+  { id: 'L1', name: 'Line 1', dia: 12, pts: [[118, 546, 6300], [300, 470, 6450], [470, 400, 6650]], hyd: 0 },
+  { id: 'L2', name: 'Line 2', dia: 6, parent: ['L1', 1], pts: [[300, 470, 6450], [520, 502, 6420], [735, 470, 6500]], hyd: 14, trail: 'Lower run', side: 1 },
+  { id: 'L3', name: 'Line 3', dia: 8, parent: ['L1', 2], pts: [[470, 400, 6650], [596, 302, 7000], [716, 204, 7350]], hyd: 4, booster: 0.52, trail: 'Middle pitch', side: -1 },
+  { id: 'L4', name: 'Line 4', dia: 6, parent: ['L3', 2], pts: [[716, 204, 7350], [896, 152, 7650], [1022, 92, 8100]], hyd: 14, trail: 'Summit run', side: 1 },
+  { id: 'L5', name: 'Line 5', dia: 4, parent: ['L1', 2], pts: [[470, 400, 6650], [640, 412, 6640], [770, 368, 6700]], hyd: 12, trail: 'Park', side: -1, tl: [318, 398], el: [24, 24, 'end'] },
+  // Round 2: a branch past the booster that drops into a gully, so its bottom stands over the pipe class.
+  { id: 'L6', name: 'Line 6', dia: 4, parent: ['L3', null, 0.54], pts: [[603.9, 295.5, 7023], [690, 322, 6600], [790, 312, 5980]], hyd: 4, trail: 'Gully', side: 1, tl: [800, 290] },
+  // A spur up to the summit knoll: the hill alone takes its pressure under what any gun needs.
+  { id: 'L7', name: 'Line 7', dia: 4, parent: ['L4', 2], pts: [[1022, 92, 8100], [940, 40, 8500]], hyd: 2, side: 1, el: [-10, 18, 'end'] },
+  // A stub behind a shut valve: no water reaches it.
+  { id: 'L8', name: 'Line 8', dia: 4, parent: ['L1', null, 0.3], pts: [[223.5, 501.9, 6387], [200, 450, 6420], [150, 415, 6450]], hyd: 0, closed: true },
+];
+const BY = Object.fromEntries(LINES.map(l => [l.id, l]));
+// Which guns want to run "as they're set": the lower run, the first half of the summit run and the gully; the rest wait or are off.
+const NOW = { L2: i => true, L4: i => i < 7, L3: i => false, L5: i => false, L6: i => true, L7: i => true };
+const OFF = { L5: i => i >= 10 };
+
+for (const l of LINES) {
+  l.cum = [0];
+  for (let i = 1; i < l.pts.length; i++) l.cum.push(l.cum[i - 1] + Math.hypot(l.pts[i][0] - l.pts[i - 1][0], l.pts[i][1] - l.pts[i - 1][1]));
+  l.len = l.cum[l.cum.length - 1];
+  l.taps = [];
+  for (let i = 0; i < l.hyd; i++) l.taps.push({ line: l, i, c: l.len * (i + 0.8) / (l.hyd + 0.3), name: 'H' + (LINES.indexOf(l) * 20 + i + 1) });
+  if (l.booster != null) l.boost = { c: l.len * l.booster, psi: 450, name: 'Booster P1' };
+  l.kids = [];
+}
+for (const l of LINES) if (l.parent) {
+  const p = BY[l.parent[0]];
+  l.pc = l.parent[1] != null ? p.cum[l.parent[1]] : p.len * l.parent[2];
+  p.kids.push(l);
+}
+const TAPS = LINES.flatMap(l => l.taps);
+
+function at(l, c) {
+  c = Math.max(0, Math.min(l.len, c));
+  let i = 1; while (i < l.cum.length - 1 && l.cum[i] < c) i++;
+  const t = (c - l.cum[i - 1]) / Math.max(1e-9, l.cum[i] - l.cum[i - 1]), a = l.pts[i - 1], b = l.pts[i];
+  return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, elev: a[2] + (b[2] - a[2]) * t, dx: b[0] - a[0], dy: b[1] - a[1] };
+}
+const hw = (lenFt, q, d) => 10.44 * lenFt * Math.pow(Math.abs(q), 1.852) / (Math.pow(120, 1.852) * Math.pow(d, 4.8655));
+const vel = (q, d) => 0.4085 * q / (d * d);
+
+// ---------- the solve: a tree, so each stretch carries what runs past it ----------
+function solve(mode) {
+  for (const t of TAPS) {
+    const off = OFF[t.line.id] && OFF[t.line.id](t.i);
+    t.wanted = !off && (mode === 'all' || (NOW[t.line.id] && NOW[t.line.id](t.i)));
+    t.off = !!off; t.short = false; t.run = t.wanted;
+  }
+  for (let guard = 0; guard < 80; guard++) {
+    figure();
+    let worst = null;
+    for (const t of TAPS) if (t.run && t.psi < MIN && (!worst || t.psi < worst.psi)) worst = t;
+    if (!worst) break;
+    worst.run = false; worst.short = true; worst.wouldPsi = worst.psi;
+  }
+}
+let TOTAL = 0, P0 = PUMP_PSI;
+function past(l, c) {
+  let q = 0;
+  for (const t of l.taps) if (t.c > c && t.run) q += GPM;
+  for (const k of l.kids) if (k.pc > c - 1e-6 && !k.closed) q += past(k, -1);
+  return q;
+}
+function breaks(l) {
+  const b = [0, l.len, ...l.taps.map(t => t.c), ...l.kids.map(k => k.pc)];
+  if (l.boost) b.push(l.boost.c);
+  return [...new Set(b.map(x => +x.toFixed(3)))].sort((x, y) => x - y);
+}
+function figure() {
+  TOTAL = past(BY.L1, -1);
+  P0 = TOTAL > 0 ? Math.min(PUMP_PSI, PUMP_LIMIT / TOTAL) : PUMP_PSI;
+  for (const l of LINES) {
+    l.h0 = l.parent ? headAt(BY[l.parent[0]], l.pc) : HOUSE.elev + P0 * FTPSI;
+    l.st = [];
+    const b = breaks(l);
+    let h = l.h0;
+    for (let i = 0; i + 1 < b.length; i++) {
+      const q = past(l, (b[i] + b[i + 1]) / 2), lenFt = (b[i + 1] - b[i]) * FT, loss = hw(lenFt, q, l.dia);
+      if (l.boost && Math.abs(b[i] - l.boost.c) < 0.01) h += l.boost.psi * FTPSI;
+      l.st.push({ a: b[i], b: b[i + 1], q, lenFt, loss, h0: h, v: vel(q, l.dia), per: lenFt > 0 ? loss / FTPSI / lenFt * 1000 : 0 });
+      h -= loss;
+    }
+  }
+  for (const t of TAPS) { t.psi = psiAt(t.line, t.c); t.over = t.psi > CLASS; }
+}
+function stretch(l, c) { return l.st.find(s => c <= s.b + 1e-6) || l.st[l.st.length - 1]; }
+function headAt(l, c) { const s = stretch(l, c); return s.h0 - s.loss * (s.b > s.a ? (Math.min(c, s.b) - s.a) / (s.b - s.a) : 0); }
+function psiAt(l, c) { return l.closed ? NaN : (headAt(l, c) - at(l, c).elev) / FTPSI; }
+const lineFriction = l => l.st.reduce((a, s) => a + s.loss, 0) / FTPSI;
+
+// ---------- colours and steps (one meaning per colour) ----------
+const BLUE = '#2f7fd6', GREY = '#8a949c', CASE = '#1b2a36';
+// Owner 2026-12-16: over the pipe class is diagonal red hatching, not a solid red (it also reads for colour-blind players).
+const HATCH_CSS = 'repeating-linear-gradient(135deg, #d7263d 0 3px, #ffffff 3px 6px)';
+const RED = '#d7263d', LIGHT = '#a9d6f5', DARK = '#0f3a8a', WHITE = '#ffffff', PALE_ORANGE = '#f4b000', ORANGE = '#d9480f'; // owner 2026-12-16: yellow-orange = some guns work, deep orange = no gun works
+const VIOLET = '#8d63d9', MAGENTA = '#c2188f';
+const mix = (a, b, t) => '#' + [0, 2, 4].map(i => Math.round(parseInt(a.substr(i + 1, 2), 16) * (1 - t) + parseInt(b.substr(i + 1, 2), 16) * t).toString(16).padStart(2, '0')).join('');
+const clamp = t => Math.max(0, Math.min(1, t));
+// Water pressure: red over the class; blue light at 200 to dark at 1,000; under 200 version A fades to white by 100,
+// version B turns pale orange (fan guns only) and orange (no gun).
+function pColour(psi, v) {
+  if (isNaN(psi)) return GREY;
+  if (psi > CLASS) return 'url(#over)';
+  if (psi >= MIN) return mix(LIGHT, DARK, clamp((psi - MIN) / (CLASS - MIN)));
+  if (v === 'pa') return psi >= FAN ? mix(WHITE, LIGHT, clamp((psi - FAN) / (MIN - FAN))) : WHITE;
+  return psi >= FAN ? PALE_ORANGE : ORANGE;
+}
+const pWord = psi => isNaN(psi) ? 'no water: its valve is shut' : psi > CLASS ? 'pipe over pressured' : psi >= MIN ? 'optimal pressure' : psi >= FAN ? 'marginal pressure: fan guns only' : 'low/no pressure: no gun works';
+// Friction loss: psi lost per 1,000 ft (and the card's 15 ft/s).
+// Owner 2026-12-16: friction loss is a gradient too, read as Low / Medium / High, with the flow arrows. One hue family that
+// gets darker with more loss (pale lavender to deep plum), so it reads for colour-blind players and stays apart from the
+// other maps' blues and oranges. Water faster than 15 ft/s counts as High whatever its loss.
+const F_STOPS = [[0, '#ddd6f3'], [10, '#9d84e0'], [30, '#c2188f'], [60, '#5a0a45']];
+const F_STEPS = [['Low', 'under 10', 0, 10], ['Medium', '10 to 30', 10, 30], ['High', 'over 30', 30, 60]];
+function fPer(st) { return st.v > 15 ? Math.max(st.per, 30) : st.per; }
+function frictionColour(per) {
+  for (let i = 1; i < F_STOPS.length; i++) if (per <= F_STOPS[i][0]) return mix(F_STOPS[i - 1][1], F_STOPS[i][1], clamp((per - F_STOPS[i - 1][0]) / (F_STOPS[i][0] - F_STOPS[i - 1][0])));
+  return F_STOPS[F_STOPS.length - 1][1];
+}
+const fGradient = (a, b) => `linear-gradient(90deg, ${frictionColour(a)}, ${frictionColour((a + b) / 2)}, ${frictionColour(b)})`;
+const fStep = s => s.q < 0.5 ? -1 : fPer(s) > 30 ? 2 : fPer(s) >= 10 ? 1 : 0;
+// Water flow: width is how much water, on one fixed scale.
+const WIDTHS = [[0.5, 2, 'Nothing'], [100, 3.5, 'under 100 gpm'], [300, 5.5, '100 to 300'], [800, 8, '300 to 800'], [2000, 11, '800 to 2,000'], [1e9, 14, 'over 2,000']];
+const flowWidth = q => WIDTHS.find(w => q < w[0])[1];
+// Owner 2026-12-16: on Water flow the colour shades with how much water moves (a smooth gradient on a log scale, 20 to
+// 4,000 gpm) and the width is the pipe's size, as on the other maps.
+const FLOW_STOPS = ['#c8f0ec', '#4fc3c9', '#1f7fc4', '#0d2f78'];
+function flowColour(q) {
+  if (q < 0.5) return GREY;
+  const t = clamp((Math.log10(q) - Math.log10(20)) / (Math.log10(4000) - Math.log10(20))) * (FLOW_STOPS.length - 1);
+  const i = Math.min(FLOW_STOPS.length - 2, Math.floor(t));
+  return mix(FLOW_STOPS[i], FLOW_STOPS[i + 1], t - i);
+}
+const pipeWidth = l => (3 + l.dia * 0.22) * 1.8;
+function oldColour(psi) {
+  if (psi < 200) return mix('#b8321f', '#f08a3c', clamp(psi / 200));
+  if (psi < 800) return mix('#8cc8ee', '#17408f', clamp((psi - 200) / 600));
+  return psi <= 1000 ? '#e3b023' : '#d8402f';
+}
+const GUN = { run: '#3fbf5a', wait: '#f2c230', off: '#e0483a' };
+const gunLight = t => t.run ? 'run' : t.off ? 'off' : 'wait';
+const n0 = x => Math.round(x).toLocaleString('en-US');
+const isPressure = () => S.view === 'pa' || S.view === 'pb';
+
+// ---------- state (kept in the address) ----------
+const S = { view: 'flow', guns: 'now', icons: 'pins', cvd: 'off', sel: null, path: false, hover: null, solo: false };
+function readHash() {
+  for (const kv of location.hash.slice(1).split('&')) {
+    const [k, v] = kv.split('=');
+    if (k === 'view' || k === 'guns' || k === 'icons' || k === 'cvd') S[k] = v;
+    if (k === 'sel') S.sel = v; if (k === 'path') S.path = v === '1'; if (k === 'solo') S.solo = v === '1';
+    if (k === 'hover') { const [id, c] = v.split(':'); S.hover = { line: BY[id], c: +c * BY[id].len }; }
+  }
+}
+
+// ---------- drawing ----------
+const svg = document.getElementById('map');
+const sub = (l, a, b, step = 6) => { const p = []; for (let c = a; c < b; c += step) p.push(c); p.push(b); return p.map(c => { const q = at(l, c); return q.x.toFixed(1) + ',' + q.y.toFixed(1); }).join(' '); };
+const poly = (pts, colour, w, extra = '') => `<polyline points="${pts}" fill="none" stroke="${colour}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
+const label = (x, y, text, anchor = 'start') => `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="12.5" font-weight="600" fill="#10202b" stroke="#f4f7f8" stroke-width="3.2" paint-order="stroke" stroke-linejoin="round">${text}</text>`;
+function gunSpot(t) { const p = at(t.line, t.c), n = Math.hypot(p.dx, p.dy), s = t.line.side * 17; return { x: p.x - p.dy / n * s, y: p.y + p.dx / n * s, hx: p.x, hy: p.y }; }
+function onPath(l, c) {
+  if (!S.path || !S.sel) return true;
+  const t = TAPS.find(x => x.name === S.sel); if (!t) return true;
+  let cur = t.line, upto = t.c;
+  while (cur) { if (cur === l) return c <= upto + 1e-6; upto = cur.pc; cur = cur.parent ? BY[cur.parent[0]] : null; }
+  return false;
+}
+// The ground as the game shows it from the tycoon camera: forest, with snow on the runs, the base area and the summit.
+function ground() {
+  let s = '<defs><pattern id="over" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
+    + '<rect width="7" height="7" fill="#ffffff"/><rect width="3.6" height="7" fill="#d7263d"/></pattern>'
+    + '<pattern id="trees" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="14" height="14" fill="#55645e"/>'
+    + '<circle cx="4" cy="4" r="3.3" fill="#3f4d48"/><circle cx="11" cy="10" r="3.1" fill="#45544e"/></pattern></defs>';
+  s += '<rect width="1100" height="620" fill="url(#trees)"/>';
+  const SNOW = '#f2f5f7';
+  s += `<path d="M 0 620 L 0 470 C 90 440 200 470 260 520 C 300 560 330 600 340 620 Z" fill="${SNOW}"/>`;
+  s += `<path d="M 1100 0 L 860 0 C 900 40 960 90 1040 150 C 1070 170 1090 180 1100 182 Z" fill="${SNOW}"/>`;
+  // A cut for the trunk line, and the runs the guns stand on (the pipe at the run's edge).
+  s += poly(sub(BY.L1, 0, BY.L1.len), SNOW, 34);
+  for (const l of LINES) if (l.trail) {
+    const pts = []; for (let c = 0; c <= l.len; c += 10) { const p = at(l, c), n = Math.hypot(p.dx, p.dy), o = l.side * 20; pts.push((p.x - p.dy / n * o).toFixed(1) + ',' + (p.y + p.dx / n * o).toFixed(1)); }
+    s += poly(pts.join(' '), SNOW, 64);
+  }
+  for (let i = 0; i < 9; i++) s += `<path d="M ${-40 + i * 118} 660 C ${120 + i * 120} ${520 - i * 6}, ${260 + i * 118} ${380 - i * 8}, ${420 + i * 122} -40" fill="none" stroke="#000" stroke-opacity="0.07" stroke-width="1"/>`;
+  s += '<ellipse cx="62" cy="578" rx="58" ry="30" fill="#9fc3dd" stroke="#6f9fc0" stroke-width="1.5"/>' + label(22, 583, 'Pond');
+  return s;
+}
+function pipes() {
+  let s = '';
+  const dim = (l, c) => onPath(l, c) ? '' : 'opacity="0.22"';
+  for (const l of LINES) {
+    const base = 3 + l.dia * 0.22;
+    if (S.view === 'plain') { s += poly(sub(l, 0, l.len), CASE, base + 2.5, dim(l, l.len)) + poly(sub(l, 0, l.len), BLUE, base, dim(l, l.len)); continue; }
+    if (S.view === 'old' || isPressure()) {
+      const w = base * 1.8, step = 5;
+      if (l.closed) { s += poly(sub(l, 0, l.len), CASE, base + 2.5) + poly(sub(l, 0, l.len), GREY, base, 'stroke-dasharray="7 5" stroke-linecap="butt"'); continue; }
+      s += poly(sub(l, 0, l.len), CASE, w + 2.5, dim(l, l.len));
+      for (let c = 0; c < l.len; c += step) {
+        const e = Math.min(l.len, c + step), psi = psiAt(l, (c + e) / 2);
+        s += poly(sub(l, c, e + 0.6), S.view === 'old' ? oldColour(psi) : pColour(psi, S.view), w, 'stroke-linecap="butt" ' + dim(l, e));
+      }
+      continue;
+    }
+    if (S.view === 'friction') {
+      const w = base * 1.8;
+      for (const st of l.st) {
+        const k = fStep(st), d = dim(l, st.b);
+        s += poly(sub(l, st.a, st.b), CASE, w + 2.5, d) + poly(sub(l, st.a, st.b), k < 0 ? GREY : frictionColour(fPer(st)), w, d);
+      }
+      continue;
+    }
+    for (const st of l.st) {
+      const w = pipeWidth(l), d = dim(l, st.b);
+      s += poly(sub(l, st.a, st.b), CASE, w + 2.5, d) + poly(sub(l, st.a, st.b), flowColour(st.q), w, d);
+    }
+  }
+  return s;
+}
+function bang(x, y, r, size) {
+  return `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${CASE}" stroke-width="1"/><text x="${x}" y="${y + size * 0.36}" text-anchor="middle" font-size="${size}" font-weight="800" fill="#c62828">!</text>`;
+}
+function marks() {
+  let s = '';
+  for (const t of TAPS) {
+    const g = gunSpot(t), lit = S.hover && S.hover.tap === t || S.sel === t.name, light = GUN[gunLight(t)], o = onPath(t.line, t.c) ? 1 : 0.3;
+    const alert = t.short || t.over;
+    s += `<g opacity="${o}"><line x1="${g.hx}" y1="${g.hy}" x2="${g.x}" y2="${g.y}" stroke="#2a3a44" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+    s += `<circle cx="${g.hx}" cy="${g.hy}" r="3.2" fill="#fff" stroke="${CASE}" stroke-width="1.2"/>`;
+    if (S.icons === 'dots' && !lit) {
+      s += `<circle cx="${g.x}" cy="${g.y}" r="3.8" fill="${light}" stroke="${CASE}" stroke-width="1"/>`;
+      if (alert) s += bang(g.x + 4.6, g.y - 4.6, 3.4, 7.5);
+    } else {
+      const r = lit ? 12.5 : 10.5;
+      s += (lit ? `<circle cx="${g.x}" cy="${g.y}" r="${r + 2.4}" fill="#fff"/>` : '') + `<circle cx="${g.x}" cy="${g.y}" r="${r}" fill="#fff" stroke="${light}" stroke-width="3"/>`;
+      s += `<path d="M ${g.x - 4.5} ${g.y + 5} L ${g.x - 0.5} ${g.y - 5.5} M ${g.x - 2.5} ${g.y - 5.5} h 6.5" stroke="#1b2a36" stroke-width="1.9" fill="none" stroke-linecap="round"/>`;
+      if (alert) s += bang(g.x + 8.5, g.y - 8.5, 5, 9.5);
+    }
+    s += '</g>';
+  }
+  s += `<rect x="${HOUSE.x - 11}" y="${HOUSE.y - 11}" width="22" height="22" fill="#27333c" stroke="#fff" stroke-width="2"/>`;
+  const l3 = BY.L3, b = at(l3, l3.boost.c), ang = Math.atan2(b.dy, b.dx) * 180 / Math.PI;
+  s += `<g transform="translate(${b.x} ${b.y}) rotate(${ang})"><circle r="10" fill="#27333c" stroke="#fff" stroke-width="2"/><path d="M -4.5 -4.5 L 3.5 0 L -4.5 4.5 Z" fill="#fff"/></g>`;
+  return s;
+}
+function labels() {
+  let s = '';
+  const l3 = BY.L3, b = at(l3, l3.boost.c);
+  if (S.view === 'flow') {
+    s += label(HOUSE.x + 18, HOUSE.y + 24, `${HOUSE.name} · ${n0(TOTAL)} gpm` + (P0 < PUMP_PSI - 0.5 ? ' · at its limit' : ''));
+    s += label(b.x - 30, b.y - 28, `${l3.boost.name} · +${l3.boost.psi} psi · ${n0(past(l3, l3.boost.c))} gpm`, 'end');
+    for (const l of LINES) if (l.trail) {
+      const run = l.taps.filter(t => t.run).length, text = run ? `${l.trail} · ${run} guns · ${n0(run * GPM)} gpm` : `${l.trail} · no gun running`;
+      if (l.tl) { s += label(l.tl[0], l.tl[1], text); continue; }
+      const m = at(l, l.len * 0.56), n = Math.hypot(m.dx, m.dy), o = l.side * 62;
+      s += label(m.x - m.dy / n * o, m.y + m.dx / n * o + 4, text, 'middle');
+    }
+  } else if (isPressure()) {
+    s += label(HOUSE.x + 18, HOUSE.y + 24, `${HOUSE.name} · ${n0(P0)} psi out`);
+    s += label(b.x - 30, b.y - 28, `${l3.boost.name} · ${n0(psiAt(l3, l3.boost.c - 0.5))} → ${n0(psiAt(l3, l3.boost.c + 0.5))} psi`, 'end');
+    for (const l of LINES) {
+      const e = at(l, l.len);
+      if (l.closed) continue;
+      const el = l.el || [12, 4, 'start'];
+      if (l.id !== 'L1' && l.id !== 'L3') s += label(e.x + el[0], e.y + el[1], `${n0(psiAt(l, l.len))} psi`, el[2]);
+      // A line's lowest hydrant, where it matters: under what a gun needs.
+      let low = null; for (const t of l.taps) if (!low || t.psi < low.psi) low = t;
+      if (low && low.psi < MIN && Math.abs(low.c - l.len) > 60) { const g = at(l, low.c); s += label(g.x - l.side * 4, g.y - l.side * 16 + 4, `lowest ${n0(low.psi)}`, 'middle'); }
+    }
+    const j = at(BY.L1, BY.L1.len); s += label(j.x - 14, j.y - 12, `${n0(psiAt(BY.L1, BY.L1.len))} psi`, 'end');
+  } else {
+    s += label(HOUSE.x + 18, HOUSE.y + 24, HOUSE.name);
+  }
+  // Each line's name on the side away from its guns; on Friction loss with the line's loss end to end.
+  for (const l of LINES) {
+    const m = at(l, l.len * (l.id === 'L1' ? 0.42 : l.id === 'L3' ? 0.8 : 0.3)), n = Math.hypot(m.dx, m.dy), o = -(l.side || -1) * 17;
+    const fr = lineFriction(l), text = `${l.name} · ${l.dia} in` + (l.closed ? ' · valve shut' : '') + (S.view === 'friction' && !l.closed ? (fr < 0.5 ? ' · no water flow' : ` · −${n0(fr)} psi`) : '');
+    s += `<text x="${m.x - m.dy / n * o}" y="${m.y + m.dx / n * o + 4}" text-anchor="middle" font-size="11" font-weight="${S.view === 'friction' ? 700 : 400}" fill="#22343f" stroke="#f4f7f8" stroke-width="2.8" paint-order="stroke">${text}</text>`;
+  }
+  return s;
+}
+function hoverRing() {
+  if (!S.hover || S.hover.tap) return '';
+  const p = at(S.hover.line, S.hover.c);
+  return `<circle cx="${p.x}" cy="${p.y}" r="8.5" fill="none" stroke="#fff" stroke-width="4.5"/><circle cx="${p.x}" cy="${p.y}" r="8.5" fill="none" stroke="#10202b" stroke-width="2"/>`;
+}
+function draw() {
+  svg.innerHTML = ground() + pipes() + '<g id="chev"></g>' + marks() + labels() + hoverRing();
+  legend(); readout(); card();
+  for (const id of ['view', 'icons', 'cvd']) for (const b of document.getElementById(id).children) b.setAttribute('aria-pressed', b.dataset.v === S[id]);
+  document.body.classList.toggle('solo', S.solo);
+  document.getElementById('stage').classList.toggle('cvd', S.cvd === 'd');
+}
+// The moving arrows: only on the Water flow map, on stretches that carry water, placed again each frame.
+function chevrons(ms) {
+  const g = document.getElementById('chev'); if (!g) return;
+  if (S.view !== 'flow' && S.view !== 'friction') { if (g.firstChild) g.innerHTML = ''; return; }
+  let s = '';
+  const gap = 44, off = (ms / 1000 * 26) % gap;
+  for (const l of LINES) for (const st of l.st) {
+    if (st.q < 0.5 || !onPath(l, st.b)) continue;
+    const w = pipeWidth(l), h = Math.max(3.2, w * 0.36), sw = Math.max(1.6, w * 0.17);
+    for (let c = Math.ceil((st.a - off) / gap) * gap + off; c < st.b - 3; c += gap) {
+      if (c < st.a + 3) continue;
+      const p = at(l, c), ang = Math.atan2(p.dy, p.dx) * 180 / Math.PI;
+      const tf = `transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${ang.toFixed(1)})" d="M ${-h} ${-h} L ${h * 0.7} 0 L ${-h} ${h}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+      s += `<path ${tf} stroke="${CASE}" stroke-width="${sw + 2}" opacity="0.55"/><path ${tf} stroke="#fff" stroke-width="${sw}"/>`;
+    }
+  }
+  g.innerHTML = s;
+}
+function legend() {
+  const el = document.getElementById('legend');
+  const row = (bg, a, b) => `<div class="row"><span class="sw" style="background:${bg}"></span><span class="lab">${a}</span><span class="fig">${b}</span></div>`;
+  const dashed = `repeating-linear-gradient(90deg, ${GREY} 0 6px, transparent 6px 10px)`;
+  const guns = `<div class="guns"><div class="t">Guns</div><div class="two"><button data-g="now" aria-pressed="${S.guns === 'now'}">Current Plan</button>`
+    + `<button data-g="all" aria-pressed="${S.guns === 'all'}">All Guns</button></div>`
+    + (S.guns === 'now' && TOTAL === 0 ? '<div class="idle">No gun is running in the Current Plan: All Guns shows the network loaded.</div>' : '') + '</div>';
+  if (S.view === 'flow') {
+    const bar = `linear-gradient(90deg, ${FLOW_STOPS.join(', ')})`;
+    el.innerHTML = '<h3>Water flow</h3>'
+      + `<div style="height:12px;border-radius:2px;background:${bar};margin:2px 0 3px"></div>`
+      + '<div style="position:relative;height:16px;font-size:12px;color:#aebac3"><span style="position:absolute;left:0">20 gpm</span>'
+      + `<span style="position:absolute;left:${(100 * (Math.log10(200) - Math.log10(20)) / (Math.log10(4000) - Math.log10(20))).toFixed(1)}%;transform:translateX(-50%)">200</span><span style="position:absolute;right:0">4,000+</span></div>`
+      + row(GREY, 'No Water Flow', '')
+      + '<div class="note">Diameter of pipe is represented by width of line. Water flows direction of arrows.</div>' + guns;
+  } else if (isPressure()) {
+    const low = S.view === 'pa'
+      ? row(`linear-gradient(90deg, ${LIGHT}, ${WHITE})`, 'Marginal Pressure', '100 to 200') + row(WHITE, 'Low/No Pressure', 'under 100')
+      : row(PALE_ORANGE, 'Marginal Pressure', '100 to 200') + row(ORANGE, 'Low/No Pressure', 'under 100');
+    el.innerHTML = `<h3>Water pressure${S.view === 'pa' ? ' (A, white)' : ''}</h3>`
+      + row(HATCH_CSS, 'Pipe over pressured', 'over 1,000 psi')
+      + row(`linear-gradient(90deg, ${DARK}, ${LIGHT})`, 'Optimal Pressure', '1,000 to 200')
+      + low + row(dashed, 'No Water', '')
+      + '<div class="note">Marginal: Only snowmakers with lower pressure requirements can run.<br>Low/No: No snowmakers are able to run.</div>' + guns;
+  } else if (S.view === 'friction') {
+    el.innerHTML = '<h3>Friction loss</h3><div class="note" style="margin:0 0 4px">Psi lost per 1,000 ft of pipe</div>'
+      + F_STEPS.map(f => row(fGradient(f[2], f[3]), f[0], f[1])).join('') + row(GREY, 'No Water Flow', '')
+      + '<div class="note">High also where water runs faster than 15 ft/s. A bigger pipe, or a second line, brings High down. Each line\'s loss end to end is beside its name; water flows the direction of the arrows.</div>' + guns;
+  } else if (S.view === 'old') {
+    el.innerHTML = '<h3>Pipe pressure (today)</h3>' + row(oldColour(120), "Guns can't start", 'under 200 psi')
+      + row('linear-gradient(90deg,#8cc8ee,#17408f)', 'Enough for a gun', '200–800')
+      + row('#e3b023', 'Near the pipe class', '800–1,000') + row('#d8402f', 'Over the class', 'over 1,000')
+      + '<div class="note">Today: red means both too low and too high, and there is no switch here.</div>';
+  } else {
+    el.innerHTML = '<h3>Snow pipes</h3><div class="note" style="margin-top:0">Every pipe in one blue, wider for a bigger pipe (unchanged).</div>';
+  }
+}
+function readout() {
+  const el = document.getElementById('readout'), h = S.hover;
+  if (!h) { el.innerHTML = '<div class="idle">Move the pointer along a pipe, or tap one.</div>'; return; }
+  if (S.view === 'plain' || S.view === 'old') { el.innerHTML = '<div class="idle">Built in part 1: the readout under the pointer works on every map.</div>'; return; }
+  if (h.tap) {
+    const t = h.tap, st = gunLight(t);
+    el.innerHTML = `<div class="name"><span class="chip" style="background:${GUN[st]}"></span>Hydrant ${t.name} · ${t.line.name}</div><div class="kv">`
+      + `<span>Pressure</span><span>${n0(t.psi)} psi · ${t.over ? '<span class="bad">over the 1,000 psi pipe class</span>' : pWord(t.psi)}</span>`
+      + `<span>Gun</span><span>${t.run ? `making snow · ${GPM} gpm` : t.short ? `off in its turn: would have ${n0(t.wouldPsi)} psi with every gun running` : t.off ? 'Off' : 'on standby'}</span>`
+      + `<span>Elevation</span><span>${n0(at(t.line, t.c).elev)} ft</span></div>`;
+    return;
+  }
+  const l = h.line, st = stretch(l, h.c), psi = psiAt(l, h.c), p = at(l, h.c), up = l.pts[l.pts.length - 1][2] >= l.pts[0][2];
+  const chip = S.view === 'flow' ? flowColour(st.q) : S.view === 'friction' ? (fStep(st) < 0 ? GREY : frictionColour(fPer(st))) : psi > CLASS ? HATCH_CSS : pColour(psi, S.view);
+  const flowRow = `<span>Flow</span><span>${st.q < 0.5 ? 'none: nothing past here is running' : `${n0(st.q)} gpm, ${up ? 'uphill' : 'downhill'}`}</span>`;
+  const psiRow = isNaN(psi) ? '<span>Pressure here</span><span>none: no water reaches, its valve is shut</span>' : `<span>Pressure here</span><span>${n0(psi)} psi · ${psi > CLASS ? '<span class="bad">' + pWord(psi) + '</span>' : pWord(psi)}</span>`;
+  const fricRow = st.q < 0.5 ? '' : `<span>Friction</span><span>${st.per.toFixed(0)} psi per 1,000 ft · ${F_STEPS[fStep(st)].at(0).toLowerCase()}</span><span>Speed</span><span>${st.v.toFixed(1)} ft/s${st.v > 15 ? ' · over 15 ft/s' : ''}</span>`;
+  el.innerHTML = `<div class="name"><span class="chip" style="background:${chip}"></span>${l.name} · ${l.dia} in</div><div class="kv">`
+    + (S.view === 'friction' ? fricRow + flowRow + psiRow : S.view === 'flow' ? flowRow + psiRow + fricRow : psiRow + flowRow + fricRow)
+    + `<span>Elevation</span><span>${n0(p.elev)} ft</span></div>`;
+}
+function trace(t) {
+  let cur = t.line, upto = t.c, friction = [], boost = [];
+  while (cur) {
+    let loss = 0; for (const st of cur.st) if (st.a < upto - 1e-6) loss += st.loss * (Math.min(st.b, upto) - st.a) / (st.b - st.a);
+    friction.unshift([cur, loss / FTPSI]);
+    if (cur.boost && cur.boost.c < upto) boost.unshift(cur.boost);
+    upto = cur.pc; cur = cur.parent ? BY[cur.parent[0]] : null;
+  }
+  return { friction, boost, climb: at(t.line, t.c).elev - HOUSE.elev };
+}
+function card() {
+  const el = document.getElementById('card'), t = TAPS.find(x => x.name === S.sel);
+  el.hidden = !t; if (!t) return;
+  const tr = trace(t), fr = tr.friction.reduce((a, f) => a + f[1], 0), most = tr.friction.slice().sort((a, b) => b[1] - a[1])[0];
+  const state = t.run ? '<span class="ok">making snow</span>' : t.short ? '<span class="bad">off in its turn: short of pressure</span>' : t.off ? 'Off' : '<span class="warn">on standby</span>';
+  el.innerHTML = `<button class="x" id="cx" aria-label="Close">×</button><h3>Snow gun on hydrant ${t.name}${t.short || t.over ? ' <span class="bad">!</span>' : ''}</h3><div class="kv">`
+    + `<span>Now</span><span class="v">${state}</span><span>Line</span><span class="v">${t.line.name} · ${t.line.dia} in</span></div>`
+    + `<div class="why">Why this pressure</div><div class="kv">`
+    + `<span>${HOUSE.name}${P0 < PUMP_PSI - 0.5 ? ' (at its power limit)' : ''}</span><span class="v">+${n0(P0)} psi</span>`
+    + tr.boost.map(b => `<span>${b.name}</span><span class="v">+${b.psi} psi</span>`).join('')
+    + `<span>${tr.climb >= 0 ? 'Climb' : 'Drop'} ${n0(Math.abs(tr.climb))} ft</span><span class="v">${tr.climb >= 0 ? '−' : '+'}${n0(Math.abs(tr.climb) / FTPSI)} psi</span>`
+    + `<span>Friction in the pipes</span><span class="v">−${n0(fr)} psi</span>`
+    + `<span class="sub">${tr.friction.map(f => `${f[0].name} (${f[0].dia} in) −${n0(f[1])}`).join(' · ')}${fr > 20 ? `<br>most on ${most[0].name}` : ''}</span>`
+    + `<span class="sum">Here</span><span class="v sum">${n0(t.psi)} psi</span>`
+    + `<span>A gun needs</span><span class="v ${t.psi >= MIN ? 'ok' : 'bad'}">${MIN} psi · ${t.psi >= MIN ? `${n0(t.psi - MIN)} to spare` : `short by ${n0(MIN - t.psi)}`}</span>`
+    + (t.over ? `<span>Pipe class</span><span class="v bad">${n0(CLASS)} psi · over by ${n0(t.psi - CLASS)}</span>` : '') + '</div>'
+    + `<button class="act" id="cp" aria-pressed="${S.path}">Show path</button>`;
+  document.getElementById('cx').onclick = () => { S.sel = null; S.path = false; draw(); };
+  document.getElementById('cp').onclick = () => { S.path = !S.path; draw(); };
+}
+
+// ---------- pointer ----------
+const frame = document.getElementById('frame'), stage = document.getElementById('stage');
+let scale = 1;
+// On a phone the map keeps a readable size and pans sideways, rather than shrinking to fit.
+function fit() { scale = S.solo ? 1 : Math.max(frame.clientWidth / 1100, Math.min(1, 0.68)); stage.style.transform = `scale(${scale})`; frame.style.height = 620 * scale + 'px'; }
+function pick(e) {
+  const r = frame.getBoundingClientRect(), x = (e.clientX - r.left + frame.scrollLeft) / scale, y = (e.clientY - r.top) / scale;
+  let best = null;
+  for (const t of TAPS) { const g = gunSpot(t), d = Math.min(Math.hypot(g.x - x, g.y - y), Math.hypot(g.hx - x, g.hy - y) + 4); if (d < 12 && (!best || d < best.d)) best = { d, tap: t, line: t.line, c: t.c }; }
+  if (best) return best;
+  for (const l of LINES) for (let c = 0; c <= l.len; c += 2) { const p = at(l, c), d = Math.hypot(p.x - x, p.y - y); if (d < 13 && (!best || d < best.d)) best = { d, line: l, c }; }
+  return best;
+}
+const onPanel = e => e.target.closest('.card, .legend');
+frame.addEventListener('pointermove', e => { if (onPanel(e)) return; const h = pick(e); if (!!h !== !!S.hover || (h && (h.line !== S.hover.line || h.tap !== S.hover.tap || Math.abs(h.c - S.hover.c) > 1))) { S.hover = h; draw(); } });
+frame.addEventListener('pointerleave', () => { if (S.hover) { S.hover = null; draw(); } });
+frame.addEventListener('click', e => { if (onPanel(e)) return; const h = pick(e); if (h && h.tap) { S.sel = h.tap.name; S.hover = h; draw(); } else if (h) { S.hover = h; draw(); } });
+document.getElementById('legend').addEventListener('click', e => { const g = e.target.dataset && e.target.dataset.g; if (!g || g === S.guns) return; S.guns = g; solve(g); draw(); });
+for (const id of ['view', 'icons', 'cvd']) document.getElementById(id).addEventListener('click', e => { const v = e.target.dataset.v; if (!v) return; S[id] = v; draw(); });
+window.addEventListener('resize', fit);
+
+readHash(); solve(S.guns);
+if (S.hover && S.hover.line && isNaN(S.hover.c)) S.hover = null;
+fit(); draw(); fit();
+(function tick(ms) { chevrons(ms || 0); requestAnimationFrame(tick); })(0);
+</script>
+</body>
+</html>

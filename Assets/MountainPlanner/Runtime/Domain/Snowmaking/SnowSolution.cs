@@ -68,6 +68,41 @@ namespace MountainPlanner.Domain.Snowmaking
             Iterations = s.TotalIterations;
         }
 
+        /// <summary>
+        /// This answer on <paramref name="graph"/>, the same network compiled again (Bug Bash 2 BB112): the screen matches
+        /// answers to networks by object, and a network sent again with nothing changed is another object. The figures are
+        /// shared, not copied.
+        /// </summary>
+        public SnowSolution On(HydraulicGraph graph)
+        {
+            if (graph == null) throw new ArgumentNullException(nameof(graph));
+            if (ReferenceEquals(graph, Graph)) return this;
+            if (graph.NodeCount != Graph.NodeCount || graph.LinkCount != Graph.LinkCount || graph.Guns.Length != Graph.Guns.Length)
+                throw new ArgumentException("not the same network", nameof(graph));
+            return new SnowSolution(this, graph);
+        }
+
+        SnowSolution(SnowSolution of, HydraulicGraph graph)
+        {
+            Graph = graph;
+            Tick = of.Tick;
+            Solved = of.Solved;
+            WhatIf = of.WhatIf;
+            GradePsi = of.GradePsi;
+            PipePsi = of.PipePsi;
+            Known = of.Known;
+            LinkGpm = of.LinkGpm;
+            GunStates = of.GunStates;
+            GunStage = of.GunStage;
+            GunPsi = of.GunPsi;
+            PumpStates = of.PumpStates;
+            AirDrawn = of.AirDrawn;
+            Diagnostics = of.Diagnostics;
+            DemandGpm = of.DemandGpm;
+            Resolves = of.Resolves;
+            Iterations = of.Iterations;
+        }
+
         /// <summary>The gun's index in <see cref="HydraulicGraph.Guns"/>, or −1.</summary>
         public int GunIndex(SnowId gun)
         {

@@ -83,6 +83,8 @@ namespace MountainPlanner.Presentation.Guests
 
         /// <summary>The design revision of the lines held (-1: none yet).</summary>
         public long Revision => _revision;
+        /// <summary>BB104: the paths the lines were last laid from (the same paths go on under a later revision's number).</summary>
+        public SkierPaths For { get; private set; }
         public int RunCount => _runs.Length;
         public int LiftCount => _lifts.Length;
         /// <summary>The vertex count of the last build (tests).</summary>
@@ -116,6 +118,7 @@ namespace MountainPlanner.Presentation.Guests
             if (_runStep.Length != edges) _runStep = new byte[edges];
             if (_liftStep.Length != lifts) { _liftStep = new byte[lifts]; _discPx = new float[lifts]; }
             _revision = paths.Revision;
+            For = paths;
             _dirty = true;
         }
 

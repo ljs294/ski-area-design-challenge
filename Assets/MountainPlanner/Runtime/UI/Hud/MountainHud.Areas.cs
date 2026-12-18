@@ -107,8 +107,7 @@ namespace MountainPlanner.UI
         public void OpenAreaCardFor(ulong id)
         {
             if (!_areaRows.ContainsKey(id)) return;
-            CloseWaterCardIfOpen();   // one card at a time (task 4.14)
-            CloseGroomCardIfOpen();   // task 4.25 PR B
+            CloseUnpinnedCards("area");   // one card at a time (task 4.14, 4.25 PR B, BB111)
             _areaCardId = id;
             _networkAreas.SetFocused(id);
             FillAreaCard();

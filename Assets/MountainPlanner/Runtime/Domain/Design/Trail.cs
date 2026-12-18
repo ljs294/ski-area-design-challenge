@@ -123,5 +123,14 @@ namespace MountainPlanner.Domain.Design
         public Trail WithGrooming(TrailGrooming g) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, Switch, g, Mowing, Snowmaking);
         public Trail WithMowing(TrailMowing m) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, m, Snowmaking);
         public Trail WithSnowmaking(TrailSnowmaking s) => new Trail(Id, Name, Stage, Settings, Shape, Head, Tail, Posted, Switch, Grooming, Mowing, s);
+
+        /// <summary>
+        /// Bug Bash 2 BB109: whether <paramref name="o"/> is this trail but for its upkeep, the grooming and snowmaking
+        /// settings (its shape the very same object): nothing drawn, built or skied differs between the two.
+        /// </summary>
+        public bool SameButUpkeep(Trail o) =>
+            o != null && (ReferenceEquals(this, o)
+                || Id.Equals(o.Id) && Name == o.Name && Stage == o.Stage && Settings.Equals(o.Settings) && ReferenceEquals(Shape, o.Shape)
+                && System.Nullable.Equals(Head, o.Head) && System.Nullable.Equals(Tail, o.Tail) && Posted == o.Posted && Switch == o.Switch && Mowing == o.Mowing);
     }
 }

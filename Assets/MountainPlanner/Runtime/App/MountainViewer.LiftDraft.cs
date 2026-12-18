@@ -55,7 +55,7 @@ namespace MountainPlanner.App
                 _draftView.Root.SetActive(false);
                 return;
             }
-            _draftView.Root.SetActive(_liftsShown);
+            _draftView.Root.SetActive(true);   // BB127: the Lifts layer hides only the map's marks
             _draftLift = lift;
             _draftLit = _draftLitPart != int.MinValue;
             _draftView.HighlightPart(_draftLitPart);

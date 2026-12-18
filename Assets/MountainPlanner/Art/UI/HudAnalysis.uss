@@ -57,6 +57,12 @@
 .hud .an-network__areas { margin-top: 8px; }
 .hud .an-card__kind { margin: 0 6px 0 0; font-size: 11px; color: var(--soft); -unity-text-outline-color: var(--soft); -unity-text-align: middle-right; }
 .hud .rcol > .an-card--stacked { position: relative; right: 0; top: 0; margin-top: 6px; }
+/* Bug Bash 2 BB111: a trail's or lift's card can be pinned. Pinned cards stand in a row left of the right-hand column
+   (the code sets the row's right edge to clear the column), the newest furthest left. */
+.hud .an-pins { position: absolute; top: 56px; right: 316px; flex-direction: row-reverse; align-items: flex-start; }
+.hud .an-pins > .an-card { position: relative; right: 0; top: 0; margin-left: 6px; margin-top: 6px; }   /* level with the column's card */
+.hud .an-card__pin { width: auto; padding: 0 7px; margin-right: 2px; font-size: 11px; }
+.hud .an-card__pin--on, .hud .an-card__pin--on:hover { background-color: var(--on-bg); color: var(--on-fg); -unity-text-outline-color: var(--on-fg); }
 .hud .legend--folded { padding-bottom: 0; }
 .hud .legend--folded #legend-body { display: none; }
 .hud .legend__fold { width: 22px; height: 22px; margin: 0 4px 0 -6px; padding: 0; border-width: 0; border-radius: 4px; background-color: rgba(0, 0, 0, 0);
@@ -268,3 +274,16 @@
 .hud .sn-prob__tx { flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
 .hud .sn-prob__t { margin: 0; padding: 0; font-size: 12.5px; -unity-font-style: bold; white-space: normal; color: var(--strong); -unity-text-outline-color: var(--strong); }
 .hud .sn-prob__s { margin: 0; padding: 2px 0 0 0; font-size: 12px; white-space: normal; color: var(--soft); -unity-text-outline-color: var(--soft); }
+
+/* Bug Bash 2 BB123 part 2: Analysis › Snowmaking's Maps menu, and its maps' legends (the flow bar, the Guns dropdown) */
+.hud .sn-maps { flex-direction: row; align-items: center; padding: 8px 12px 0 12px; }
+.hud .sn-maps__t { margin: 0 8px 0 0; padding: 0; font-size: 12.5px; -unity-font-style: bold; color: var(--strong); -unity-text-outline-color: var(--strong); }
+.hud .sn-maps__dd { min-width: 150px; }
+.hud .lfb { padding: 4px 12px 2px 12px; }
+.hud .lfb__bar { height: 12px; border-radius: 2px; border-width: 1px; border-color: rgba(0, 0, 0, 0.25); }
+.hud .lfb__marks { height: 16px; margin-top: 2px; }
+.hud .lfb__mark { position: absolute; top: 0; margin: 0; padding: 0; font-size: 11.5px; color: var(--soft); -unity-text-outline-color: var(--soft); }
+.hud .ln--head { padding-top: 0; padding-bottom: 3px; }
+.hud .lsg { flex-direction: row; align-items: center; padding: 8px 12px 0 12px; }
+.hud .lsg__t { margin: 0 8px 0 0; padding: 0; font-size: 12px; -unity-font-style: bold; color: var(--strong); -unity-text-outline-color: var(--strong); }
+.hud .lsg__dd { flex-grow: 1; }

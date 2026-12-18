@@ -232,17 +232,45 @@ namespace MountainPlanner.UI
             FlushGrooming();
         }
 
+        /// <summary>
+        /// A menu on the HUD. Bug Bash 2 BB110: when it closes, whatever was held while it was open (a table or a card that
+        /// would have been built again under it) is done a frame later, after a pick has been acted on.
+        /// </summary>
+        ToolDropdown HudMenu(string name, bool quiet, Action<int> picked)
+        {
+            var d = new ToolDropdown(name, _root.Q("hud"), quiet, picked);
+            d.Closed += _ => HeldSoon();
+            return d;
+        }
+
+        bool _heldSoon;
+
+        void HeldSoon()
+        {
+            if (_heldSoon) return;
+            _heldSoon = true;
+            _root.schedule.Execute(() => { _heldSoon = false; FlushHeld(); });
+        }
+
+        /// <summary>Does what waited for a menu to close (the next frame; tests call it).</summary>
+        internal void FlushHeld()
+        {
+            if (AnyTrailCardHeld) FillTrailCard(false);
+            FlushGrooming();
+            FlushSnowmaking();
+        }
+
         void FlushGrooming()
         {
             if (!_groomDirty || _groom == null) return;
             foreach (var d in _groomDropdowns) if (d.Open) return;   // a menu open: after it closes
-            if (_trailCardGroomMenus.Exists(d => d.Open) || _trailCardSnowMenus.Exists(d => d.Open)) return;
+            if (TrailCardMenuOpen) return;
             _groomDirty = false;
             if (_analysisTab == "grooming") FillGrooming();
             // BB65: the key says what the tab shows (tonight, the next 24 hours, last night): redrawn when that changes
             if (_groomView && GroomKeyWhen() != _groomKeyWhen) ShowGroomKey();
             if (_groomCardNumber != 0) FillGroomerCard();
-            if (_trailCardId != 0) FillTrailCard();
+            if (_trailCardId != 0) FillTrailCard(false);
         }
 
         /// <summary>The tab shows on Analysis › Grooming; the map's colours follow it.</summary>
@@ -358,13 +386,28 @@ namespace MountainPlanner.UI
             head.Add(Col(Cell(_groomLast ? "Last night" : m.Outlook ? "Next 24 h" : "Tonight", "gr-head"), WhatCol));
             head.Add(Col(Cell("h", "gr-head", true), 0, 34));
             _groomTable.Add(head);
-            var rows = new ScrollView(ScrollViewMode.Vertical);
-            rows.AddToClassList("gr-rows");
+            // BB109: the rows are kept between fills; only a row that shows something new is built again.
+            _groomRows ??= new KeptRows("gr-rows");
+            var rows = _groomRows;
+            rows.Begin();
             var shown = m.RowsFor(_groomFilter);
-            if (shown.Count == 0) rows.Add(Cell(_groomFilter == GroomFilter.Never ? "Every trail is groomed by its setting." : _groomLast ? "Nothing was groomed last night." : "Nothing on the plan.", "gr-cell--lead"));
-            foreach (var r in shown) rows.Add(TrailGroomRow(r));
-            _groomTable.Add(rows);
+            foreach (var r in shown)
+            {
+                var row = r;
+                var menus = rows.Row(row.Id, GroomRowSig(row), keep => TrailGroomRow(row, keep));
+                _groomDropdowns.AddRange(menus);
+                string pushName = "toolwin-dd-grooming-push-" + row.Id;
+                foreach (var d in menus) if (d.Button.name == pushName) _groomPushMenus[row.Id] = d;
+            }
+            rows.End(shown.Count == 0 ? Cell(_groomFilter == GroomFilter.Never ? "Every trail is groomed by its setting." : _groomLast ? "Nothing was groomed last night." : "Nothing on the plan.", "gr-cell--lead") : null);
+            _groomTable.Add(rows.View);
         }
+
+        KeptRows _groomRows;
+
+        /// <summary>Everything a trail's row in the tab shows (BB109): the row is built again only when this changes.</summary>
+        static string GroomRowSig(GroomingTabModel.Row r) =>
+            $"{GroomModeSig(r)}|{r.Symbol}|{r.What}|{r.Hours}|{(int)r.Setting}|{(int)r.Priority}|{(int)r.WhatSeverity}|{r.Need}|{(int)r.NeedSeverity}|{r.SettingName}|{r.PushGreen}|{r.PushStuck}";
 
         VisualElement NeedRow(GroomingTabModel.Need need)
         {
@@ -400,7 +443,7 @@ namespace MountainPlanner.UI
             GroomingRefreshWanted?.Invoke();
         }
 
-        VisualElement TrailGroomRow(GroomingTabModel.Row r)
+        VisualElement TrailGroomRow(GroomingTabModel.Row r, List<ToolDropdown> keep)
         {
             var row = GrRow(false);
             row.name = "grooming-row-" + r.Id;
@@ -412,7 +455,7 @@ namespace MountainPlanner.UI
             row.Add(Col(n, 0, 18));
             row.Add(Col(Cell(r.Symbol.Length > 0 ? $"{r.Symbol}  {r.Name}" : r.Name, "gr-cell"), TrailCol));
             ulong id = r.Id;
-            row.Add(Col(GroomModeCell(r, "grooming", _groomDropdowns, false), 0, ModeWidth));
+            row.Add(Col(GroomModeCell(r, "grooming", keep, false), 0, ModeWidth));
             if (r.InPush)
             {
                 // GO-14 v5: its grooming setting waits while it is pushed.
@@ -424,18 +467,18 @@ namespace MountainPlanner.UI
             }
             else
             {
-                var set = new ToolDropdown("grooming-set-" + id, _root.Q("hud"), true, i => ChooseGroomTrail(id, GroomingTabModel.SettingAt(i), null));
+                var set = HudMenu("grooming-set-" + id, true, i => ChooseGroomTrail(id, GroomingTabModel.SettingAt(i), null));
                 set.Set(GroomingTabModel.SettingNames, GroomingTabModel.SettingIndex(r.Setting));
                 set.Button.tooltip = GroomingTabModel.SettingTips[GroomingTabModel.SettingIndex(r.Setting)];
                 set.Button.EnableInClassList("gr-dd--set", r.Setting != GroomSetting.Autopilot && r.Setting != GroomSetting.Never);
-                _groomDropdowns.Add(set);
+                keep.Add(set);
                 row.Add(Col(set.Button, SetCol));
             }
-            var pri = new ToolDropdown("grooming-prio-" + id, _root.Q("hud"), true, i => ChooseGroomTrail(id, null, GroomingTabModel.PriorityAt(i)));
+            var pri = HudMenu("grooming-prio-" + id, true, i => ChooseGroomTrail(id, null, GroomingTabModel.PriorityAt(i)));
             pri.Set(GroomingTabModel.PriorityNames, GroomingTabModel.PriorityIndex(r.Priority));
             pri.Button.tooltip = GroomingTabModel.PriorityTips[GroomingTabModel.PriorityIndex(r.Priority)];
             pri.Button.EnableInClassList("gr-dd--set", r.Priority != GroomPriority.Normal);
-            _groomDropdowns.Add(pri);
+            keep.Add(pri);
             row.Add(Col(pri.Button, 0.55f));
             var what = Cell(r.What, "gr-cell");
             what.EnableInClassList("gr-cell--lead", r.WhatSeverity == GroomSeverity.Quiet);
@@ -493,7 +536,7 @@ namespace MountainPlanner.UI
                 off[i] = !mine && r.PushRefused(order[i]);
                 if (mine) chosen = i;
             }
-            var push = new ToolDropdown($"{prefix}-push-{id}", _root.Q("hud"), true, i => ChoosePushLevel(id, name, order[i]));
+            var push = HudMenu($"{prefix}-push-{id}", true, i => ChoosePushLevel(id, name, order[i]));
             if (card) _trailCardPushMenu = push;
             push.Set(names, chosen, off, "Push");
             push.SetDetail(sides, notes, GroomingTabModel.PushClosedNote);
@@ -974,11 +1017,12 @@ namespace MountainPlanner.UI
 
         // ---------- the trail card's grooming row ----------
 
-        VisualElement _trailCardGroom;
-        readonly List<ToolDropdown> _trailCardGroomMenus = new List<ToolDropdown>();
-        ToolDropdown _trailCardPushMenu;   // the card's Push menu (captures open it)
 
-        void FillTrailGrooming(TrailRow t)
+        /// <summary>What a row's Groom-or-Push cell offers: the cell is built again only when this changes (BB110).</summary>
+        static string GroomModeSig(GroomingTabModel.Row r) =>
+            $"{r.Id}|{r.Name}|{r.InPush}|{(int)r.Level}|{r.PushLine[0]},{r.PushLine[1]},{r.PushLine[2]}|{r.PushMin[0]},{r.PushMin[1]},{r.PushMin[2]}";
+
+        void FillTrailGrooming(TrailRow t, bool hold = false)
         {
             if (_trailCardGroom == null)
             {
@@ -987,14 +1031,25 @@ namespace MountainPlanner.UI
                 int at = _trailCard.IndexOf(_trailCardSnowKv);   // under More details (owner 2026-11-23)
                 _trailCard.Insert(at + 1, _trailCardGroom);
             }
+            var g = t.Built ? TrailGroomingOf?.Invoke(t.Id) : null;
+            _trailCardGroom.EnableInClassList("hidden", !g.HasValue || !_trailCardMoreOpen);
+            ulong id = t.Id;
+            var row = g.HasValue ? _groomModel?.RowOf(id) : null;
+            string lineText = row?.CardLine ?? "Not groomed yet";
+            // BB110: the menus are built again only when what they offer has changed, and never under an open menu.
+            string sig = !g.HasValue ? "" : $"{id}|{g.Value.Setting}|{g.Value.Priority}|{(row == null ? "" : GroomModeSig(row))}";
+            if (sig == _trailCardGroomSig || hold)
+            {
+                if (sig != _trailCardGroomSig) _trailCardHeld = true;
+                if (_trailCardGroomLine != null) _trailCardGroomLine.text = lineText;
+                return;
+            }
+            _trailCardGroomSig = sig;
             foreach (var d in _trailCardGroomMenus) d.Close();
             _trailCardGroomMenus.Clear();
             _trailCardGroom.Clear();
-            var g = t.Built ? TrailGroomingOf?.Invoke(t.Id) : null;
-            _trailCardGroom.EnableInClassList("hidden", !g.HasValue || !_trailCardMoreOpen);
+            _trailCardGroomLine = null;
             if (!g.HasValue) return;
-            ulong id = t.Id;
-            var row = _groomModel?.RowOf(id);
             var row2 = new VisualElement();
             row2.AddToClassList("lift-sched__row");
             var k = new Label("Grooming");
@@ -1022,7 +1077,7 @@ namespace MountainPlanner.UI
                 var names = new string[GroomingTabModel.SettingNames.Length + 1];
                 Array.Copy(GroomingTabModel.SettingNames, names, GroomingTabModel.SettingNames.Length);
                 names[names.Length - 1] = "Skip tonight";
-                var set = new ToolDropdown("trail-card-grooming-set", _root.Q("hud"), false, i =>
+                var set = HudMenu("trail-card-grooming-set", false, i =>
                 {
                     if (i < GroomingTabModel.SettingNames.Length) { ChooseGroomTrail(id, GroomingTabModel.SettingAt(i), null); FillTrailCard(); return; }
                     string problem = GroomOrderChosen?.Invoke(id, GroomOrder.Skip, PushLevel.High);
@@ -1034,15 +1089,15 @@ namespace MountainPlanner.UI
                 _trailCardGroomMenus.Add(set);
                 row2.Add(set.Button);
             }
-            var pri = new ToolDropdown("trail-card-grooming-prio", _root.Q("hud"), false, i => { ChooseGroomTrail(id, null, GroomingTabModel.PriorityAt(i)); FillTrailCard(); });
+            var pri = HudMenu("trail-card-grooming-prio", false, i => { ChooseGroomTrail(id, null, GroomingTabModel.PriorityAt(i)); FillTrailCard(); });
             pri.Set(GroomingTabModel.PriorityNames, GroomingTabModel.PriorityIndex(g.Value.Priority));
             pri.Button.AddToClassList("gr-card__dd");
             _trailCardGroomMenus.Add(pri);
             row2.Add(pri.Button);
             _trailCardGroom.Add(row2);
-            var line = new Label(row?.CardLine ?? "Not groomed yet") { name = "trail-card-grooming-line" };
-            line.AddToClassList("lift-sched__hint");
-            _trailCardGroom.Add(line);
+            _trailCardGroomLine = new Label(lineText) { name = "trail-card-grooming-line" };
+            _trailCardGroomLine.AddToClassList("lift-sched__hint");
+            _trailCardGroom.Add(_trailCardGroomLine);
         }
 
         // ---------- small parts ----------
@@ -1143,6 +1198,21 @@ namespace MountainPlanner.UI
         // ---------- tests and captures ----------
 
         /// <summary>Opens a sub-tab, the strip's night and a filter (tests and captures).</summary>
+        /// <summary>
+        /// Picks an option of a menu on the trail card or in the Grooming or Snowmaking tab by the menu's name
+        /// ("trail-card-snow-target", "grooming-prio-&lt;trail&gt;"), as a click on the option does (benchmarks); a name
+        /// ending in * is the first menu whose name starts so. False when no such menu is on screen.
+        /// </summary>
+        public bool PickMenuForCapture(string name, int index)
+        {
+            bool starts = name.EndsWith("*", StringComparison.Ordinal);
+            string button = "toolwin-dd-" + (starts ? name.Substring(0, name.Length - 1) : name);
+            foreach (var list in new[] { _trailCardGroomMenus, _trailCardSnowMenus, _groomDropdowns, _snowTabDropdowns })
+                foreach (var d in list)
+                    if (starts ? d.Button.name.StartsWith(button, StringComparison.Ordinal) : d.Button.name == button) { d.Choose(index); return true; }
+            return false;
+        }
+
         public void ShowGroomingForCapture(bool equipment, bool lastNight, GroomFilter filter)
         {
             _groomEquip = equipment;

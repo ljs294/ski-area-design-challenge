@@ -19,7 +19,7 @@ namespace MountainPlanner.Tests
     public sealed class SettingsTests
     {
         const string TestPrefix = "MountainPlannerTest.P2-05.";
-        static readonly string[] Keys = { "Graphics", "VSync", "FrameCap", "FieldOfView", "Keys", "InvertZoom", "ZoomSpeed", "TreeDetailAuto", "LibraryFolder", "Offline", "WeatherOnScreen", "WeatherClouds", "WeatherCeiling", "WeatherFog",
+        static readonly string[] Keys = { "Graphics", "VSync", "FrameCap", "FieldOfView", "Keys", "InvertZoom", "ZoomSpeed", "SnowGunDots", "TreeDetailAuto", "LibraryFolder", "Offline", "WeatherOnScreen", "WeatherClouds", "WeatherCeiling", "WeatherFog",
             "WeatherValleyFog", "WeatherFalling", "WeatherSpindrift", "WeatherCloudShadows", "WeatherStormLight", "WeatherTreeSway", "WeatherSparkle", "WeatherRays" };
         int _vsync, _frameRate;
 
@@ -56,6 +56,7 @@ namespace MountainPlanner.Tests
             ViewFov.Reload();
             KeyBindings.Reload();
             CameraOptions.Reload();
+            MapOptions.Reload();
             DataPreferences.Reload();
             WeatherOptions.Reload();
         }
@@ -151,6 +152,7 @@ namespace MountainPlanner.Tests
             FramePacing.SetCap(144);
             ViewFov.Set(52);
             CameraOptions.SetInvertZoom(true);
+            MapOptions.SetGunDots(true);
             CameraOptions.SetSpeed(ZoomSpeed.Fast);
             KeyBindings.Bind(GameAction.Toolbox, 0, new KeyChord(Key.B, KeyMods.Ctrl));
             DataPreferences.SetOffline(true);
@@ -168,6 +170,7 @@ namespace MountainPlanner.Tests
             Assert.That(FramePacing.Cap, Is.EqualTo(144));
             Assert.That(ViewFov.Vertical, Is.EqualTo(52));
             Assert.That(CameraOptions.InvertZoom, Is.True);
+            Assert.That(MapOptions.GunDots, Is.True, "Snow gun icons: Dots");
             Assert.That(CameraOptions.Speed, Is.EqualTo(ZoomSpeed.Fast));
             Assert.That(KeyBindings.Get(GameAction.Toolbox, 0), Is.EqualTo(new KeyChord(Key.B, KeyMods.Ctrl)));
             Assert.That(KeyBindings.Caption(GameAction.Toolbox), Is.EqualTo("Ctrl B"));
@@ -189,6 +192,7 @@ namespace MountainPlanner.Tests
             Assert.That(FramePacing.Cap, Is.EqualTo(0));
             Assert.That(ViewFov.Vertical, Is.EqualTo(60));
             Assert.That(CameraOptions.InvertZoom, Is.False);
+            Assert.That(MapOptions.GunDots, Is.False, "Snow gun icons: Pins unless chosen");
             Assert.That(KeyBindings.IsDefault, Is.True);
             Assert.That(DataPreferences.LibraryFolder, Is.EqualTo(""));
             Assert.That(WeatherOptions.OnScreen, Is.True, "weather on screen starts on");
@@ -429,6 +433,17 @@ namespace MountainPlanner.Tests
             Assert.That(TreeDetailTiming.Remembered(here), Is.EqualTo(2f));
             Assert.That(TreeDetailTiming.Remembered(TreeDetailTiming.Machine("RTX 4070", 3440, 1440)), Is.EqualTo(0f), "another screen size times again");
             Assert.That(TreeDetailTiming.Remembered(TreeDetailTiming.Machine("RTX 2060", 2560, 1080)), Is.EqualTo(0f), "another card times again");
+            // BB125: a run in another window size adds its own result and leaves this one in place.
+            string window = TreeDetailTiming.Machine("RTX 4070", 1280, 720);
+            TreeDetailTiming.Remember(window, 1.5f);
+            Assert.That(TreeDetailTiming.Remembered(here), Is.EqualTo(2f), "the player's own result stays");
+            Assert.That(TreeDetailTiming.Remembered(window), Is.EqualTo(1.5f));
+            TreeDetailTiming.Remember(here, 3f);
+            Assert.That(TreeDetailTiming.Remembered(here), Is.EqualTo(3f), "a new timing replaces the old one for the same machine");
+            for (int k = 0; k < TreeDetailTiming.Kept + 2; k++) TreeDetailTiming.Remember(TreeDetailTiming.Machine("RTX 4070", 800 + k, 600), 1f);
+            Assert.That(TreeDetailTiming.Remembered(here), Is.EqualTo(0f), "only the newest few are kept");
+            Assert.That(TreeDetailTiming.Remembered(TreeDetailTiming.Machine("RTX 4070", 800 + TreeDetailTiming.Kept + 1, 600)), Is.EqualTo(1f));
+            TreeDetailTiming.Remember(here, 2f);
             TreeDetailTiming.Forget();
             Assert.That(TreeDetailTiming.Remembered(here), Is.EqualTo(0f));
         }

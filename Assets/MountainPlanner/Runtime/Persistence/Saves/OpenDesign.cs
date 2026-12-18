@@ -160,6 +160,18 @@ namespace MountainPlanner.Persistence.Saves
         /// <summary>Anything changed since the last save or autosave: the bar's save symbol is white, leaving asks (SV2).</summary>
         public bool Dirty => !ReferenceEquals(History.Document, _saved) || !ReferenceEquals(History.Terrain, _savedTerrain) || _otherChanges;
 
+        /// <summary>
+        /// BB126 (repair on open): the design was only read again, from <paramref name="was"/> to the current document, and
+        /// nothing the player sees changed; if <paramref name="was"/> was the saved design, the current one counts as saved
+        /// (the bar stays clean and leaving doesn't ask). The next save writes it.
+        /// </summary>
+        public void ReadAgain(DesignDocument was)
+        {
+            if (!ReferenceEquals(was, _saved)) return;
+            _saved = History.Document;
+            DirtyChanged?.Invoke();
+        }
+
         /// <summary>For changes outside the history: marks the design as needing a save (terrain edits in the history already count).</summary>
         public void MarkChanged()
         {

@@ -10,14 +10,15 @@ namespace MountainPlanner.UI.Tools
     /// <summary>
     /// Task 4.15's Check tool (K; HY-09; the approved mockup's snowdiag and snowcheck): the network's numbered problems
     /// (1–20), each with Show me (the camera flies there and lights it) and a one-click fix where one exists: Flip pump (7),
-    /// Upsize pipe (12, 13 over, 14), Open valve (19). A switch reads the guns as they're set or every gun running at its
+    /// Upsize pipe (12, 13 over, 14), Open valve (19), Close valve (24: a pump on a loop). A switch reads the guns as they're set or every gun running at its
     /// wet bulb's stage (the "what if"). While a newer edit is solving, the old answer stays, greyed, with "Updating…".
     /// </summary>
     public sealed class CheckNetworkTool : IDesignTool
     {
         public const string ToolId = "check";
         const int MaxRows = 40;
-        static readonly string[] Reads = { "As they're set", "Every gun running" };
+        /// <summary>BB123 part 2: the same two words as Analysis › Snowmaking's legend, one choice for both.</summary>
+        static readonly string[] Reads = Presentation.InfoLegend.GunsChoices;
 
         ToolContext _ctx;
         bool _everyGun;
@@ -42,8 +43,9 @@ namespace MountainPlanner.UI.Tools
             w.SetNext(false, false);
             w.SetKeys();
             w.RemoveOption("reads");
+            _everyGun = context.SnowAllGuns?.Invoke() ?? _everyGun;
             _setReads = w.AddSwitch("reads", "Guns", Reads, _everyGun ? 1 : 0, i => { _everyGun = i == 1; _ctx.SetSnowCheck?.Invoke(_everyGun); Refresh(true); },
-                "Every gun running: each gun on at its wet bulb's stage, to see whether the network could feed them all");
+                "All Guns: every gun on at its wet bulb's stage, to see whether the network could feed them all");
             _ctx.SetSnowCheck?.Invoke(_everyGun);
             w.SetHint("The network's problems, numbered as in the rules. Show me flies there; a fix button makes the change (one undo step).");
             _shown = null;
@@ -207,7 +209,7 @@ namespace MountainPlanner.UI.Tools
                 case 10: return "Did not converge";
                 case 11: return "Pump can't push";
                 case 12: return "Short of pressure";
-                case 13: return "Pipe class";
+                case 13: return "Pipe limit";
                 case 14: return "Fast water";
                 case 15: return "Air lock";
                 case 16: return "Source at minimum pool";
@@ -218,6 +220,7 @@ namespace MountainPlanner.UI.Tools
                 case 21: return "Too far from its water";
                 case 22: return "Hydrants on a pump's inlet";
                 case 23: return "Line joins nothing";
+                case 24: return "Pump on a loop";
                 default: return "Problem";
             }
         }
@@ -267,6 +270,14 @@ namespace MountainPlanner.UI.Tools
                     return ("Join its discharge", () => Submit(new EditSnowPipe(_ctx.History.Revision, pipe.Id, pipe.Name, pipe.DiameterIn, pipe.FromClosed, pipe.ToClosed,
                         atFrom ? PipeSide.Discharge : pipe.FromSide, atTo ? PipeSide.Discharge : pipe.ToSide), SnowSnap.Name(pipe) + " joins the discharge"));
                 }
+                case 24:   // Bug Bash 2: a pump whose water runs round a loop back to its own inlet
+                {
+                    var pipe = net.FindPipe(d.Other);
+                    if (pipe == null) return default;
+                    bool from = d.OtherFrom;
+                    return ("Close valve on " + SnowSnap.Name(pipe), () => Submit(new EditSnowPipe(_ctx.History.Revision, pipe.Id, pipe.Name, pipe.DiameterIn,
+                        pipe.FromClosed || from, pipe.ToClosed || !from), $"{(from ? "Start" : "End")} valve closed on {SnowSnap.Name(pipe)}"));
+                }
                 case 19:
                 {
                     var pipe = PipeOf(net, d.On);
@@ -302,8 +313,7 @@ namespace MountainPlanner.UI.Tools
         public void Disarm()
         {
             if (_ctx == null) return;
-            _ctx.SetSnowCheck?.Invoke(false);
-            _ctx.ShowSnow?.Invoke(Array.Empty<SnowId>(), null);
+            _ctx.ShowSnow?.Invoke(Array.Empty<SnowId>(), null);   // the Guns choice holds (BB123 part 2): the game asks for the check only while it shows
             _ctx.Window.RemoveOption("reads");
             _ctx.Window.AddBlock("problems").RemoveFromHierarchy();
             _ctx = null;

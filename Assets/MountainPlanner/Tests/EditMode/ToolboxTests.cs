@@ -92,6 +92,7 @@ namespace MountainPlanner.Tests
         public void SetUp()
         {
             SettingsStore.Prefix = TestPrefix;
+            TrailTool.ForgetBrush();   // BB117: the brush width is remembered for the session, and tests share one
             PlayerPrefs.DeleteKey(TestPrefix + "Keys");
             KeyBindings.Reload();
             KeyBindings.ClearClaims();
@@ -759,6 +760,151 @@ namespace MountainPlanner.Tests
             Assert.That(ToolDropdown.TopLeft(new UnityEngine.Rect(260, 60, 160, 26), screen, 300, 160, 280).y, Is.EqualTo(16f), "no room either way: as low as it fits");
             Assert.That(ToolDropdown.TopLeft(new UnityEngine.Rect(1850, 470, 60, 26), screen, 1020, 140, 114).x, Is.EqualTo(1776f), "kept inside the right edge");
             Assert.That(ToolDropdown.TopLeft(button, default, float.NaN, 160, 114), Is.EqualTo(new UnityEngine.Vector2(260, 499)), "no layout yet: under the button");
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB110: a screen that holds a redraw while a menu is open has to hear when it closes. Drawing the open
+        /// menu again (its options changed under it) is not a close.
+        /// </summary>
+        [Test]
+        public void ToolDropdown_SaysWhenItClosesButNotWhenItIsDrawnAgain()
+        {
+            var host = new UnityEngine.UIElements.VisualElement();
+            int picked = -1, closed = 0;
+            var dd = new ToolDropdown("t", host, false, i => picked = i);
+            dd.Closed += _ => closed++;
+            dd.Set(new[] { "A", "B" }, 0);
+            dd.Show();
+            Assert.That(dd.Open, Is.True);
+            dd.Set(new[] { "A", "B", "C" }, 1);
+            Assert.That(dd.Open, Is.True, "still open, with the new options");
+            Assert.That(host.Q("toolwin-dd-t-menu").Query<UnityEngine.UIElements.Button>().ToList().Count, Is.EqualTo(3));
+            Assert.That(closed, Is.EqualTo(0), "drawn again: not a close");
+            Assert.That(dd.Close(), Is.True);
+            Assert.That(closed, Is.EqualTo(1));
+            Assert.That(dd.Close(), Is.False, "already closed");
+            Assert.That(closed, Is.EqualTo(1));
+            dd.Show();
+            dd.Choose(2);
+            Assert.That(picked, Is.EqualTo(2));
+            Assert.That(closed, Is.EqualTo(2), "a pick closes it too");
+            Assert.That(host.Q("toolwin-dd-t-menu"), Is.Null);
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB109: the Grooming and Snowmaking tabs keep their rows between fills. A row that shows the same is
+        /// the same element (its menus with it); one that changed is built alone; the order follows the fill; a row a
+        /// fill doesn't name goes, and the words for an empty table show only then.
+        /// </summary>
+        [Test]
+        public void KeptRows_OnlyARowThatChangedIsBuiltAgain()
+        {
+            var rows = new KeptRows("gr-rows");
+            var box = rows.View.contentContainer;
+            var note = new Label("Nothing here.");
+            void Fill(params (ulong Id, string Sig)[] list)
+            {
+                rows.Begin();
+                foreach (var (id, sig) in list) rows.Row(id, sig, keep => new VisualElement { name = $"row-{id}-{sig}" });
+                rows.End(note);
+            }
+
+            Fill((1, "a"), (2, "a"), (3, "a"));
+            Assert.That(rows.Built, Is.EqualTo(3));
+            Assert.That(box.childCount, Is.EqualTo(3));
+            var first = box[0];
+            var second = box[1];
+            var third = box[2];
+
+            Fill((1, "a"), (2, "a"), (3, "a"));
+            Assert.That(rows.Built, Is.EqualTo(3), "nothing changed: nothing built");
+            Assert.That(box[0], Is.SameAs(first));
+            Assert.That(box[2], Is.SameAs(third));
+
+            Fill((1, "a"), (2, "b"), (3, "a"));
+            Assert.That(rows.Built, Is.EqualTo(4), "one row changed: one row built");
+            Assert.That(box.childCount, Is.EqualTo(3));
+            Assert.That(box[0], Is.SameAs(first));
+            Assert.That(box[1], Is.Not.SameAs(second));
+            Assert.That(box[1].name, Is.EqualTo("row-2-b"));
+            Assert.That(second.parent, Is.Null, "the old row left the list");
+            Assert.That(box[2], Is.SameAs(third));
+
+            Fill((3, "a"), (1, "a"));
+            Assert.That(rows.Built, Is.EqualTo(4), "another order and a row gone: nothing built");
+            Assert.That(box.childCount, Is.EqualTo(2));
+            Assert.That(box[0], Is.SameAs(third));
+            Assert.That(box[1], Is.SameAs(first));
+
+            Fill();
+            Assert.That(box.childCount, Is.EqualTo(1));
+            Assert.That(box[0], Is.SameAs(note), "the words for an empty table");
+
+            Fill((1, "a"));
+            Assert.That(box.childCount, Is.EqualTo(1));
+            Assert.That(box[0].name, Is.EqualTo("row-1-a"));
+            Assert.That(note.parent, Is.Null);
+            Assert.That(rows.Built, Is.EqualTo(5), "a row that went is built when it comes back");
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB110 and BB109: the Analysis lists are refreshed twice a second while the clock runs. That sets the
+        /// cells' text: the row buttons, the titles and the open column menu stay the same elements (they used to be made
+        /// again under the pointer, losing clicks). New rows, another order or a filter builds them again.
+        /// </summary>
+        [Test]
+        public void AnalysisList_ARefreshSetsTextAndKeepsItsButtons()
+        {
+            var status = new System.Collections.Generic.Dictionary<ulong, string> { [7] = "Closed", [8] = "Open" };
+            var wait = new System.Collections.Generic.Dictionary<ulong, string> { [7] = "—", [8] = "1:00" };
+            var cols = new[]
+            {
+                new AnalysisList.Column { Title = "Trail", Cell = r => (string)r.Data, Lead = r => r.Id == 8 ? "B" : null },
+                new AnalysisList.Column
+                {
+                    Title = "Status", Cell = r => status[r.Id], Bin = r => status[r.Id], Bins = new[] { ("Open", "Open"), ("Closed", "Closed") },
+                    SortKey = r => status[r.Id] == "Open" ? 0 : 1,
+                },
+                new AnalysisList.Column { Title = "Wait", Cell = r => wait[r.Id] },
+            };
+            var list = new AnalysisList("trails", cols);
+            var rows = new[]
+            {
+                new AnalysisList.Row { Id = 7, Data = "Run 7" },
+                new AnalysisList.Row { Id = 8, Data = "Run 8" },
+            };
+            list.SetRows(rows, "");
+            list.OpenMenuForCapture(1);
+            var row7 = list.Root.Q<UnityEngine.UIElements.Button>("an-row-trails-7");
+            var title = list.Root.Q<UnityEngine.UIElements.Button>("an-head-trails-1");
+            var menu = list.Root.Q("an-menu-trails");
+            var firstItem = menu.Q<UnityEngine.UIElements.Button>();
+            string Cell(ulong id, int c) => ((UnityEngine.UIElements.Label)list.Root.Q<UnityEngine.UIElements.Button>($"an-row-trails-{id:x}")[c]).text;
+            Assert.That(Cell(7, 2), Is.EqualTo("—"));
+
+            wait[7] = "2:30";   // a live figure: only the cell moves
+            list.Refresh();
+            Assert.That(list.Root.Q<UnityEngine.UIElements.Button>("an-row-trails-7"), Is.SameAs(row7), "the same row button");
+            Assert.That(Cell(7, 2), Is.EqualTo("2:30"), "with the new figure");
+            Assert.That(list.Root.Q<UnityEngine.UIElements.Button>("an-head-trails-1"), Is.SameAs(title), "the same title button");
+            Assert.That(menu.Q<UnityEngine.UIElements.Button>(), Is.SameAs(firstItem), "and the open menu's items");
+
+            status[7] = "Open";      // the menu's counts change: its items are made again, the rows are not
+            list.Refresh();
+            Assert.That(list.Root.Q<UnityEngine.UIElements.Button>("an-row-trails-7"), Is.SameAs(row7));
+            Assert.That(Cell(7, 1), Is.EqualTo("Open"));
+            Assert.That(menu.Query<UnityEngine.UIElements.Button>().ToList().Select(b => b.text), Has.Some.Contains("Open  (2)"));
+
+            // The same rows given again (the design changed elsewhere) are still the same buttons, with their new text.
+            list.SetRows(new[] { new AnalysisList.Row { Id = 7, Data = "Renamed" }, rows[1] }, "");
+            Assert.That(list.Root.Q<UnityEngine.UIElements.Button>("an-row-trails-7"), Is.SameAs(row7));
+            Assert.That(Cell(7, 0), Is.EqualTo("Renamed"));
+            Assert.That(Cell(8, 0), Is.EqualTo("Run 8"), "the plated cell keeps its text");
+
+            // Another order, or a row more, builds them again.
+            list.SetRows(new[] { rows[1], rows[0] }, "");
+            Assert.That(list.Root.Q<UnityEngine.UIElements.Button>("an-row-trails-7"), Is.Not.SameAs(row7));
+            Assert.That(Cell(7, 0), Is.EqualTo("Run 7"));
         }
 
         // ---------- Towers by hand (task 09, LF-04) ----------

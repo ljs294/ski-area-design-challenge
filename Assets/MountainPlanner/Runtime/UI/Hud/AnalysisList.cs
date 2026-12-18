@@ -55,6 +55,12 @@ namespace MountainPlanner.UI
         ulong _focused;
         string _footText;
         readonly Dictionary<ulong, Button> _rowButtons = new Dictionary<ulong, Button>();
+        // Bug Bash 2 BB110 and BB109: what is on screen, so a redraw that changes only cell text sets the text. The titles,
+        // the row buttons and the open column menu used to be made again twice a second while the clock ran, under the
+        // pointer: a click that landed across a redraw was lost and the scroll jumped.
+        string _headSig, _menuSig, _rowsSig;
+        readonly List<ulong> _builtIds = new List<ulong>();
+        readonly System.Text.StringBuilder _sig = new System.Text.StringBuilder();
 
         /// <param name="id">The elements' name part when two lists share a noun (task P3-10's Network tab); the noun by default.</param>
         public AnalysisList(string noun, Column[] columns, string id = null)
@@ -134,8 +140,14 @@ namespace MountainPlanner.UI
         {
             // The header: each title (with the sort arrow). A sortable or filterable column's title is a button that opens its
             // menu (4.21, owner); it reads stronger while its column is sorted, filtered or its menu is open.
-            _head.Clear();
-            for (int c = 0; c < _cols.Length; c++)
+            _sig.Clear();
+            _sig.Append(_sortCol).Append(_sortUp ? '+' : '-').Append(_menuCol);
+            for (int c = 0; c < _cols.Length; c++) _sig.Append(_hidden.TryGetValue(c, out var hc) && hc.Count > 0 ? '1' : '0');
+            string headSig = _sig.ToString();
+            bool headSame = headSig == _headSig;
+            _headSig = headSig;
+            if (!headSame) _head.Clear();
+            for (int c = 0; c < _cols.Length && !headSame; c++)
             {
                 var col = _cols[c];
                 var cell = new VisualElement();
@@ -173,20 +185,45 @@ namespace MountainPlanner.UI
                 bool up = _sortUp;
                 shown.Sort((a, b) => up ? key(a).CompareTo(key(b)) : key(b).CompareTo(key(a)));
             }
-            _rows.Clear();
-            _rowButtons.Clear();
             // A lead (the lift's plate) is optional: once any shown row has one, every row in that column makes its room, so
             // the names line up.
             if (_leadRoom == null || _leadRoom.Length != _cols.Length) _leadRoom = new bool[_cols.Length];
+            _sig.Clear();
             for (int c = 0; c < _cols.Length; c++)
             {
                 _leadRoom[c] = false;
-                if (_cols[c].Lead != null)
-                    foreach (var r in shown)
-                        if (_cols[c].Lead(r) is string s && s.Length > 0) { _leadRoom[c] = true; break; }
+                if (_cols[c].Lead == null) continue;
+                foreach (var r in shown)
+                {
+                    string s = _cols[c].Lead(r) ?? "";
+                    if (s.Length > 0) _leadRoom[c] = true;
+                    _sig.Append(s).Append('\u001f');
+                }
+                _sig.Append('\u001e');
             }
+            string rowsSig = _sig.ToString();
+            bool sameRows = rowsSig == _rowsSig && shown.Count == _builtIds.Count;
+            for (int i = 0; sameRows && i < shown.Count; i++) sameRows = shown[i].Id == _builtIds[i];
+            if (sameRows)
+            {
+                // The same rows in the same order with the same plates: only the cells' text can have moved.
+                foreach (var r in shown)
+                {
+                    var b = _rowButtons[r.Id];
+                    for (int c = 0; c < _cols.Length; c++) ((Label)b[c]).text = _cols[c].Cell(r);
+                }
+            }
+            else
+            {
+                _rows.Clear();
+                _rowButtons.Clear();
+                _builtIds.Clear();
+                foreach (var r in shown) _builtIds.Add(r.Id);
+            }
+            _rowsSig = rowsSig;
             foreach (var r in shown)
             {
+                if (sameRows) break;
                 var row = r;
                 var b = new Button(() => Chosen?.Invoke(row.Id)) { name = $"an-row-{_id}-{row.Id:x}" };
                 b.AddToClassList("an-row");
@@ -226,16 +263,16 @@ namespace MountainPlanner.UI
             _clear.SetEnabled(active > 0 || _sortCol >= 0);
             _foot.text = shown.Count > 0 ? _footText + " Hover a row to find it on the mountain; click it for its card." : $"No {_noun} match the filters.";
 
-            // The open column's menu (the mockup's amenu).
-            _menu.Clear();
+            // The open column's menu (the mockup's amenu). Its lines are listed first: the same lines leave it as it is.
             _menu.EnableInClassList("hidden", _menuCol < 0);
-            if (_menuCol < 0) return;
+            if (_menuCol < 0) { _menu.Clear(); _menuSig = null; return; }
             var mc = _cols[_menuCol];
             int ci = _menuCol;
+            var items = new List<(string Text, Action Act, bool Enabled)>();
             if (mc.SortKey != null)
             {
-                MenuItem("Sort smallest to largest", () => { _sortCol = ci; _sortUp = true; _menuCol = -1; Redraw(); });
-                MenuItem("Sort largest to smallest", () => { _sortCol = ci; _sortUp = false; _menuCol = -1; Redraw(); });
+                items.Add(("Sort smallest to largest", () => { _sortCol = ci; _sortUp = true; _menuCol = -1; Redraw(); }, true));
+                items.Add(("Sort largest to smallest", () => { _sortCol = ci; _sortUp = false; _menuCol = -1; Redraw(); }, true));
             }
             if (mc.Bin != null && mc.Bins != null)
             {
@@ -245,15 +282,22 @@ namespace MountainPlanner.UI
                     int n = 0;
                     foreach (var r in _all) if (mc.Bin(r) == value) n++;
                     string v = value;
-                    MenuItem($"{(hide.Contains(v) ? "☐" : "☑")}  {label}  ({n})", () =>
+                    items.Add(($"{(hide.Contains(v) ? "☐" : "☑")}  {label}  ({n})", () =>
                     {
                         if (!hide.Remove(v)) hide.Add(v);
                         Redraw();
-                    });
+                    }, true));
                 }
-                var clr = MenuItem("Clear filter", () => { hide.Clear(); Redraw(); });
-                clr.SetEnabled(hide.Count > 0);
+                items.Add(("Clear filter", () => { hide.Clear(); Redraw(); }, hide.Count > 0));
             }
+            _sig.Clear();
+            _sig.Append(ci);
+            foreach (var it in items) _sig.Append('\u001f').Append(it.Text).Append(it.Enabled ? '1' : '0');
+            string menuSig = _sig.ToString();
+            if (menuSig == _menuSig) return;
+            _menuSig = menuSig;
+            _menu.Clear();
+            foreach (var it in items) MenuItem(it.Text, it.Act).SetEnabled(it.Enabled);
             // Under its column, as the mockup's menu hangs from its ▾.
             float left = 0;
             for (int c = 0; c < ci; c++) left += _cols[c].Grow;

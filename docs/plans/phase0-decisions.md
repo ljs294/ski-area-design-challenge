@@ -591,6 +591,9 @@ The owner said "Go. Yes to all nine recommendations."
 | NT47 | **Grading is permanent once built** (sections finding 2, 2026-10-27): Grading is a "Graded" checkbox. A plan ticks and unticks freely; a built natural trail can be graded later; a built graded trail stays graded (the box is ticked and locked, and the commands refuse it) |
 | NT48 | **A trail keeps its clearing's shape, not strokes** (sections finding 7, 2026-10-27; save v8, Shape 8): the clearing is the 250 mm cells (centred on the design frame's whole and half metres) inside its outline rings by the even-odd rule; strokes live only in the trail tool while painting, and Repaint paints onto the trail's own clearing (every trail, split ones too). Split clips the clearing and Join takes both. Saves before v8 convert each trail's strokes once; on opening, an older save's built work is graded once more from the untouched ground, in memory only (the file is untouched until the player saves), with a notice. The owner's Kearsarge save converts with no footprint cell changed and nothing moved; it doubles in size (307 KB to 616 KB) |
 | NT41 | **A cut node is shared:** Move ends on one section moves both sections; the review shows both |
+| NT30 v2 | **Every edit reads the saved trails again** (BB126, owner 2026-12-17): after any edit (Repaint, Move ends, Remove, New, Edit sections, and undo and redo, as part of the same step) each saved trail's stretches are named again by the nodes they hold then, so a later edit to the run keeps them where the player sees them. Nothing on screen changes at the edit itself. Before, only Edit sections did this, and a trail whose end node had moved away kept a stale saved distance that a later reshape read on other ground (Larry's, OMotM in the owner's resort) |
+| NT33 v2 | **A removal leaves no sliver** (BB126): when part of a trail is removed, a piece of its run left above or below that is shorter than 100 ft (NT42's reach) goes with it; the piece below is a run of its own named **"Lower <name>"** (NT28), not "<name> lower" |
+| NT43 v2 | **A saved stretch names its end nodes** (BB126): a run's head or tail, where another run lands or crosses it, a lift station or a cut point; it is read again after every edit (NT30 v2) and once when a save opens. A stretch that holds no segment goes, and a trail left with none goes, handing its settings to its run as Remove does. Opening a save never changes what the player sees, and a save with nothing to read again stays unchanged and clean |
 
 ## Phase 3 task 15, terrain brush: decided 2026-10-26
 
@@ -830,3 +833,17 @@ The owner approved plan v2 (after two adversarial reviews) and took every recomm
 | WW3 | **The lake from its own days:** the valley lake freezes on its November face days, before the week; its pictures are labelled with their dates |
 | WW4 | **T3 touches after the first look:** the week is shown as the game draws it; the owner then picks touches from a named list in the findings round |
 | WW5 | **Real seeded weather, one run per pass** (plan): face days 33–41 of the test mountain's own season (the eve, a big storm, a powder day, bluebird, a storm, a cold snap, clear and cold, a thaw with rain and a refreeze), found by `-weekscan`; no forcing command, no format change, no save and reopen between (BB29) |
+
+## Bug Bash 2, one card at a time (BB111): decided 2026-12-15
+
+Owner, while demoing 189 and 193: "Opening a trail or lift card should close whatever trail or lift card is already opened
+unless the card is pinned". The two questions below were answered "agreed" the same day.
+
+| # | Decision |
+|---|---|
+| PC1 | **One card at a time:** opening any card (trail, lift, Area, skier, groomer, snowmaking part, pond, building) closes every card that isn't pinned. A trail's and a lift's card no longer stack |
+| PC2 | **Pin:** a trail's or lift's card has a Pin button in its head. A pinned card stays open on its trail or lift while other cards open and close |
+| PC3 | **A pinned card and another trail** (question 1): the pinned card stays on its trail and a second card opens for the other trail. Pinned cards stand in a row left of the right-hand column (NT12), the newest furthest left; the one card that isn't pinned stays in the column under the legend, and the legend folds only for it |
+| PC4 | **Closing a pinned card:** its own ✕ (or Edit, Remove, Ride), Esc while the pointer is on it, its trail or lift being removed, or unpinning it and opening another card. Esc elsewhere, a click on empty ground and a new pick leave it. Unpinning a card makes it the one card: another unpinned card closes |
+| PC5 | **Every card gets the rule** (question 2). Built 2026-12-15: PC1 for every card, the pin for trail and lift cards. The pin for the other cards (snowmaking parts, ponds, buildings, skiers, groomers, Areas) is not built: each shows one selection the app keeps, so a second card of the kind needs the app to keep several |
+| PC6 | **The Network pick follows its own card** (NT11): with several cards open, only the pick's card closing clears the pick, and it no longer closes the other cards |

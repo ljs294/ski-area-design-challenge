@@ -29,6 +29,7 @@ namespace MountainPlanner.App
             _sections = ts;
             if (_trailLayer == null || ts == null || doc == null) return;
             _trailLabelSpots.Clear();
+            _trailLabelPieces.Clear();
             _trailRows.Clear();
             _trailRowAt.Clear();
             _trailRowLine.Clear();
@@ -84,6 +85,11 @@ namespace MountainPlanner.App
                 _trailRowBounds[id] = BoundsOf(drawn);
                 string symbol = t.Built && t.Posted.HasValue ? TrailMapView.Symbol(t.Posted.Value) + " " : "";
                 _trailLabelSpots.Add((symbol + t.Name, _trailLayer.LabelSpots(drawn), metres));
+                // BB126: the worker names the trail under each gun by the trail's own id (a plan has none yet: its runs).
+                var pieces = new HashSet<ulong>();
+                if (t.Built && t.UnitId != 0) pieces.Add(t.UnitId);
+                else foreach (var seg in t.Segments) pieces.Add(seg.Piece.Value);
+                _trailLabelPieces.Add(pieces);
                 _trailRows.Add(new MountainPlanner.UI.TrailRow
                 {
                     Id = id, Name = t.Name, Posted = t.Posted, RatingPercent = rating, MeanPercent = meanLength > 0 ? meanSum / meanLength : double.NaN, SteepestPercent = rating,
@@ -95,10 +101,16 @@ namespace MountainPlanner.App
             _trailLayer.SetTrailLines(lines, covered);
             // NT7: the longest trails' names place first; equal lengths keep the trails' order.
             _trailLabelOrder.Clear();
+            _trailLabelOrderPieces.Clear();
+            _trailLabelsVersion++;
             var byLength = new List<int>(_trailLabelSpots.Count);
             for (int i = 0; i < _trailLabelSpots.Count; i++) byLength.Add(i);
             byLength.Sort((a, b) => _trailLabelSpots[a].Length != _trailLabelSpots[b].Length ? _trailLabelSpots[b].Length.CompareTo(_trailLabelSpots[a].Length) : a.CompareTo(b));
-            foreach (int i in byLength) _trailLabelOrder.Add((_trailLabelSpots[i].Name, _trailLabelSpots[i].Spots));
+            foreach (int i in byLength)
+            {
+                _trailLabelOrder.Add((_trailLabelSpots[i].Name, _trailLabelSpots[i].Spots));
+                _trailLabelOrderPieces.Add(_trailLabelPieces[i]);
+            }
             _trailLabels?.SetLabels(_trailLabelOrder);
             if (Hud != null)
             {
@@ -169,7 +181,7 @@ namespace MountainPlanner.App
             // A scripted run (a benchmark or capture) ignores wherever the real pointer was left (task 4.07 PR A3, finding
             // A3-13): a trail lighting under it mid-run is input the run didn't script.
             Vector2? at = TrailPointerForCapture ?? (mouse != null && !_scriptedRun ? mouse.position.ReadValue() : (Vector2?)null);
-            bool picking = Hud != null && cam != null && at.HasValue && !_networkOn && !PhotoOpen && (_tools == null || !_tools.Armed)
+            bool picking = Hud != null && cam != null && at.HasValue && !_networkOn && !_snowTabOn && !PhotoOpen && (_tools == null || !_tools.Armed)
                            && _trailLayer != null && _trailLayer.Visible && _hoveredId == 0;
             ulong hit = 0;
             Vector2 pos = at ?? default;

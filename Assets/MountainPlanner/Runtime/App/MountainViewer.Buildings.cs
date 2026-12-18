@@ -13,7 +13,10 @@ namespace MountainPlanner.App
     public sealed partial class MountainViewer
     {
         BuildingsView _buildingsView;
-        DesignDocument _buildingsFor;
+        /// <summary>BB104: the lists and the ground the models stand for: placed buildings, pump houses, boosters (on their
+        /// pipes' lines), not the whole design.</summary>
+        object _buildingsFor, _buildingsHouses, _buildingsNodes, _buildingsPipes;
+        long _buildingsGround = -1;
         ulong _buildingsHidden;   // BP-09: the building in hand, its placed model hidden while its ghost moves
         readonly List<BuildingsView.Placement> _buildingPlacements = new List<BuildingsView.Placement>();
 
@@ -23,9 +26,15 @@ namespace MountainPlanner.App
             var doc = Design?.Document;
             if (doc == null) return;
             ulong hidden = BuildingInHand;
-            if (!ReferenceEquals(doc, _buildingsFor) || hidden != _buildingsHidden)
+            long ground = Design.TerrainRevision;
+            if (!ReferenceEquals(doc.Buildings, _buildingsFor) || !ReferenceEquals(doc.Snow.Houses, _buildingsHouses) || !ReferenceEquals(doc.Snow.Nodes, _buildingsNodes)
+                || !ReferenceEquals(doc.Snow.Pipes, _buildingsPipes) || ground != _buildingsGround || hidden != _buildingsHidden)
             {
-                _buildingsFor = doc;
+                _buildingsFor = doc.Buildings;
+                _buildingsHouses = doc.Snow.Houses;
+                _buildingsNodes = doc.Snow.Nodes;
+                _buildingsPipes = doc.Snow.Pipes;
+                _buildingsGround = ground;
                 _buildingsHidden = hidden;
                 _buildingPlacements.Clear();
                 foreach (var b in doc.Buildings) if (b.Id.Value != hidden) AddPlacement(b.Id.Value, b.Spec.Model, b.Centre, b.BearingCentideg, b.Spec.FloorOverPadMm);

@@ -29,7 +29,7 @@ namespace MountainPlanner.App
         {
             if (_resort == null || _layers == null) return;
             var doc = Design?.Document;
-            bool shown = doc != null && doc.Snow.Guns.Count > 0 && _layers.SnowGunsOn && !PhotoOpen;
+            bool shown = doc != null && doc.Snow.Guns.Count > 0 && _layers.SnowGunsShown && !PhotoOpen;
             if (!shown)
             {
                 if (_snowIcons != null) _snowIcons.Visible = false;
@@ -37,10 +37,12 @@ namespace MountainPlanner.App
             }
             _snowIcons ??= new SnowGunIconsView { Sight = SnowPinHidden };
             _snowIcons.Visible = true;
+            _snowIcons.Dots = MapOptions.GunDots;   // BB123: Settings › Interface › Snow gun icons, live
             var s = _simNow;
             var sol = s?.Snowmaking;
             if (sol != null && (_snowNetBuilt == null || !ReferenceEquals(sol.Graph, _snowNetBuilt.Graph))) sol = _snowIconsSol;   // an edit on its way
             var figures = s?.GunFigures;
+            long slow = SlowLog.Now;
             if (!ReferenceEquals(doc, _snowIconsDoc) || !ReferenceEquals(sol, _snowIconsSol) || !ReferenceEquals(figures, _snowIconsFigures)
                 || Time.unscaledTime - _snowIconsRegrounded > 1f)
             {
@@ -52,7 +54,9 @@ namespace MountainPlanner.App
             }
             var hover = _snowIconShotHover.IsNone ? _snowLitHover : _snowIconShotHover;
             _snowIcons.Hover(!hover.IsNone && doc.Snow.FindGun(hover) != null ? hover.Value : 0);
+            SlowLog.Lap(ref slow, "snow gun pins set");
             _snowIcons.Follow(cam);
+            SlowLog.Lap(ref slow, "snow gun pins drawn");
         }
 
         /// <summary>Whether the ground (with its snow) hides a pin from the eye, both world space.</summary>
@@ -83,7 +87,7 @@ namespace MountainPlanner.App
                 _snowIconArray[i] = new SnowGunIconsView.Icon
                 {
                     Key = g.Id.Value, Model = g.Model, Top = top,
-                    Status = GunStatus.Of(g.Override, !g.Hydrant.IsNone, making, state),
+                    Status = GunStatus.Of(g.Override, !g.Hydrant.IsNone, making, state, GunStatus.OverLimit(sol, g, out _)),   // BB123 part 2: "!" over the pipe limit
                 };
             }
             _snowIcons.Set(_snowIconArray);

@@ -58,7 +58,8 @@ namespace MountainPlanner.App
             var cam = Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null;
             var mouse = UnityEngine.InputSystem.Mouse.current;
             var doc = Design?.Document;
-            if (!ReferenceEquals(doc, _waterOutlinesFor)) { _waterOutlines.Clear(); _waterOutlinesFor = doc; _waterHoverKey = default; _waterCardDrawn = null; }
+            if (!UpkeepAside(doc, _waterOutlinesFor)) { _waterOutlines.Clear(); _waterHoverKey = default; _waterCardDrawn = null; }   // BB104
+            _waterOutlinesFor = doc;
             bool picking = cam != null && mouse != null && !_scriptedRun && doc != null && !_networkOn && !PhotoOpen && (_tools == null || !_tools.Armed)
                            && _hoveredId == 0 && _hoveredTrailRow == 0 && _snowHover.IsNone && _buildingHover == 0;
             WaterKey hit = default;
@@ -456,6 +457,7 @@ namespace MountainPlanner.App
         void UpdateWaterLabels(UnityEngine.Camera cam, DesignDocument doc)
         {
             if (Hud == null || _resort == null || cam == null) return;
+            if (UpkeepAside(doc, _waterLabelsFor)) _waterLabelsFor = doc;   // BB104: a gun names no water
             if (!ReferenceEquals(doc, _waterLabelsFor) || !ReferenceEquals(_waterLabelsArea, _osmLakeNames ?? (object)_resort))
             {
                 _waterLabelsFor = doc;
