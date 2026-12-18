@@ -314,7 +314,13 @@ namespace MountainPlanner.Tests
         static Func<long> ThreadBytes()
         {
             var m = typeof(GC).GetMethod("GetAllocatedBytesForCurrentThread", Type.EmptyTypes);
-            return m == null ? null : (Func<long>)Delegate.CreateDelegate(typeof(Func<long>), m);
+            if (m == null) return null;
+            var f = (Func<long>)Delegate.CreateDelegate(typeof(Func<long>), m);
+            // Unity's Mono has the method but it always reads 0: only a counter that sees an allocation counts.
+            long a = f();
+            var probe = new byte[100_000];
+            GC.KeepAlive(probe);
+            return f() - a >= probe.Length ? f : null;
         }
 
         [Test, Category("Nightly"), Explicit("A whole season on the 2 km crop: the nightly job (repo-checks.yml sim-nightly)")]
