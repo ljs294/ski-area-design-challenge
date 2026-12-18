@@ -113,7 +113,7 @@ namespace MountainPlanner.Tests.Snowmaking
             n.Tap(SnowNodeKind.Pump, jk, 1500, 0, forward: true, pump: PumpSpec.Booster);
             var hydrant = n.Tap(SnowNodeKind.Hydrant, km, 2000, 400);
             n.Gun(hydrant);
-            var g = n.Compile();
+            var g = n.Compile(oneWay: OneWayRule.Off);   // no one-way valves: the circling this walk must survive
             var solve = new SnowSolve(g);
             var asks = SnowNet.Asks(g, 200);
             for (int i = 0; i < asks.Length; i++) { asks[i].Wanted = false; asks[i].Forced = false; }
@@ -128,6 +128,44 @@ namespace MountainPlanner.Tests.Snowmaking
             Assert.That(t.Reached, Is.True, "the hydrant's water still comes from the house");
             Assert.That(t.Pipes.First(), Is.EqualTo(main.Id), "into the loop from the house's line");
             Assert.That(t.SumPsi, Is.EqualTo(t.HerePsi).Within(0.01), "the rows still add up to the pressure there");
+        }
+
+        /// <summary>
+        /// HY-06 v3 (BB131): past a booster's one-way valve the pressure is explained through the booster, never through
+        /// the shut valve (the pressures either side of it are not one water's). The same loop on a slope: the hydrant
+        /// above the booster reads house + booster − climb, and the rows add up.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheWayToABoostedHydrantGoesThroughTheBooster(bool running)
+        {
+            var n = new SnowNet { GroundFt = (x, y) => 0.2 * x }.Water(Pond, 0);
+            var house = n.House(0, 0, Pond, PumpSpec.House);
+            var j = n.Node(SnowNodeKind.Junction, 1000, 0);
+            var k = n.Node(SnowNodeKind.Junction, 2000, 0);
+            var m = n.Node(SnowNodeKind.Junction, 2000, 800);
+            var main = n.Pipe(house, j, 12);
+            var jk = n.Pipe(j, k, 8);
+            var km = n.Pipe(k, m, 8);
+            n.Pipe(m, j, 8);
+            var booster = n.Tap(SnowNodeKind.Pump, jk, 1500, 0, forward: true, pump: PumpSpec.Booster);
+            var hydrant = n.Tap(SnowNodeKind.Hydrant, km, 2000, 400);
+            n.Gun(hydrant);
+            var g = n.Compile();
+            Assert.That(g.OneWayCount, Is.EqualTo(1));
+            var solve = new SnowSolve(g);
+            var asks = SnowNet.Asks(g, 200);
+            if (!running) for (int i = 0; i < asks.Length; i++) { asks[i].Wanted = false; asks[i].Forced = false; }
+            Assert.That(solve.Run(asks, n.Level, cold: true), Is.True);
+            var sol = new SnowSolution(solve, -1, false);
+            Assert.That(sol.LinkShut.Where((s, l) => s && g.OneWay[l] != 0).Count(), Is.EqualTo(1), "the valve is shut");
+            var t = SnowTrace.To(sol, g.NodeOf(hydrant.Id));
+            Assert.That(t.Reached, Is.True);
+            Assert.That(t.Pumps.Select(p => p.Pump), Is.EqualTo(new[] { booster.Id }), "through the booster");
+            Assert.That(t.Pumps[0].Psi, Is.EqualTo(PumpSpec.Booster.BoostPsi).Within(8));
+            Assert.That(t.Pipes, Is.EqualTo(new[] { main.Id, jk.Id, km.Id }));
+            Assert.That(t.FrictionPsi, Is.GreaterThanOrEqualTo(-0.01).And.LessThan(5));
+            Assert.That(t.SumPsi, Is.EqualTo(t.HerePsi).Within(0.01), "the rows add up to the pressure there");
         }
 
         [Test]

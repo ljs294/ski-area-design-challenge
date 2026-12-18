@@ -186,6 +186,8 @@ namespace MountainPlanner.Tests
         /// <summary>
         /// BB118 (the boosters' loop, 2026-12-15): a booster whose water runs round a loop back to its own inlet says so on
         /// its card, and its button closes the one valve that ends the loop; after that the row and the button are gone.
+        /// Since BB131 the compile places one-way valves, so this is the card of a pump no valve could be placed for: the
+        /// network is compiled here with the valves off.
         /// </summary>
         [Test]
         public void BB118_APumpOnALoopSaysSoAndItsButtonClosesTheValve()
@@ -201,7 +203,7 @@ namespace MountainPlanner.Tests
 
             SnowSolution Solve()
             {
-                var g = n.Compile();
+                var g = n.Compile(oneWay: OneWayRule.Off);
                 var s = new SnowSolve(g);
                 s.Run(SnowNet.Asks(g, 200), n.Level, cold: true);
                 return new SnowSolution(s, -1, false);
@@ -209,6 +211,7 @@ namespace MountainPlanner.Tests
 
             var net = n.Network();
             var card = SnowCards.For(net, Solve(), booster.Id, 0, null, false).Value;
+            Assert.That(card.Rows.Any(r => r.K == "One-way valves"), Is.False);
             StringAssert.Contains("back to its inlet", Row(card, "Loop"));
             Assert.That(Row(card, "Status"), Is.EqualTo("at its power limit"));
             var close = card.Actions.Single(a => a.Id.StartsWith("closeloop-"));
@@ -227,6 +230,118 @@ namespace MountainPlanner.Tests
             Assert.That(Row(card, "Adds"), Is.EqualTo("+" + SnowSnap.Psi(PumpSpec.Booster.BoostPsi)));
             Assert.That(SnowCards.Action(net, 0, booster.Id, close.Id, out _), Is.Null, "already closed: a second press changes nothing");
             Assert.That(CheckNetworkTool.Title(24), Is.EqualTo("Pump on a loop"));
+        }
+
+        /// <summary>
+        /// BB131 (HY-06 v3): the same booster on a loop, compiled as the game compiles it: its card lists the line that
+        /// carries its one-way valve, it adds its whole setpoint, and there is no Loop row and no valve to close by hand.
+        /// </summary>
+        [Test]
+        public void BB131_ABoosterOnALoopListsItsOneWayValves()
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            var house = n.House(0, 0, Pond, PumpSpec.House);
+            var j1 = n.Node(SnowNodeKind.Junction, 1000, 0);
+            var j2 = n.Node(SnowNodeKind.Junction, 2000, 0);
+            n.Pipe(house, j1, 12);
+            var direct = n.Pipe(j1, j2, 8);
+            var round = n.Pipe(j1, j2, 8, (1500, 500));
+            var booster = n.Tap(SnowNodeKind.Pump, direct, 1500, 0, forward: true, pump: PumpSpec.Booster);
+            var g = n.Compile();
+            var s = new SnowSolve(g);
+            s.Run(SnowNet.Asks(g, 200), n.Level, cold: true);
+            var net = n.Network();
+            var card = SnowCards.For(net, new SnowSolution(s, -1, false), booster.Id, 0, null, false).Value;
+            Assert.That(Row(card, "One-way valves"), Is.EqualTo(SnowSnap.Name(net.FindPipe(round.Id))));
+            Assert.That(card.Rows.Any(r => r.K == "Loop"), Is.False);
+            Assert.That(card.Actions.Any(a => a.Id.StartsWith("closeloop-")), Is.False);
+            Assert.That(Row(card, "Adds"), Is.EqualTo("+" + SnowSnap.Psi(PumpSpec.Booster.BoostPsi)));
+            StringAssert.Contains("One-way valves", card.Hint);
+
+            // Switched off it has no valve and the row goes.
+            n.Nodes[n.Nodes.IndexOf(booster)] = booster.WithPump(PumpSpec.Booster.WithOn(false));
+            g = n.Compile();
+            s = new SnowSolve(g);
+            s.Run(SnowNet.Asks(g, 200), n.Level, cold: true);
+            net = n.Network();
+            card = SnowCards.For(net, new SnowSolution(s, -1, false), booster.Id, 0, null, false).Value;
+            Assert.That(card.Rows.Any(r => r.K == "One-way valves"), Is.False);
+        }
+
+        /// <summary>
+        /// BB132: a booster the pipe limit holds says of how much on its card ("+200 psi of 350 psi"), and the booster
+        /// tool's line for a spot says what a booster there adds and what holds it back.
+        /// </summary>
+        [Test]
+        public void BB132_ABoosterUnderItsSetpointSaysOfHowMuch()
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            n.GroundFt = (x, y) => x * 0.46;   // 462 ft of climb to the booster = 200 psi
+            var house = n.House(0, 0, Pond, new PumpSpec(1000, 850, 1100, true));
+            var end = n.Node(SnowNodeKind.Hydrant, 2000, 0);
+            var line = n.Pipe(house, end, 8);
+            var booster = n.Tap(SnowNodeKind.Pump, line, 1004.35, 0, forward: true, pump: new PumpSpec(250, 850, 350, true));
+            n.Gun(end, GunOverride.Off);
+            var g = n.Compile();
+            var s = new SnowSolve(g);
+            s.Run(SnowNet.Asks(g, 200), n.Level, cold: true);
+            var sol = new SnowSolution(s, -1, false);
+            var card = SnowCards.For(n.Network(), sol, booster.Id, 0, null, false).Value;
+            Assert.That(Row(card, "Status"), Is.EqualTo("held to the pipe limit"));
+            StringAssert.EndsWith(" of " + SnowSnap.Psi(350), Row(card, "Adds"));
+            StringAssert.StartsWith("+", Row(card, "Adds"));
+
+            var r = SnowPumps.Read(sol, SnowPumps.LinkOf(g, booster.Id));
+            StringAssert.StartsWith("Adds only ", InlinePumpTool.Gives(r, sol.PipeLimitPsi, false));
+            StringAssert.Contains("the pipe limit is 1,000 psi", InlinePumpTool.Gives(r, sol.PipeLimitPsi, false));
+            Assert.That(InlinePumpTool.Gives(new PumpReading(true, 500, 800, 0, 300, PumpHeld.Nothing), 1000, false), Is.EqualTo("Adds 300 psi here: 500 psi in, 800 psi out."));
+            StringAssert.Contains("power limit", InlinePumpTool.Gives(new PumpReading(true, 500, 620, 1500, 300, PumpHeld.Power), 1000, false));
+            StringAssert.Contains("round a loop", InlinePumpTool.Gives(new PumpReading(true, 500, 610, 3000, 300, PumpHeld.Power), 1000, true));
+            StringAssert.Contains("No water", InlinePumpTool.Gives(new PumpReading(false, 0, 0, 0, 300, PumpHeld.NoWater), 1000, false));
+            Assert.That(InlinePumpTool.Gives(default, 1000, false), Is.Null);
+        }
+
+        /// <summary>
+        /// BB121 (owner 2026-12-16): a booster's horsepower is a choice on its card, 250 hp a press between 250 and 2,000,
+        /// and the card says how much water that size holds its setpoint for. A pump house's pump is sized the same way.
+        /// </summary>
+        [Test]
+        public void BB121_ABoostersCardSetsItsHorsepower()
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            var house = n.House(0, 0, Pond, PumpSpec.House);
+            var end = n.Node(SnowNodeKind.Hydrant, 2000, 0);
+            var line = n.Pipe(house, end, 8);
+            var booster = n.Tap(SnowNodeKind.Pump, line, 1000, 0, forward: true, pump: PumpSpec.Booster);
+            var net = n.Network();
+            var card = SnowCards.For(net, null, booster.Id, 0, null, false).Value;
+            Assert.That(card.Actions.Any(a => a.Id == "hpdown"), Is.False, "250 hp is the smallest");
+            Assert.That(card.Actions.Single(a => a.Id == "hpup").Label, Is.EqualTo("+250 hp"));
+            Assert.That(Row(card, "Holds it to"), Is.EqualTo(ToolFormat.Gpm(SnowPumps.HoldsGpm(PumpSpec.Booster))));
+            Assert.That(SnowPumps.HoldsGpm(PumpSpec.Booster), Is.EqualTo(1214).Within(1));
+
+            var up = SnowCards.Action(net, 0, booster.Id, "hpup", out string done) as EditSnowPump;
+            Assert.That(up, Is.Not.Null);
+            Assert.That(up.Pump, Is.EqualTo(new PumpSpec(500, 850, 300, true)), "only the horsepower changes");
+            StringAssert.Contains("500 hp", done);
+            Assert.That(SnowCards.Action(net, 0, booster.Id, "hpdown", out _), Is.Null, "nothing under the smallest");
+
+            n.Nodes[n.Nodes.IndexOf(booster)] = booster.WithPump(new PumpSpec(SnowRules.MaxBoosterHp, 850, 300, true));
+            net = n.Network();
+            card = SnowCards.For(net, null, booster.Id, 0, null, false).Value;
+            Assert.That(card.Actions.Any(a => a.Id == "hpup"), Is.False, "2,000 hp is the largest");
+            Assert.That(card.Actions.Single(a => a.Id == "hpdown").Label, Is.EqualTo("−250 hp"));
+            Assert.That(SnowCards.Action(net, 0, booster.Id, "hpup", out _), Is.Null);
+            Assert.That((SnowCards.Action(net, 0, booster.Id, "hpdown", out _) as EditSnowPump).Pump.Hp, Is.EqualTo(1750));
+
+            // Owner 2026-12-16: the pump house's pump is sized the same way, 250 hp a press up to 5,000, on the same floor rule.
+            var houseCard = SnowCards.For(net, null, n.Houses[0].Id, 0, null, false).Value;
+            Assert.That(houseCard.Actions.Single(a => a.Id == "hpup").Label, Is.EqualTo("+250 hp"));
+            Assert.That(Row(houseCard, "Holds it to"), Is.EqualTo(ToolFormat.Gpm(SnowPumps.HoldsGpm(PumpSpec.House))));
+            var bigger = SnowCards.Action(net, 0, n.Houses[0].Id, "hpup", out string said) as EditSnowPump;
+            Assert.That(bigger.Pump, Is.EqualTo(new PumpSpec(1250, 850, 600, true)));
+            StringAssert.Contains("1,250 hp", said);
+            Assert.That((SnowCards.Action(net, 0, n.Houses[0].Id, "hpdown", out _) as EditSnowPump).Pump.Hp, Is.EqualTo(750));
         }
 
         /// <summary>The test hill for the readout: the same 50% slope the network was compiled on.</summary>

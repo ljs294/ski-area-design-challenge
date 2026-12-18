@@ -644,6 +644,11 @@ echo   Bug Bash 2, a snowmaking network you can read: BB123 and BB127 (rebuilds 
 echo    197 The tests (.NET), then the game on copies of all your saves: Analysis, Snowmaking with its three maps
 echo        (Water flow, Water pressure, Friction loss), gun patches, flow and pressure under the pointer, why a
 echo        hydrant or gun has its pressure, snow guns as dots, and the Lifts row that hides only the map lines.
+echo   Bug Bash 2, boosters that lift: BB131 and BB132 (rebuilds the game; includes 197)
+echo    202 Snowmaking menus on copies of your saves: the tray holds all ten tools, the gun tool's choices fit
+echo    198 The tests (.NET), then the game on copies of all your saves: a booster on a loop no longer circles
+echo        water (its one-way valves place themselves), a booster adds what the pipe limit leaves it, and the
+echo        booster tool says what a spot adds before you click.
 echo   Bug Bash 2, grooming per trail: BB126 (rebuilds the game; includes 189, 193, 196, 197)
 echo    199 The tests (.NET), then the game on copies of all your saves: grooming, Push, tonight's orders, the snow
 echo        plan and mowing work per trail as you named it, not per painted run. A split-off trail can be pushed;
@@ -864,6 +869,8 @@ if /i "%CHOICE%"=="189" goto bb2snowspeed
 if /i "%CHOICE%"=="193" goto bb2snowedit
 if /i "%CHOICE%"=="196" goto bb2menus
 if /i "%CHOICE%"=="197" goto bb2readable
+if /i "%CHOICE%"=="202" goto snowmenus
+if /i "%CHOICE%"=="198" goto bb2boosters
 if /i "%CHOICE%"=="199" goto bb2pertrail
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
@@ -3827,6 +3834,83 @@ echo  10. Gun dots: Esc, Settings, Interface, Snow gun icons: Dots or Pins, no r
 pause
 start "" "%GAME%" -data "%BB2RD%" -offline
 :bb2readableend
+pause
+goto menu
+
+:bb2boosters
+rem Bug Bash 2 BB131, BB132 (owner 2026-12-16): "boosters appear to pump in loops without any source of water" and "I
+rem cannot get water to the top of my mountain no matter what I do". Built in task 4.16's thread: one-way valves placed
+rem by the compile (HY-06 v3, the owner's rule: where the way back comes down past the booster's own height), the
+rem throttle from the water outward (HY-07 v3), and the booster tool's "Adds N psi here" (HY-05 v3).
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, under a minute): a booster on a loop circles nothing, hydrants on the way back keep their
+echo   water, a pump house and a booster share the pipe limit from the water outward, and 500 guns with three
+echo   boosters solve inside the budget.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "(FullyQualifiedName~SnowSolveTests|FullyQualifiedName~SnowTraceTests|FullyQualifiedName~SolveBenchTests)&TestCategory!=Heavy" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+rem Copies of all your saves in the demo folder that lasts (as 188): games you save in a demo stay for the next one.
+set "BB2BO=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB2BO%"
+set /p PICK=<"%BB2BO%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2boostersend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with your boosters. Your own saves
+echo   stay untouched; what you save here stays for later demos. Then try:
+echo   1. Analysis, Snowmaking, Maps: Water flow, Guns: Current Plan, with no gun running. No line carries water
+echo      round a loop any more, and nearly every gun has the pressure it needs (Maps: Water pressure). In the
+echo      three-booster game the highest gun reads about 185 psi and needs 200.
+echo   2. Small arrow marks sit on the lines that lead back to a booster's inlet: its one-way valves, placed by
+echo      the game. Click one: its booster's card opens, with a One-way valves row that names the lines.
+echo   3. The booster's card: In, out and Adds. A booster the pipe limit holds reads like "+200 psi of 350 psi",
+echo      with Status "held to the pipe limit". "Pump on a loop" and its Close valve button are gone.
+echo   4. Click the highest gun: Pressure, and Why this pressure adds it up through the booster.
+echo   5. Toolbox, Snow, Inline pump (I): move along a line without clicking. The message says what a booster
+echo      would add at that spot, for example "Adds 300 psi here: 611 psi in, 911 psi out", or low on the hill
+echo      "Adds only 200 psi here: the line already carries 800 psi and the pipe limit is 1,000 psi". Click to
+echo      place it: on a loop its valves place themselves. Watch for any stutter while the pointer moves.
+echo      Before clicking, set Horsepower (250 to 2,000) and Pushes (Away from the house, Towards it; Enter flips
+echo      too) in the tool's window: the booster is placed with both.
+echo   6a. The flip fault you reported: place a booster the wrong way (Pushes: Towards it), then Flip on its card.
+echo      It should read the same as one placed the right way. If it does not, tell me the line and the steps.
+echo   6. Turn a booster off on its card: its valve marks go. Turn it on: they come back.
+echo   7. Booster size (BB121): the booster's card has -250 hp and +250 hp, from 250 to 2,000 hp, and a row
+echo      "Holds it to 1,214 gpm" that grows with the horsepower. Set Guns: All Guns, then raise a booster that
+echo      reads "at its power limit": it adds more. The pump house has the same: -250 hp and +250 hp on its
+echo      card (250 to 5,000 hp, as its floor allows), and a Pump slider in the Pump house tool before placing.
+echo   8. Line end not joined: Toolbox, Snow, Check network. Your Line 21 should be listed: "Line 21 ends 32 ft
+echo      from Line 11 and is not joined to it". Extend its end onto Line 11 and the problem goes.
+echo   9. Water flow map, the legend's Show: "10 gpm and up" (the default) draws any line carrying less water
+echo      than one gun draws as no flow; "All water" shows every trickle as before.
+pause
+start "" "%GAME%" -data "%BB2BO%" -offline
+:bb2boostersend
+pause
+goto menu
+
+:snowmenus
+rem Owner 2026-12-17: "fix all snowmaking menus. the snowguns overlap, the background isn't big enough". Task 4.16's thread.
+chcp 65001 >nul
+echo.
+echo   The game is rebuilt first (a few minutes), then opens on copies of your saves.
+call :buildplayer
+if not exist "%GAME%" goto done
+set "SNM=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%SNM%"
+echo.
+echo   What to look at (open a game, then Toolbox, Snowmaking):
+echo   1. The tray: its background now holds all ten tools, and the Infrastructure tab is not cut.
+echo   2. Snow gun: Model is three choices to a row; Do's four choices each fit their words.
+echo   3. Inline pump: the slider's label reads Power and is not cut.
+echo   4. Click the pump house: its card's buttons sit in pairs (psi, cfm, hp), Remove on its own row.
+echo   5. Any other tool's window with a switch (a lift, a trail): its choices should still look right.
+pause
+start "" "%GAME%" -data "%SNM%" -offline
 pause
 goto menu
 

@@ -31,6 +31,22 @@ namespace MountainPlanner.UI
         public event Action<SnowMap> SnowMapChosen;
         /// <summary>The legend's Guns dropdown: true for All Guns.</summary>
         public event Action<bool> SnowGunsChosen;
+        /// <summary>The Water flow legend's Show dropdown: true for "only flows that could run a gun".</summary>
+        public event Action<bool> SnowFlowFloorChosen;
+        ToolDropdown _snowFlowMenu;
+        bool _snowFlowFloor;
+        int _snowFlowGunGpm;
+        public ToolDropdown SnowFlowMenu => _snowFlowMenu;
+
+        /// <summary>The app's Show choice and the least water one gun draws (gpm).</summary>
+        public void SetSnowFlowFloor(bool on, int gunGpm)
+        {
+            if (on == _snowFlowFloor && gunGpm == _snowFlowGunGpm) return;
+            _snowFlowFloor = on;
+            _snowFlowGunGpm = gunGpm;
+            _snowFlowMenu?.Set(InfoLegend.FlowShowChoices(gunGpm), on ? 1 : 0);
+            if (_snowView) ShowSnowKey();
+        }
 
         public bool SnowViewOn => _snowView;
         public SnowMap SnowMapShown => _snowMap;
@@ -56,6 +72,8 @@ namespace MountainPlanner.UI
             _snowMapsMenu.Button.AddToClassList("sn-maps__dd");
             _snowMapsRow.Add(_snowMapsMenu.Button);
             _snowGunsMenu = HudMenu("snowmaking-guns", false, i => SnowGunsChosen?.Invoke(i == 1));
+            _snowFlowMenu = HudMenu("snowmaking-flow-show", false, i => SnowFlowFloorChosen?.Invoke(i == 1));
+            _snowFlowMenu.Set(InfoLegend.FlowShowChoices(_snowFlowGunGpm), _snowFlowFloor ? 1 : 0);
             FillSnowMapsMenu();
         }
 
@@ -106,6 +124,7 @@ namespace MountainPlanner.UI
         {
             var units = Presentation.DisplayUnits.Current;
             _snowGunsMenu?.Close();
+            _snowFlowMenu?.Close();
             switch (_snowMap)
             {
                 case SnowMap.Flow:
@@ -114,6 +133,16 @@ namespace MountainPlanner.UI
                     _legendBody.Add(FlowBar());
                     _legendBody.Add(LegendRow(InfoLegend.FlowNone));
                     _legendBody.Add(Note(InfoLegend.FlowNote));
+                    if (_snowFlowMenu != null)
+                    {
+                        var show = new VisualElement { name = "legend-snow-flow-show" };
+                        show.AddToClassList("lsg");
+                        show.Add(Text(InfoLegend.FlowShowHead, "lsg__t"));
+                        _snowFlowMenu.Button.AddToClassList("lsg__dd");
+                        show.Add(_snowFlowMenu.Button);
+                        _legendBody.Add(show);
+                        if (_snowFlowFloor) _legendBody.Add(Note(InfoLegend.FlowFloorNote));
+                    }
                     break;
                 case SnowMap.Pressure:
                     _legendBody.Clear();

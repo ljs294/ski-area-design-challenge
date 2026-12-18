@@ -133,6 +133,8 @@ namespace MountainPlanner.Domain.Snowmaking
                 else continue;
                 if (into > 0.5) { flowing.Add((into, k, other)); continue; }   // gpm: less than this is no flow
                 if (into < -0.5) continue;
+                // A one-way valve that is shut is no way in: the pressures either side of it are not one water's (HY-06 v3).
+                if (g.OneWay[k] != 0 && sol.LinkShut[k]) continue;
                 // A pump or an intake passes water from A to B only; an outlet never brings any.
                 if (g.LinkKind[k] == HLinkKind.Outlet || (g.LinkKind[k] != HLinkKind.Pipe && g.B[k] != at)) continue;
                 still.Add((Finite(g.FromWaterFt[other]), g.LinkKind[k] == HLinkKind.Pipe, k, other));

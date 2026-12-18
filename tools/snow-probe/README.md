@@ -14,8 +14,18 @@ dotnet run --project tools/snow-probe -- <save.json> <resort folder> place 2000 
 - `place <feet> f|b`: what-if. The first running booster is switched off and one like it is put on the way to the top
   guns at about that height, pushing forward or back along its line.
 - `close`: what-if. Closes the valve the game suggests for each pump on a loop until none is left.
+- `rule off`: compiles without the boosters' one-way valves (HY-06 v3), the network as it solved before BB131.
+- `resolves <n>`: the re-solve limit (the game's is 10), to see what the limit costs.
+- `dump <file>`: writes the first solve's pipes, valves, pumps and guns as tab-separated lines, for a map.
+- `spots "<line name>"`: what the Inline pump tool would say at five spots up that line (a booster tried at each, guns
+  off), then stops.
 
-It prints each pump's state, flow and pressures, the water drawn from the sources, the guns by state and the six
+The probe has no lakes: it puts each source's water at the height of its pump house. Where the house stands above its
+water the game's pressures are lower by that height (15 psi on the game this was written against), so compare the
+probe with itself, and take a figure to quote from the game.
+
+It prints the compile's time and its one-way valves, each solve's time, re-solves and Newton steps, what each running
+pump can hold against the guns above it, each pump's state, flow and pressures, the water drawn from the sources, the guns by state and the six
 highest guns, for no gun running and for the guns within 300 ft of the top (and, without a what-if, boosters off, the
 pipe limit lifted, and every gun on).
 

@@ -351,22 +351,36 @@ namespace MountainPlanner.Domain.Snowmaking
         /// worst node of each network is found; the stretch it stands in is everything joined to it by pipes, reaching back
         /// through a pump that is off or already throttled to nothing; the operating pumps that discharge into that stretch
         /// throttle by the excess. One stretch a network a round: the next solve shows what is still over.
+        /// <para>
+        /// **From the water outward (HY-07 v3, BB132).** Of the stretches over the limit, the one with the fewest pushing
+        /// pumps between it and the water goes first, and a stretch further out waits for the next round: a booster is cut
+        /// only by what is still over once the pumps below it are held. (It took the worst node of the network wherever it
+        /// stood: a 350 psi booster behind a house set to 1,100 was cut by 250 while the house still stood at 1,100, then
+        /// the house was cut by 100 and the booster stayed cut, adding 100 where the limit left it 200.)
+        /// </para>
         /// </summary>
         bool Throttle()
         {
             var g = Graph;
             var s = Solver;
             int comps = g.ComponentHasWater.Length;
-            var worst = new double[comps];
-            var worstAt = new int[comps];
+            _worst ??= new double[comps];
+            _worstAt ??= new int[comps];
+            _worstRank ??= new int[comps];
+            var worst = _worst;
+            var worstAt = _worstAt;
             for (int c = 0; c < comps; c++) worstAt[c] = -1;
+            bool ranked = false;
             for (int i = 0; i < g.NodeCount; i++)
             {
                 if (g.Unknown[i] < 0) continue;
-                int c = g.Component[i];
                 double psi = s.Psi(i);
-                if (worstAt[c] < 0 || psi > worst[c]) { worst[c] = psi; worstAt[c] = i; }
+                if (psi - ClassPsi <= 0.5) continue;
+                if (!ranked) { RankFromWater(); ranked = true; }
+                int c = g.Component[i], r = _rank[i];
+                if (worstAt[c] < 0 || r < _worstRank[c] || r == _worstRank[c] && psi > worst[c]) { worst[c] = psi; worstAt[c] = i; _worstRank[c] = r; }
             }
+            if (!ranked) return false;
             bool any = false;
             for (int c = 0; c < comps; c++)
             {
@@ -411,6 +425,45 @@ namespace MountainPlanner.Domain.Snowmaking
                 }
             }
             return any;
+        }
+
+        double[] _worst;
+        int[] _worstAt, _worstRank, _rank;
+        readonly Stack<int> _level = new Stack<int>(), _nextLevel = new Stack<int>();
+
+        /// <summary>Each node's count of pushing pumps on the way from the water with the fewest (HY-07 v3): pipes, valves
+        /// and pumps that add nothing count none; a shut link passes nothing; int.MaxValue where no water comes.</summary>
+        void RankFromWater()
+        {
+            var g = Graph;
+            var s = Solver;
+            _adj ??= g.Adjacency();
+            _rank ??= new int[g.NodeCount];
+            for (int i = 0; i < _rank.Length; i++) _rank[i] = int.MaxValue;
+            _level.Clear();
+            _nextLevel.Clear();
+            for (int i = 0; i < g.NodeCount; i++) if (g.Kind[i] == HNodeKind.Water) { _rank[i] = 0; _level.Push(i); }
+            for (int level = 0; _level.Count > 0; level++)
+            {
+                while (_level.Count > 0)
+                {
+                    int x = _level.Pop();
+                    if (_rank[x] != level) continue;
+                    foreach (int k in _adj[x])
+                    {
+                        if (g.ValveClosed[k] || s.Shut[k]) continue;
+                        bool pipe = g.LinkKind[k] == HLinkKind.Pipe;
+                        if (!pipe && g.A[k] != x) continue;
+                        int y = g.A[k] == x ? g.B[k] : g.A[k];
+                        bool pushes = g.LinkKind[k] == HLinkKind.Pump && g.Pump[k].On && !(s.BoostPsi[k] > 0 && s.BoostPsi[k] <= 1);
+                        int r = level + (pushes ? 1 : 0);
+                        if (_rank[y] <= r) continue;
+                        _rank[y] = r;
+                        (pushes ? _nextLevel : _level).Push(y);
+                    }
+                }
+                while (_nextLevel.Count > 0) _level.Push(_nextLevel.Pop());
+            }
         }
 
         void Read()

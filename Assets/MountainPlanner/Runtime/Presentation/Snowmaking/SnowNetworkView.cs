@@ -36,7 +36,7 @@ namespace MountainPlanner.Presentation.Snowmaking
         /// <summary>Sight tests a frame, and the most points tested along one pipe (the rest take the nearest one's answer).</summary>
         public const int SightsAFrame = 64, SitesAPipe = 12;
 
-        public enum MarkKind : byte { Hydrant, Junction, Pump, House, Intake, Outlet, Gun }
+        public enum MarkKind : byte { Hydrant, Junction, Pump, House, Intake, Outlet, Gun, OneWay }
 
         public enum GunLook : byte
         {
@@ -161,6 +161,14 @@ namespace MountainPlanner.Presentation.Snowmaking
         {
             get => _map;
             set { if (_map != value) { _map = value; _dirty = true; } }
+        }
+
+        float _flowFloor = SnowMapColours.NoFlowGpm;
+        /// <summary>Water flow map: a pipe carrying less than this draws as no flow, with no arrows (the legend's Show choice).</summary>
+        public float FlowFloorGpm
+        {
+            get => _flowFloor;
+            set { if (_flowFloor != value) { _flowFloor = value; _dirty = true; } }
         }
 
         /// <summary>BB123 part 2 (owner 2026-12-16): each gun's landing patch on the ground, a dotted outline over black shading,
@@ -408,6 +416,12 @@ namespace MountainPlanner.Presentation.Snowmaking
                         DiscRaw(m.At, 6.6f, C(Grey(White, 1)), 18);
                         Arrow(m.At, m.Dir, 5.2f, Ink);
                         break;
+                    case MarkKind.OneWay:
+                        // BB131 (HY-06 v3): a booster's one-way valve, smaller than a pump: the way the water may go.
+                        DiscRaw(m.At, 7.2f, C(Edge), 16);
+                        DiscRaw(m.At, 6, C(Grey(White, 1)), 16);
+                        Arrow(m.At, m.Dir, 4.8f, Ink);
+                        break;
                     case MarkKind.House:
                         Square(m.At, m.Dir, 9.5f, Edge);
                         Square(m.At, m.Dir, 8, Grey(White, 1));
@@ -513,7 +527,8 @@ namespace MountainPlanner.Presentation.Snowmaking
                     {
                         // Arrows on Water flow and Friction loss: the flow's way along the route.
                         float q = _map == SnowMap.Flow ? mid : FlowAt(p, i);
-                        pattern = float.IsNaN(q) || Mathf.Abs(q) < SnowMapColours.NoFlowGpm ? 0 : q > 0 ? Arrows : -Arrows;
+                        float least = _map == SnowMap.Flow ? Mathf.Max(SnowMapColours.NoFlowGpm, _flowFloor) : SnowMapColours.NoFlowGpm;
+                        pattern = float.IsNaN(q) || Mathf.Abs(q) < least ? 0 : q > 0 ? Arrows : -Arrows;
                     }
                 }
                 Quad(pts[i], pts[i + 1], widthPx, a, b, along, run, pattern);
@@ -527,7 +542,7 @@ namespace MountainPlanner.Presentation.Snowmaking
         Color MapColour(float v) => _map switch
         {
             SnowMap.Pressure => SnowMapColours.Pressure(v),
-            SnowMap.Flow => SnowMapColours.Flow(v),
+            SnowMap.Flow => SnowMapColours.Flow(v, _flowFloor),
             SnowMap.Friction => SnowMapColours.Friction(v),
             _ => Water,
         };

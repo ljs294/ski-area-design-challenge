@@ -28,6 +28,19 @@ namespace MountainPlanner.Domain.Snowmaking
         Outlet,
     }
 
+    /// <summary>Where a booster's one-way valve sits on each way back to its inlet (HY-06 v3, BB131).</summary>
+    public enum OneWayRule : byte
+    {
+        /// <summary>No one-way valves: a pump on a loop circles its water (the solve before BB131's fix).</summary>
+        Off,
+        /// <summary>The rule (owner, Gate 1, 2026-12-16): where the way back, past its top, comes down below the booster's
+        /// own height, so what stands above the booster is on its boosted side and nothing below it takes its pressure. A
+        /// way back that never rises above the booster, or never comes back below it: where it rejoins the booster's
+        /// supply. (The other rule tried, at the top of the way back, cut the highest guns off: 13 of 22 ran where this
+        /// runs 20.)</summary>
+        BoosterHeight,
+    }
+
     /// <summary>
     /// The snowmaking network compiled for the solve (HY-01…03): hydraulic nodes and links, each pipe split at its taps and
     /// at its highest point (a pressure check, HY-03), elevations from the graded ground less the bury, and the fixed
@@ -78,6 +91,16 @@ namespace MountainPlanner.Domain.Snowmaking
         /// <see cref="A"/>), bit 2 its last end's (at <see cref="B"/>); 0 for a stretch between two taps.</summary>
         public readonly byte[] PipeEnd;
         public readonly PumpSpec[] Pump;
+        /// <summary>
+        /// HY-06 v3 (BB131): a pipe link that carries a one-way valve: +1 lets water run from <see cref="A"/> to
+        /// <see cref="B"/> only, −1 from B to A only, 0 none. Each operating pump whose discharge leads back to its own
+        /// suction by open pipes gets one on every such way back, worked out here at compile (not saved, not the
+        /// player's to set): the solve settles it like a pump's check valve, so the pump's water can't circle.
+        /// </summary>
+        public readonly sbyte[] OneWay;
+        /// <summary>The pump link a one-way valve serves (−1: none).</summary>
+        public readonly int[] OneWayPump;
+        public int OneWayCount { get; private set; }
 
         /// <summary>Every gun with its hydrant's hydraulic node (-1: not on a working hydrant).</summary>
         public readonly SnowGun[] Guns;
@@ -113,6 +136,9 @@ namespace MountainPlanner.Domain.Snowmaking
             ValveClosed = b.LClosed.ToArray();
             PipeEnd = b.LEnd.ToArray();
             Pump = b.LPump.ToArray();
+            OneWay = new sbyte[A.Length];
+            OneWayPump = new int[A.Length];
+            for (int k = 0; k < OneWayPump.Length; k++) OneWayPump[k] = -1;
             Guns = b.Guns.ToArray();
             GunNode = b.GunNode.ToArray();
             Diagnostics = b.Diags;
@@ -208,7 +234,7 @@ namespace MountainPlanner.Domain.Snowmaking
         /// further than <see cref="SnowRules.HouseReachMm"/> from its source draws none of it (task 4.16 HY-11, diagnostic 21).
         /// </summary>
         public static HydraulicGraph Compile(SnowNetwork net, IGroundHeights ground, int buryMm, int sampleMm, Func<ulong, int?> sourceLevelMm,
-                                             ISourceShores shores = null)
+                                             ISourceShores shores = null, OneWayRule oneWay = OneWayRule.BoosterHeight)
         {
             var b = new Builder(ground, buryMm, sourceLevelMm);
             // Pipe ends and stand-alone nodes first, in ID order.
@@ -314,6 +340,33 @@ namespace MountainPlanner.Domain.Snowmaking
                 for (int i = 0; i + 1 < stops.Count; i++)
                     b.Segment(p, stops[i].c, stops[i + 1].c, stops[i].nodeAfter, stops[i + 1].node, sampleMm);
             }
+            // 25 (owner 2026-12-16): a line's loose end that stops just short of another line it is not joined to. The
+            // player meant a junction and got a dead end, so the water goes round the long way and nothing says why.
+            foreach (var p in net.Pipes)
+                for (int side = 0; side < 2; side++)
+                {
+                    var end = side == 0 ? p.From : p.To;
+                    var other = side == 0 ? p.To : p.From;
+                    var en = net.FindNode(end);
+                    if (en == null || !en.Host.IsNone || en.Kind == SnowNodeKind.House) continue;
+                    bool loose = true;
+                    foreach (var q in net.Pipes)
+                        if (q.Id != p.Id && (q.From == end || q.To == end)) { loose = false; break; }
+                    if (!loose) continue;
+                    var on = net.FindNode(other);
+                    SnowPipe near = null;
+                    double best = SnowRules.NearMissMm;
+                    foreach (var q in net.Pipes)
+                    {
+                        if (q.Id == p.Id) continue;
+                        // The line it branches from is near it by design (a short stub off a main).
+                        if (on != null && on.Host == q.Id || q.From == other || q.To == other) continue;
+                        double d = SnowGeometry.Project(q.Route, en.At).DistanceMm;
+                        if (d < best) { best = d; near = q; }
+                    }
+                    if (near != null)
+                        b.Diag(25, p.Id, $"{p.Name} ends {Math.Max(1, Math.Round(best / 304.8)):N0} ft from {near.Name} and is not joined to it: extend its end onto {near.Name} to join them.");
+                }
             // Guns on their hydrants.
             foreach (var g in net.Guns)
             {
@@ -328,16 +381,17 @@ namespace MountainPlanner.Domain.Snowmaking
                 b.GunNode.Add(node);
             }
             var graph = new HydraulicGraph(b);
-            graph.CompileChecks(net);
+            graph.CompileChecks(net, oneWay);
             return graph;
         }
 
         /// <summary>The network-shape diagnostics (HY-09 4, 7, 19, 24): no route, a pump facing away, a closed valve, a pump
         /// whose water runs round a loop back to its own inlet.</summary>
-        void CompileChecks(SnowNetwork net)
+        void CompileChecks(SnowNetwork net, OneWayRule oneWay)
         {
             int n = NodeCount;
             var adj = Adjacency();
+            if (oneWay != OneWayRule.Off) PlaceOneWays(adj);
             // Reach from water over every open link, pumps only forward, intakes and outlets only their way.
             var reachOpen = Reach(adj, k => !ValveClosed[k], -1);
             Reached = reachOpen;
@@ -375,35 +429,9 @@ namespace MountainPlanner.Domain.Snowmaking
         /// </summary>
         void LoopCheck(SnowNetwork net, List<int>[] adj, int pump)
         {
-            int n = NodeCount, from = B[pump], to = A[pump];
-            var dist = new double[n];
-            var via = new int[n];
-            for (int i = 0; i < n; i++) { dist[i] = double.PositiveInfinity; via[i] = -1; }
-            var heap = new SortedSet<(double, int)>();
-            dist[from] = 0;
-            heap.Add((0, from));
-            while (heap.Count > 0)
-            {
-                var (d, x) = heap.Min;
-                heap.Remove(heap.Min);
-                if (x == to) break;
-                foreach (int k in adj[x])
-                {
-                    if (k == pump || ValveClosed[k]) continue;
-                    int y;
-                    if (A[k] == x) y = B[k];
-                    else if (LinkKind[k] == HLinkKind.Pipe) y = A[k];
-                    else continue;   // a pump, an intake or an outlet passes water one way
-                    if (Kind[y] == HNodeKind.Water) continue;   // through a pond is a transfer, not a loop of pipes
-                    double nd = d + LengthFt[k];
-                    if (nd >= dist[y]) continue;
-                    if (!double.IsPositiveInfinity(dist[y])) heap.Remove((dist[y], y));
-                    dist[y] = nd;
-                    via[y] = k;
-                    heap.Add((nd, y));
-                }
-            }
-            if (via[to] < 0) return;
+            int from = B[pump], to = A[pump];
+            var via = WayBack(adj, pump);
+            if (via == null) return;
             // Walk back from the inlet: the lines in the order the water takes them, and the end valves on the way.
             var lines = new List<SnowId>();
             var close = SnowId.None;
@@ -449,6 +477,139 @@ namespace MountainPlanner.Domain.Snowmaking
                 close, closeFrom));
         }
 
+        /// <summary>
+        /// The shortest way from a pump's discharge back to its own suction over open pipes (either way along a pipe, but
+        /// a one-way valve only its way; pumps, intakes and outlets only forward; never through a source's water): the
+        /// link that reaches each node of it, or null when there is none.
+        /// </summary>
+        int[] WayBack(List<int>[] adj, int pump)
+        {
+            int n = NodeCount, from = B[pump], to = A[pump];
+            var dist = new double[n];
+            var via = new int[n];
+            for (int i = 0; i < n; i++) { dist[i] = double.PositiveInfinity; via[i] = -1; }
+            var heap = new SortedSet<(double, int)>();
+            dist[from] = 0;
+            heap.Add((0, from));
+            while (heap.Count > 0)
+            {
+                var (d, x) = heap.Min;
+                heap.Remove(heap.Min);
+                if (x == to) break;
+                foreach (int k in adj[x])
+                {
+                    if (k == pump || ValveClosed[k]) continue;
+                    int y;
+                    if (A[k] == x) { if (OneWay[k] < 0) continue; y = B[k]; }
+                    else if (LinkKind[k] == HLinkKind.Pipe) { if (OneWay[k] > 0) continue; y = A[k]; }
+                    else continue;   // a pump, an intake or an outlet passes water one way
+                    if (Kind[y] == HNodeKind.Water) continue;   // through a pond is a transfer, not a loop of pipes
+                    double nd = d + LengthFt[k];
+                    if (nd >= dist[y]) continue;
+                    if (!double.IsPositiveInfinity(dist[y])) heap.Remove((dist[y], y));
+                    dist[y] = nd;
+                    via[y] = k;
+                    heap.Add((nd, y));
+                }
+            }
+            return via[to] < 0 ? null : via;
+        }
+
+        /// <summary>
+        /// HY-06 v3 (BB131): the one-way valves. For each operating pump, highest first (so a booster's valve is found
+        /// before a lower pump's way back could run through it), the shortest way back from its discharge to its suction
+        /// gets a valve that stops water coming back along it, and so on until no way back is left. A valve only goes
+        /// on a stretch the way back takes towards the water (against the supply: it never stops water on its way to the
+        /// pump), and never where it would leave a part of the network without water: the next such stretch is tried. A
+        /// pump with a way back no valve can close keeps HY-09 24.
+        /// </summary>
+        void PlaceOneWays(List<int>[] adj)
+        {
+            var pumps = new List<int>();
+            for (int k = 0; k < LinkCount; k++) if (LinkKind[k] == HLinkKind.Pump && Pump[k].On) pumps.Add(k);
+            pumps.Sort((x, y) => ElevFt[A[x]] != ElevFt[A[y]] ? ElevFt[A[y]].CompareTo(ElevFt[A[x]]) : x.CompareTo(y));
+            int wet = 0;
+            foreach (bool r in Reach(adj, j => !ValveClosed[j], -1)) if (r) wet++;
+            var path = new List<(int link, int x, int y)>();
+            var tries = new List<int>();
+            foreach (int pump in pumps)
+            {
+                for (int guard = 0; guard < 64; guard++)
+                {
+                    var via = WayBack(adj, pump);
+                    if (via == null) break;
+                    // The way back as the water would take it: from the discharge to the suction.
+                    path.Clear();
+                    for (int x = A[pump]; x != B[pump];)
+                    {
+                        int k = via[x], back = A[k] == x ? B[k] : A[k];
+                        if (LinkKind[k] == HLinkKind.Pipe) path.Add((k, back, x));
+                        x = back;
+                    }
+                    path.Reverse();
+                    if (path.Count == 0) break;
+                    // The stretches it takes towards the water: by each node's distance from the water without this pump.
+                    var supply = SupplyDistance(adj, pump);
+                    bool Against(int i) => !(supply[path[i].y] > supply[path[i].x]);
+                    int last = -1;
+                    for (int i = 0; i < path.Count; i++) if (Against(i)) last = i;
+                    if (last < 0) break;
+                    // Its top: the stretch that leaves it is path[top].
+                    double own = ElevFt[A[pump]], high = ElevFt[path[0].x];
+                    int top = 0;
+                    for (int i = 0; i < path.Count; i++) if (ElevFt[path[i].y] > high) { high = ElevFt[path[i].y]; top = i + 1; }
+                    int pick = -1;
+                    if (high > own + 1.0)
+                        for (int i = top; i < path.Count && pick < 0; i++) if (Against(i) && ElevFt[path[i].y] < own) pick = i;
+                    if (pick < 0) pick = last;
+                    tries.Clear();
+                    for (int i = pick; i < path.Count; i++) if (Against(i)) tries.Add(i);
+                    for (int i = pick - 1; i >= 0; i--) if (Against(i)) tries.Add(i);
+                    bool placed = false;
+                    foreach (int i in tries)
+                    {
+                        var (k, x, _) = path[i];
+                        OneWay[k] = (sbyte)(A[k] == x ? -1 : 1);   // against the way back
+                        int still = 0;
+                        foreach (bool r in Reach(adj, j => !ValveClosed[j], -1)) if (r) still++;
+                        if (still == wet) { OneWayPump[k] = pump; OneWayCount++; placed = true; break; }
+                        OneWay[k] = 0;
+                    }
+                    if (!placed) break;
+                }
+            }
+        }
+
+        /// <summary>Each node's distance from the nearest water along open links without link <paramref name="skip"/> (a
+        /// pump, an intake, an outlet and a one-way valve only their way), ft; infinite where none comes.</summary>
+        double[] SupplyDistance(List<int>[] adj, int skip)
+        {
+            int n = NodeCount;
+            var d = new double[n];
+            for (int i = 0; i < n; i++) d[i] = double.PositiveInfinity;
+            var heap = new SortedSet<(double, int)>();
+            for (int i = 0; i < n; i++) if (Kind[i] == HNodeKind.Water) { d[i] = 0; heap.Add((0, i)); }
+            while (heap.Count > 0)
+            {
+                var (du, x) = heap.Min;
+                heap.Remove(heap.Min);
+                foreach (int k in adj[x])
+                {
+                    if (k == skip || ValveClosed[k]) continue;
+                    int y;
+                    if (A[k] == x) { if (OneWay[k] < 0) continue; y = B[k]; }
+                    else if (LinkKind[k] == HLinkKind.Pipe && OneWay[k] <= 0) y = A[k];
+                    else continue;
+                    double nd = du + LengthFt[k];
+                    if (nd >= d[y]) continue;
+                    if (!double.IsPositiveInfinity(d[y])) heap.Remove((d[y], y));
+                    d[y] = nd;
+                    heap.Add((nd, y));
+                }
+            }
+            return d;
+        }
+
         bool[] Reach(List<int>[] adj, Func<int, bool> open, int skip)
         {
             var seen = new bool[NodeCount];
@@ -462,8 +623,8 @@ namespace MountainPlanner.Domain.Snowmaking
                     if (k == skip || !open(k)) continue;
                     bool directed = LinkKind[k] != HLinkKind.Pipe;
                     int y;
-                    if (A[k] == x) y = B[k];
-                    else if (!directed) y = A[k];
+                    if (A[k] == x) { if (OneWay[k] < 0) continue; y = B[k]; }
+                    else if (!directed && OneWay[k] <= 0) y = A[k];
                     else continue;
                     if (seen[y]) continue;
                     seen[y] = true;
@@ -687,7 +848,7 @@ namespace MountainPlanner.Domain.Snowmaking
         }
 
         /// <summary>Warnings let the network run; errors stop the part they name.</summary>
-        public bool IsWarning => Code == 13 && Text.StartsWith("Near", StringComparison.Ordinal) || Code == 14 || Code == 15 || Code == 20 || Code == 24;
+        public bool IsWarning => Code == 13 && Text.StartsWith("Near", StringComparison.Ordinal) || Code == 14 || Code == 15 || Code == 20 || Code == 24 || Code == 25;
         public override string ToString() => $"{Code}: {Text}";
     }
 }

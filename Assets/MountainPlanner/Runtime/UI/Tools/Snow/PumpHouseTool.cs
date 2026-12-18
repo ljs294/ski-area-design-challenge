@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using MountainPlanner.Domain.Design;
+using MountainPlanner.Domain.Snowmaking;
 using MountainPlanner.Presentation;
 using MountainPlanner.Presentation.Design;
 using UnityEngine;
@@ -35,6 +36,9 @@ namespace MountainPlanner.UI.Tools
         PumpHouseWaterRule _rule;
         string _name;
         Action<int, string> _setCfm;
+        // Owner 2026-12-16: the pump's horsepower is chosen before placing; the compressor gives way to the floor (HY-11).
+        int _hp = PumpSpec.House.Hp;
+        Action<int, string> _setHp;
         readonly ReviewModel _review = new ReviewModel();
         readonly Vector2[] _box = new Vector2[4];
         readonly Vector2[] _two = new Vector2[2];
@@ -56,7 +60,26 @@ namespace MountainPlanner.UI.Tools
             _setCfm = w.AddSlider("cfm", "Compressor", SnowRules.MinCompressorCfm, SnowRules.MaxCfmFor(PumpSpec.House.Hp), 500, _cfm,
                 v => { _cfm = v; _setCfm(v, Cfm(v)); Review(); }, "SG-06: the air its guns share; 0 is a pump-only house (HY-11)");
             _setCfm(_cfm, Cfm(_cfm));
+            w.RemoveOption("hp");
+            _setHp = w.AddSlider("hp", "Pump", SnowRules.MinHouseHp, SnowRules.MaxHouseHp, SnowRules.HouseHpStep, _hp, SetHp,
+                "More horsepower holds the pressure for more water; it takes floor from the compressor (HY-11)");
+            _setHp(_hp, Hp(_hp));
             Restart();
+        }
+
+        static string Hp(int hp) => hp.ToString("N0", CultureInfo.InvariantCulture) + " hp";
+
+        /// <summary>The pump the house is built with: the chosen horsepower, the standard setpoint.</summary>
+        public PumpSpec Spec => new PumpSpec(_hp, PumpSpec.House.EfficiencyPermille, PumpSpec.House.BoostPsi, true);
+
+        /// <summary>The slider's move (also for tests): a bigger pump leaves less floor, so the compressor comes down to fit.</summary>
+        public void SetHp(int hp)
+        {
+            _hp = Math.Max(SnowRules.MinHouseHp, Math.Min(SnowRules.MaxHouseHp, hp / SnowRules.HouseHpStep * SnowRules.HouseHpStep));
+            _setHp?.Invoke(_hp, Hp(_hp));
+            int room = SnowRules.MaxCfmFor(_hp);
+            if (_cfm > room) { _cfm = room; _setCfm?.Invoke(_cfm, Cfm(_cfm)); }
+            Review();
         }
 
         static string Cfm(int cfm) => cfm == 0 ? "Pump only" : cfm.ToString("N0", CultureInfo.InvariantCulture) + " cfm";
@@ -173,13 +196,13 @@ namespace MountainPlanner.UI.Tools
             _ctx.Preview.Line(FootprintSlot, _box, n, ink, true);
         }
 
-        AddPumpHouse Command(long revision) => new AddPumpHouse(revision, _name, _centre, _bearing, _source?.Id ?? 0, HouseFoundation.Flatten, _cfm, BuildingLevel.FromFeet(_levelFeet));
+        AddPumpHouse Command(long revision) => new AddPumpHouse(revision, _name, _centre, _bearing, _source?.Id ?? 0, HouseFoundation.Flatten, _cfm, BuildingLevel.FromFeet(_levelFeet), _hp);
 
         void Review()
         {
             if (_ctx == null || _step != Step.Review) return;
-            var spec = PumpSpec.House;
-            double holds = 3960.0 * spec.Hp * spec.EfficiencyPermille / 1000.0 / (spec.BoostPsi * 2.31);
+            var spec = Spec;
+            double holds = SnowPumps.HoldsGpm(spec);
             var check = Command(_ctx.History.Revision).Apply(_ctx.History.Document);
             _review.Clear();
             if (_source.HasValue) _review.Add("Source", $"{_source.Value.Name} · {ToolFormat.Length(_source.Value.DistanceMetres)} to the water", "WS-05: its intake draws from it");
@@ -194,7 +217,7 @@ namespace MountainPlanner.UI.Tools
                 if (BuildingRules.SiteProblem(pad) is string steep) _review.Warn(steep, null);
             }
             _review.Add("Pump", $"{spec.Hp:N0} hp at {spec.EfficiencyPermille / 10}% · holds {spec.BoostPsi} psi", "HY-05 v2: a pressure setpoint up to its power; set it on its card");
-            _review.Add("Holds 600 psi to", ToolFormat.Gpm(holds), "Past that its 1,000 hp runs out and the pressure falls (3,960 · hp · η ÷ Q ft)");
+            _review.Add($"Holds {spec.BoostPsi} psi to", ToolFormat.Gpm(holds), $"Past that its {spec.Hp:N0} hp runs out and the pressure falls (3,960 · hp · η ÷ Q ft)");
             _review.Add("Compressor", _cfm == 0 ? "Pump only · no air for guns" : Cfm(_cfm) + $" · about {_cfm / 56} warm or {_cfm / 16} cold guns", "SG-06: 56 cfm a gun at stages 1–3, 16 at 4–5");
             _review.Add("Floor", $"{SnowRules.FloorUsed(spec.Hp, _cfm) / 100:N0} of {SnowRules.FloorHundredths / 100:N0} sq ft", "HY-11: 0.40 sq ft a hp of pump and 0.13 a cfm of compressor");
             if (!check.Accepted) _review.Warn(check.Reason, null, true);

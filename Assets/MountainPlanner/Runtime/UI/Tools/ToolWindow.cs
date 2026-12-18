@@ -300,13 +300,17 @@ namespace MountainPlanner.UI.Tools
             row.Add(l);
             var seg = Part(null, "mp-seg");
             if (tooltip != null) seg.tooltip = tooltip;
+            // More than four choices do not fit one strip of the window: three to a row (HudTools.uss).
+            bool grid = options.Length > 4;
+            if (grid) seg.AddToClassList("mp-seg--grid");
             var buttons = new Button[options.Length];
             for (int i = 0; i < options.Length; i++)
             {
                 int at = i;
                 var b = new Button(() => picked(at)) { name = $"toolwin-opt-{name}-{i}", text = options[i] };
                 b.AddToClassList("mp-seg__opt");
-                if (i == 0) b.AddToClassList("mp-seg__opt--first");
+                if (i == 0 || grid && i % 3 == 0) b.AddToClassList("mp-seg__opt--first");
+                if (grid && i >= 3) b.AddToClassList("mp-seg__opt--row2");
                 buttons[i] = b;
                 seg.Add(b);
             }

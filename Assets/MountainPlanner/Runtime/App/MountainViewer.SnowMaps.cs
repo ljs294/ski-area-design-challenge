@@ -36,6 +36,7 @@ namespace MountainPlanner.App
             };
             Hud.SnowMapChosen += m => { _snowMap = m; SyncSnowMaps(); };
             Hud.SnowGunsChosen += SetSnowAllGuns;
+            Hud.SnowFlowFloorChosen += on => { _snowFlowFloor = on; SyncSnowMaps(); };
         }
 
         void ShowSnowTabView()
@@ -46,6 +47,8 @@ namespace MountainPlanner.App
         }
 
         /// <summary>The Guns choice (the legend's dropdown, the Check tool's switch).</summary>
+        bool _snowFlowFloor = true;
+
         void SetSnowAllGuns(bool all)
         {
             _snowAllGuns = all;
@@ -70,6 +73,10 @@ namespace MountainPlanner.App
                 foreach (var st in sol.GunStates) if (st == GunState.Running || st == GunState.RunningWarm) { idle = false; break; }
             }
             Hud.SetSnowMaps(_snowMap, _snowAllGuns, idle);
+            // Owner 2026-12-16: by default a pipe carrying less water than one gun draws shows as no flow.
+            int gunGpm = Domain.Snowmaking.GunCatalog.LeastStageGpm;
+            Hud.SetSnowFlowFloor(_snowFlowFloor, gunGpm);
+            if (_snowView != null) _snowView.FlowFloorGpm = _snowFlowFloor ? gunGpm : Presentation.Snowmaking.SnowMapColours.NoFlowGpm;
         }
 
         /// <summary>Opens Analysis › Snowmaking with <paramref name="map"/> on (or closes it), as the player would (captures).</summary>

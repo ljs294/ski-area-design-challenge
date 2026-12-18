@@ -263,6 +263,11 @@ namespace MountainPlanner.Presentation
         }
         public const string FrictionNote = "High also where water runs faster than 15 ft/s. Water flows direction of arrows.";
 
+        public const string FlowShowHead = "Show";
+        /// <summary>The Water flow legend's Show choices: every flow, or only flows that could run a gun.</summary>
+        public static string[] FlowShowChoices(int gunGpm) => new[] { "All water", gunGpm + " gpm and up" };
+        public const string FlowFloorNote = "Less water than one gun draws shows as no flow.";
+
         public const string GunsHead = "Guns";
         /// <summary>The Guns dropdown's two choices (shared with the Check network tool).</summary>
         public static readonly string[] GunsChoices = { "Current Plan", "All Guns" };

@@ -301,6 +301,17 @@ namespace MountainPlanner.App
                     Hooked = hydrant != null, Hydrant = hydrant != null ? SnowOnGround(hydrant.At) : default, Look = look,
                 });
             }
+            // BB131 (HY-06 v3): each booster's one-way valves, where the compile put them. A click on one opens its booster.
+            if (sol != null)
+                foreach (var v in SnowPumps.OneWays(net, sol.Graph))
+                {
+                    var d = new Vector2(v.Toward.X - v.At.X, v.Toward.Y - v.At.Y);
+                    marks.Add(new SnowNetworkView.Mark
+                    {
+                        Id = v.Pump.Value, Kind = SnowNetworkView.MarkKind.OneWay, At = SnowOnGround(v.At),
+                        Dir = d.sqrMagnitude > 0 ? d.normalized : Vector2.up,
+                    });
+                }
             _snowView.Set(pipes, marks.ToArray());
         }
 

@@ -299,11 +299,14 @@ namespace MountainPlanner.Domain.Design
         public int CompressorCfm { get; }
         /// <summary>Task 4.32 BF2: the pad's level against the ground's mean, clamped into <see cref="BuildingLevel"/>.</summary>
         public int LevelOffsetMm { get; }
+        /// <summary>Its pump's horsepower (owner 2026-12-16: chosen before placing), or 0 for the standard 1,000 hp.</summary>
+        public int PumpHp { get; }
 
         public AddPumpHouse(long baseRevision, string name, PointMm centre, int bearingCentideg, ulong source,
                             HouseFoundation foundation = HouseFoundation.Flatten, int compressorCfm = SnowRules.DefaultCompressorCfm,
-                            int levelOffsetMm = 0) : base(baseRevision)
+                            int levelOffsetMm = 0, int pumpHp = 0) : base(baseRevision)
         {
+            PumpHp = pumpHp;
             LevelOffsetMm = BuildingLevel.Clamp(levelOffsetMm);
             Name = name;
             Centre = centre;
@@ -323,7 +326,8 @@ namespace MountainPlanner.Domain.Design
             var house = new PumpHouse(mint.PumpHouse(), name, Centre, BearingCentideg, SnowRules.HouseLengthMm, SnowRules.HouseWidthMm,
                                       Source, CompressorCfm, Foundation, LevelOffsetMm);
             if (HouseOverlap(net, house) is string o) return Invalid(doc, o);
-            var node = new SnowNode(mint.SnowNode(), SnowNodeKind.House, Centre, net.Houses.Count + 1, Source, PumpSpec.House, house: house.Id);
+            var node = new SnowNode(mint.SnowNode(), SnowNodeKind.House, Centre, net.Houses.Count + 1, Source,
+                                    PumpHp > 0 ? new PumpSpec(PumpHp, PumpSpec.House.EfficiencyPermille, PumpSpec.House.BoostPsi, true) : PumpSpec.House, house: house.Id);
             net = net.Put(house).Put(node);
             return SnowEdit.Finish(doc, net, mint, new List<ulong> { house.Id.Value, node.Id.Value }, Invalid);
         }
