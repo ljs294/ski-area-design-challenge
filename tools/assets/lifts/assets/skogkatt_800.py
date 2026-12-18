@@ -80,7 +80,7 @@ def styles(lod):
         "rubber": Style("rubber", snow=0.0),
         "belt": Style("rubber", snow=0.0, group=2, crease=50.0) if lod < 2 else Style("rubber"),
         "alu": Style("aluminium", snow=0.0),
-        "bar": Style("aluminium", snow=0.0, slot=TRACK),   # the grouser bars: the track material, which rolls them (running)
+        "bar": Style("track_alu", snow=0.0, slot=TRACK),   # the grouser bars: the track material, which rolls them (running)
         "rim": Style("paint_dark", snow=0.0),
         "steel": Style("paint_dark", snow=0.0),
         "silver": Style("aluminium", snow=0.3),

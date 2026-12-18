@@ -303,7 +303,8 @@ spin only at LOD0 on towers; from LOD1 a head is one mesh.
   turns all the way round without touching the engine cover. The build fails if a drum guard would cut into it.
 - **Always red for now:** the red panels carry livery mask 1, so the game paints them (`Snowcat.Red`) and a groomer
   colour choice can come later.
-- **Tracks:** the grouser bars are the parts `track_r` and `track_l` in the material `LiftTrack` (LOD0 and LOD1; the
+- **Tracks:** the bars take the swatch `track_alu` (worn aluminium, darker than `aluminium`, which read white on
+  the snow at night). The grouser bars are the parts `track_r` and `track_l` in the material `LiftTrack` (LOD0 and LOD1; the
   far levels draw a plain band). Every bar vertex stores its rigid move to the next bar's place round the loop: UV3
   `Roll` (the slide along the machine and up, metres) and UV4 `RollTurn` (the turn, radians). The shader's
   `_TRACK_ROLL` path moves each bar by the fraction `_TrackRoll` of that step, so 0 to 1 is one bar's travel and it

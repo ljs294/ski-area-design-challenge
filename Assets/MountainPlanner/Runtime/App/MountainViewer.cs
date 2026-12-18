@@ -715,6 +715,7 @@ namespace MountainPlanner.App
             StopSimulation();
             _skiers?.Dispose();
             _groomerDots?.Dispose(); _groomerDots = null;
+            DisposeGroomerMachines();
             DisposeBuildingLights();
             _skiers = null;
             _figures?.Dispose();
@@ -744,6 +745,8 @@ namespace MountainPlanner.App
             TickRide();     // a ride's seat moves the camera, from this frame's rope time (task 4.11 PR B)
             TimedTickSkiers();   // every dot placed and drawn at the rope clock's tick (task 4.13)
             SlowLog.Lap(ref slow, "skiers");
+            if (_resort != null && !TitleMode) MountainPlanner.Presentation.Lifts.GroomerLights.Warm();   // once a session: the lamp shaders set up at load (task 4.33)
+            MountainPlanner.Presentation.Lifts.GroomerLights.TickWarm();
             TickGroomers();      // the groomers' dots, from the night's plan (task 4.25, GO-13)
             SlowLog.Lap(ref slow, "groomers");
             TickBuildingLights();   // the buildings' lamps and windows at night, and their halos (task 4.50 slice 3)

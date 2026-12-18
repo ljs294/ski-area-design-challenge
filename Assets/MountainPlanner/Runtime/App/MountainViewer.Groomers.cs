@@ -4,6 +4,7 @@ using MountainPlanner.Domain.Design;
 using MountainPlanner.Presentation;
 using MountainPlanner.Presentation.Design;
 using MountainPlanner.Presentation.Guests;
+using MountainPlanner.Presentation.Lifts;
 using MountainPlanner.Simulation;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -24,6 +25,9 @@ namespace MountainPlanner.App
     /// - **At night** a working or driving one carries its headlights' glow. Hovering one names it and its job.
     ///
     /// The trails' sampled lines are made once per design document and trail (on first need), never per frame.
+    ///
+    /// Task 4.33 Gate 4 (GO-13 v2): each groomer is its machine (MountainViewer.GroomerMachines), and the dot shows only
+    /// while the machine is too small on screen to see. Without the machine's model the dots alone are drawn, as before.
     /// </summary>
     public sealed partial class MountainViewer
     {
@@ -78,6 +82,8 @@ namespace MountainPlanner.App
             if (_resort == null || TitleMode || cam == null || g == null || g.GroomerCount == 0 || _netGeometry == null || Design?.Document == null)
             {
                 if (_groomerDots != null) _groomerDots.Begin();
+                if (g == null || g.GroomerCount == 0) _groomerView?.Trim(0);
+                _groomerLights?.Clear();
                 HideGroomerTip();
                 return;
             }
@@ -98,32 +104,60 @@ namespace MountainPlanner.App
             layer.UiScale = MountainPlanner.UI.UiPreferences.Scale;
             layer.Visible = !_riding && !PhotoOpen;
             layer.ExposureEv = Lighting != null ? Lighting.Applied.Exposure : 0;
-            int n = Math.Min(g.GroomerCount, GroomerLayer.Cap), parked = 0;
+            int n = Math.Min(g.GroomerCount, GroomerLayer.Cap);
+            // as many across as the run is wide there (a machine's middle keeps half a tiller off its edge), six at most
+            _depotCols = Math.Max(1, Math.Min(n, Math.Min(DepotPerRow, (int)(2 * _depotHalf / DepotGap) + 1)));
+            // the machines (task 4.33 Gate 4): on the motion clock, stopped while paused and only put in place through a skip
+            var view = EnsureGroomerView();
+            float real = Mathf.Min(0.1f, Time.unscaledDeltaTime);
+            bool skipping = s.Skip != SkipKind.None;
+            float motion = s.Paused || skipping ? 0 : real * Math.Max(1, s.TicksPerRealTick);
+            var eye = cam.transform.position;
+            float pixelsAtOneMetre = GroomersView.LengthMetres * cam.projectionMatrix.m11 * cam.pixelHeight * 0.5f;
             for (int i = 0; i < n; i++)
             {
-                bool busy = GroomerTarget(s, g, i, now, ref parked, out var target);
-                if (!_groomerPlaced[i] || (target - _groomerShown[i]).sqrMagnitude > 400f * 400f) _groomerShown[i] = target;   // a far jump (a skip): no glide
-                else _groomerShown[i] = Vector3.Lerp(_groomerShown[i], target, follow);
+                bool busy;
+                float dot = 1, hit = 0;
+                if (view != null && view.Ensure(i, g.Model[i] == GroomerModel.S400W || g.Model[i] == GroomerModel.S800W))
+                {
+                    var m = view.Motion(i);
+                    var work = GroomerLeg(s, g, i, now, m, skipping ? 0 : GroomerReach);
+                    m.Step(motion, GroomerMotion.PaceMetresPerSecond);
+                    view.Place(i, work, motion, real, eye);
+                    _groomerShown[i] = view.At(i);
+                    busy = work != Snowcat.Work.Parked;
+                    float pixels = pixelsAtOneMetre / Mathf.Max(0.5f, Vector3.Dot(_groomerShown[i] - eye, cam.transform.forward));
+                    dot = DotShare(pixels);
+                    hit = pixels * 0.4f;
+                }
+                else
+                {
+                    busy = GroomerTarget(s, g, i, now, out var target);
+                    if (!_groomerPlaced[i] || (target - _groomerShown[i]).sqrMagnitude > 400f * 400f) _groomerShown[i] = target;   // a far jump (a skip): no glide
+                    else _groomerShown[i] = Vector3.Lerp(_groomerShown[i], target, follow);
+                }
                 _groomerPlaced[i] = true;
                 _groomerSlot[i] = layer.Count;
-                layer.Add(_groomerShown[i], i == _groomerHover, busy ? night : 0);
+                layer.Add(_groomerShown[i], i == _groomerHover, busy ? night : 0, dot, hit);
             }
+            view?.Trim(n);
+            PushGroomerLights(view, n, night, real);
             layer.Draw(cam);
             UpdateGroomerHover(g, n);
         }
 
         /// <summary>Where groomer <paramref name="i"/> stands now (on the snow); true while it works or drives.</summary>
-        bool GroomerTarget(SimSnapshot s, GroomView g, int i, double now, ref int parked, out Vector3 at)
+        bool GroomerTarget(SimSnapshot s, GroomView g, int i, double now, out Vector3 at)
         {
             int ta = g.AtTrailA[i], tb = g.AtTrailB[i];
-            if (ta < 0 && tb < 0 && g.AtMinA[i] == 0 && g.AtMinB[i] == 0) { at = Depot(parked++); return false; }
+            if (ta < 0 && tb < 0 && g.AtMinA[i] == 0 && g.AtMinB[i] == 0) { at = Depot(i); return false; }
             if (g.AtJob[i] != GroomJob.None && ta >= 0 && ta == tb)
             {
                 double span = Math.Max(1e-3, g.AtMinB[i] - g.AtMinA[i]);
                 double u = Math.Max(0, Math.Min(1, (now - g.AtMinA[i]) / span));
                 double share = (g.AtPpmA[i] + (g.AtPpmB[i] - g.AtPpmA[i]) * u) / 1_000_000.0;
                 if (OnPasses(s, ta, share, (g.AtTail[i] & 1) != 0, out var p)) { at = Stand(p); return true; }
-                at = Depot(parked++); return false;
+                at = Depot(i); return false;
             }
             // between pieces: drive from A to B in the gap's first minutes, then wait at B
             Vector2 a = ta >= 0 && OnPasses(s, ta, g.AtPpmA[i] / 1_000_000.0, (g.AtTail[i] & 1) != 0, out var pa) ? pa : DepotPoint(i);
@@ -131,9 +165,9 @@ namespace MountainPlanner.App
             double drive = Math.Max(1, Math.Min(g.AtDrive[i] > 0 ? g.AtDrive[i] : DriveMinutes, g.AtMinB[i] - g.AtMinA[i]));
             double t = Math.Max(0, Math.Min(1, (now - g.AtMinA[i]) / drive));
             bool moving = t > 0 && t < 1;
-            if (ta < 0 && tb < 0) { at = Depot(parked++); return false; }
-            if (ta < 0 && t <= 0) { at = Depot(parked++); return false; }   // still at the depot before the shift
-            if (tb < 0 && t >= 1) { at = Depot(parked++); return false; }   // back at the depot after it
+            if (ta < 0 && tb < 0) { at = Depot(i); return false; }
+            if (ta < 0 && t <= 0) { at = Depot(i); return false; }   // still at the depot before the shift
+            if (tb < 0 && t >= 1) { at = Depot(i); return false; }   // back at the depot after it
             // round 3: over the trails and paths, as the sim drives (a straight line where there's no route)
             long key = unchecked(((long)g.AtMinA[i] * 1_000_003L + g.AtMinB[i]) * 31L + ta * 7919L + tb * 104729L + g.AtPpmA[i] * 13L + g.AtPpmB[i] * 17L + g.AtTail[i]);
             at = Stand(DriveAlong(i, key, a, b, (float)t));
@@ -228,6 +262,13 @@ namespace MountainPlanner.App
             _depotFor = doc;
             _depotLift = depotLift;
             _depotKnown = false;
+            _depotHalf = 0;
+            FindDepotRow(doc, depotLift);
+            FaceDepotDownhill();
+        }
+
+        void FindDepotRow(DesignDocument doc, ulong depotLift)
+        {
             float best = float.MaxValue;
             foreach (var lift in doc.Lifts)
             {
@@ -255,22 +296,21 @@ namespace MountainPlanner.App
                     near = d;
                     _depotAt = path.At[i];
                     _depotRow = path.Across[i];
+                    _depotHalf = path.Half[i];
                     _depotKnown = true;
                 }
             }
-            if (near < float.MaxValue)
-            {
-                _depotAt -= _depotRow * 7f;   // the row of three centred on the line
-                return;
-            }
-            if (_depotKnown) return;
+            if (near < float.MaxValue || _depotKnown) return;
             var core = _resort.Core;
             _depotAt = core.center;
             _depotRow = Vector2.right;
             _depotKnown = true;
         }
 
-        Vector2 DepotPoint(int slot) => _depotAt + _depotRow * (slot * 7f);
+        /// <summary>A groomer's own place at the depot (GO-13 v2): rows across the run centred on its line, as many to a
+        /// row as the run is wide (six at most), the next row up the run.</summary>
+        Vector2 DepotPoint(int slot) =>
+            _depotAt + _depotRow * ((slot % _depotCols - (_depotCols - 1) * 0.5f) * DepotGap) - _depotDown * (slot / _depotCols * DepotRowGap);
 
         Vector3 Depot(int slot) => Stand(DepotPoint(slot));
 

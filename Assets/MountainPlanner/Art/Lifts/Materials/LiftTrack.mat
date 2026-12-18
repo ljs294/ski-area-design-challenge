@@ -42,6 +42,7 @@ Material:
     - _Glass: 0
     - _GlassAlpha: 0.75
     - _LampGlow: 0
+    - _LensBeat: 0
     - _SnowLoad: 1
     - _SnowSmoothness: 0.3
     - _SrcBlend: 1
