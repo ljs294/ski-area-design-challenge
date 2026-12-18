@@ -215,6 +215,10 @@ namespace MountainPlanner.UI.Flow
                      i => (UiPreferences.MinScalePercent + i * UiPreferences.ScaleStepPercent) + "%",
                      i => UiPreferences.SetScale(UiPreferences.MinScalePercent + i * UiPreferences.ScaleStepPercent, Remember),
                      "Smaller (5% steps, down to 50%)", "Larger (5% steps, up to 150%)"));
+            // Bug Bash 2 BB123 (owner 2026-12-16): the far-away dot at every distance, the pin only under the pointer.
+            Row(page, "Snow gun icons", "Dots keeps the map clear on a mountain full of guns: each gun is a dot in its status colour, and its full pin shows under the pointer.",
+                Seg("gun-icons", new[] { "pins", "dots" }, new[] { "Pins", "Dots" },
+                    () => MapOptions.GunDots ? 1 : 0, i => { MapOptions.SetGunDots(i == 1, Remember); Refresh(); }));
         }
 
         void BuildUnits()

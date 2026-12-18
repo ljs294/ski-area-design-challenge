@@ -36,7 +36,7 @@ namespace MountainPlanner.UI
             DamTool.ToolId => "click both banks across a stream",
             WaterSourceTool.ToolId => "switch a lake on as a water source",
             EditWaterTool.ToolId => "reshape a pond, or open a dam or lake",
-            RemoveWaterTool.ToolId => "take a pond or dam out; its ground goes back",
+            RemoveWaterTool.ToolId => "click what goes: a gun, hydrant, line, pump house, pond or dam",
             PumpHouseTool.ToolId => "beside a pond, dam or lake: it pumps the water up",
             WaterLineTool.ToolId => "click its points; hydrants every 100 ft",
             InlinePumpTool.ToolId => "click a line: a booster adds 300 psi",

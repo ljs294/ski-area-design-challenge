@@ -89,6 +89,8 @@ namespace MountainPlanner.Simulation
         // ---------- the layout and the setting ----------
 
         /// <summary>The per-trail arrays follow the layout by trail id; a trail new to it starts as a new trail (SN-35).</summary>
+        ulong[] _grMain, _grHead;
+
         void GrassLayoutChanged()
         {
             var L = _trailLayout;
@@ -100,11 +102,11 @@ namespace MountainPlanner.Simulation
             {
                 var ids = new ulong[n];
                 Array.Copy(L.TrailId, ids, n);
-                var map = new int[_grIds.Length];
-                for (int o = 0; o < _grIds.Length; o++) map[o] = Array.IndexOf(ids, _grIds[o]);
+                var map = L.RowsFrom(_grIds, _grHead, _grMain);   // BB126
                 _grHeight = Remap(_grHeight, map, n); _grPacked = Remap(_grPacked, map, n); _grFlags = Remap(_grFlags, map, n);
                 _grIds = ids;
             }
+            _grMain = L.TrailMainRun; _grHead = L.TrailHeadRun;
             // A trail built after April 1 has had no winter yet: this year's has already acted for it.
             bool summer = FaceDayNow % Calendar.YearFaceDays >= Calendar.April1FaceDay;
             for (int t = 0; t < n; t++)

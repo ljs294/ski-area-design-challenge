@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using MountainPlanner.Acquisition.IO;
 using MountainPlanner.App;
@@ -19,6 +20,145 @@ namespace MountainPlanner.Tests
     /// </summary>
     public sealed partial class UiKeyboardTests
     {
+        /// <summary>
+        /// Bug Bash 2 BB111 (owner 2026-12-15): opening a card closes every card that isn't pinned; a pinned trail or lift
+        /// card stays on its trail or lift beside the column while another opens; it closes with its own ✕, with Esc while
+        /// the pointer is on it, unpinned when another card opens, and when its trail or lift is removed.
+        /// </summary>
+        IEnumerator BB111_OneCardAtATimeUnlessPinned(MountainHud hud, VisualElement root)
+        {
+            TrailRow T(ulong id, string name) => new TrailRow { Id = id, Name = name, RatingPercent = 30, LengthMetres = 500, VerticalMetres = 150, Built = true, Status = OperatingStatus.Closed };
+            LiftRow L(ulong id, string name) => new LiftRow { Id = id, Name = name, Built = true, Plate = "", HoldMph = 46 };
+            List<string> Names(string label) => root.Query<Label>(label).Where(l => !Hidden(l)).ToList().Select(l => l.text).ToList();
+            bool Hidden(VisualElement e) { for (; e != null; e = e.parent) if (e.ClassListContains("hidden")) return true; return false; }
+            hud.SetTrails(new[] { T(7, "Test Run"), T(8, "Second Run"), T(9, "Third Run") });
+            hud.SetLifts(new[] { L(7, "Bench Chair"), L(8, "Second Chair") });
+
+            // One card at a time: a lift's card closes the trail's and a trail's the lift's (they used to stack).
+            hud.OpenTrailCardFor(7);
+            hud.OpenLiftCardFor(7);
+            yield return Frames(2);
+            Assert.That(hud.OpenTrailCardCount, Is.EqualTo(0), "the lift's card closed the trail's");
+            Assert.That(hud.OpenLiftCardCount, Is.EqualTo(1));
+            hud.OpenTrailCardFor(7);
+            yield return Frames(2);
+            Assert.That(hud.OpenLiftCardCount, Is.EqualTo(0), "the trail's card closed the lift's");
+            Assert.That(hud.OpenTrailCardCount, Is.EqualTo(1));
+            Assert.That(root.Q<Button>("trail-card-pin").text, Is.EqualTo("Pin"));
+
+            // Pinned, the card leaves the column for the pinned row and stays on its trail; the next trail opens a second card.
+            Assert.That(hud.ClickTrailCardPin(7), Is.True);
+            yield return Frames(2);
+            Assert.That(hud.TrailCardPinned(7), Is.True);
+            Assert.That(root.Q("pinned-cards").childCount, Is.EqualTo(1));
+            Assert.That(root.Q("pinned-cards").Q<Button>("trail-card-pin").text, Is.EqualTo("Pinned"));
+            hud.OpenTrailCardFor(8);
+            yield return Frames(2);
+            Assert.That(hud.OpenTrailCardCount, Is.EqualTo(2), "a pinned card stays while another trail's opens");
+            Assert.That(hud.TrailCardShown(7) && hud.TrailCardShown(8), Is.True);
+            Assert.That(hud.TrailCardPinned(8), Is.False);
+            Assert.That(hud.TrailCardInHand, Is.EqualTo(8UL), "the card just opened is the one in hand");
+            Assert.That(Names("trail-card-name"), Is.EquivalentTo(new[] { "Test Run", "Second Run" }));
+            Assert.That(root.Q("rcol").Query("trail-card").Where(c => !c.ClassListContains("hidden")).ToList().Count, Is.EqualTo(1), "the card that isn't pinned is in the column");
+
+            // The card that isn't pinned moves to the next trail; the pinned one doesn't.
+            hud.OpenTrailCardFor(9);
+            yield return Frames(2);
+            Assert.That(hud.OpenTrailCardCount, Is.EqualTo(2));
+            Assert.That(hud.TrailCardShown(8), Is.False);
+            Assert.That(hud.TrailCardShown(7) && hud.TrailCardShown(9), Is.True);
+
+            // A change reaches every open card, and each card's own buttons act on its own trail.
+            hud.SetTrails(new[] { T(7, "Test Run 2"), T(8, "Second Run"), T(9, "Third Run 2") });
+            yield return Frames(2);
+            Assert.That(Names("trail-card-name"), Is.EquivalentTo(new[] { "Test Run 2", "Third Run 2" }));
+            // (More details unfolds one card and leaves the other as it was.)
+            var pinnedSnow = root.Q("pinned-cards").Q("trail-card-snow");
+            var columnSnow = root.Q("rcol").Query("trail-card").Where(c => !c.ClassListContains("hidden")).First().Q("trail-card-snow");
+            bool pinnedWas = pinnedSnow.ClassListContains("hidden"), columnWas = columnSnow.ClassListContains("hidden");
+            var more = root.Q("pinned-cards").Q<Button>("trail-card-more");
+            using (var e = NavigationSubmitEvent.GetPooled()) { e.target = more; more.SendEvent(e); }
+            yield return Frames(2);
+            Assert.That(pinnedSnow.ClassListContains("hidden"), Is.EqualTo(!pinnedWas), "the pinned card's More details unfolds the pinned card");
+            Assert.That(columnSnow.ClassListContains("hidden"), Is.EqualTo(columnWas), "and not the card last opened");
+            Assert.That(hud.TrailCardInHand, Is.EqualTo(7UL), "a press in a card puts it in hand");
+            using (var e = NavigationSubmitEvent.GetPooled()) { e.target = more; more.SendEvent(e); }
+            yield return Frames(2);
+            Assert.That(hud.ClickTrailCardClose(7), Is.True);
+            yield return Frames(2);
+            Assert.That(hud.TrailCardShown(7), Is.False);
+            Assert.That(hud.TrailCardShown(9), Is.True, "the pinned card's ✕ leaves the other open");
+            Assert.That(hud.TrailCardInHand, Is.EqualTo(9UL));
+
+            // Another kind of card closes the one that isn't pinned and leaves the pinned one.
+            hud.OpenTrailCardFor(7);
+            yield return Frames(2);
+            Assert.That(hud.TrailCardShown(9), Is.False, "7 opened in the one card that isn't pinned");
+            hud.ClickTrailCardPin(7);
+            hud.OpenTrailCardFor(9);
+            hud.OpenLiftCardFor(7);
+            yield return Frames(2);
+            Assert.That(hud.OpenTrailCardCount, Is.EqualTo(1));
+            Assert.That(hud.TrailCardPinned(7), Is.True);
+            Assert.That(hud.OpenLiftCardCount, Is.EqualTo(1));
+
+            // Esc (and whatever else closes cards) leaves a pinned card; Esc with the pointer on it closes it.
+            Assert.That(hud.CloseLiftCardIfOpen(), Is.True);
+            Assert.That(hud.CloseTrailCardIfOpen(), Is.False, "the pinned card stays");
+            Assert.That(hud.ClosePinnedCardUnderPointer(), Is.False, "the pointer isn't on it");
+            hud.PointAtTrailCardForTest(7);
+            Assert.That(hud.ClosePinnedCardUnderPointer(), Is.True);
+            yield return Frames(2);
+            Assert.That(hud.OpenTrailCardCount, Is.EqualTo(0));
+            Assert.That(root.Q("pinned-cards").Query("trail-card").Where(c => !c.ClassListContains("hidden")).ToList().Count, Is.EqualTo(0));
+
+            // Unpinned, a card is the one card: the other closes. Its ✕ closes only it.
+            hud.OpenTrailCardFor(7);
+            hud.ClickTrailCardPin(7);
+            hud.OpenTrailCardFor(8);
+            yield return Frames(2);
+            hud.ClickTrailCardPin(7);
+            yield return Frames(2);
+            Assert.That(hud.TrailCardShown(8), Is.False, "unpinning makes it the one card");
+            Assert.That(hud.TrailCardShown(7) && !hud.TrailCardPinned(7), Is.True);
+            Assert.That(root.Q("rcol").Query("trail-card").Where(c => !c.ClassListContains("hidden")).ToList().Count, Is.EqualTo(1), "back in the column");
+            hud.ClickTrailCardPin(7);
+            hud.OpenTrailCardFor(8);
+            yield return Frames(2);
+            Assert.That(hud.ClickTrailCardClose(7), Is.True);
+            yield return Frames(2);
+            Assert.That(hud.TrailCardShown(7), Is.False);
+            Assert.That(hud.TrailCardShown(8), Is.True, "the ✕ of one card leaves the other");
+
+            // A pinned card goes with its trail.
+            hud.ClickTrailCardPin(8);
+            hud.SetTrails(new[] { T(7, "Test Run"), T(9, "Third Run") });
+            yield return Frames(2);
+            Assert.That(hud.OpenTrailCardCount, Is.EqualTo(0), "its trail was removed");
+
+            // Lifts the same: a pinned lift card stays while another lift's opens.
+            hud.OpenLiftCardFor(7);
+            Assert.That(hud.ClickLiftCardPin(7), Is.True);
+            hud.OpenLiftCardFor(8);
+            yield return Frames(2);
+            Assert.That(hud.OpenLiftCardCount, Is.EqualTo(2));
+            Assert.That(Names("lift-card-name"), Is.EquivalentTo(new[] { "Bench Chair", "Second Chair" }));
+            hud.SetLiftLive(7, new MountainHud.LiftLive(OperatingStatus.Open, 12, 90));
+            hud.SetLiftLive(8, new MountainHud.LiftLive(OperatingStatus.Open, 3, 20));
+            hud.FlushLive();
+            yield return Frames(2);
+            var lines = root.Query<Label>(className: "tw-kv__k").Where(l => l.text == "Line" && !Hidden(l)).ToList().Select(l => l.parent.Q<Label>(className: "tw-kv__v").text).ToList();
+            Assert.That(lines.Count, Is.EqualTo(2));
+            Assert.That(lines.Exists(s => s.StartsWith("12 in line")) && lines.Exists(s => s.StartsWith("3 in line")), Is.True, "a live update reaches both lift cards");
+            Assert.That(hud.ClickLiftCardClose(7), Is.True);
+            Assert.That(hud.CloseLiftCardIfOpen(), Is.True);
+            yield return Frames(2);
+            Assert.That(hud.OpenLiftCardCount, Is.EqualTo(0));
+            hud.SetLiftLive(7, new MountainHud.LiftLive(OperatingStatus.Closed, 0, 0));
+            hud.SetLiftLive(8, new MountainHud.LiftLive(OperatingStatus.Closed, 0, 0));
+            hud.FlushLive();
+        }
+
         [UnityTest]
         public IEnumerator NW13_TheNetworkTabCountsAndStackedCards()
         {
@@ -132,6 +272,76 @@ namespace MountainPlanner.Tests
             hud.SetTrailCardMoreForTest(false);
             yield return Frames(2);
             Assert.That(root.Q("trail-card-snow").ClassListContains("hidden"), Is.True, "Fewer details folds them again");
+            // Bug Bash 2 BB110 (owner 2026-12-15: "drop down menus go away after a tick ... when the clock is running"): the
+            // open card is looked over twice a second. That sets text; the switch and the menus stay the same elements, and a
+            // menu the player has open stays open. What an open menu's card should show is built when the menu closes.
+            var groomOf = hud.TrailGroomingOf;
+            var snowmakingOf = hud.TrailSnowmakingOf;
+            var snowmakingLine = hud.TrailSnowmakingLine;
+            var making = new MountainPlanner.Domain.Design.TrailSnowmaking(true, 3, 24);
+            string gunsLine = "2 guns running";
+            hud.TrailGroomingOf = id => (MountainPlanner.Domain.Design.GroomSetting.Default, MountainPlanner.Domain.Design.GroomPriority.Normal);
+            hud.TrailSnowmakingOf = id => making;
+            hud.TrailSnowmakingLine = id => gunsLine;
+            try
+            {
+                hud.SetTrailCardMoreForTest(true);
+                hud.OpenTrailCardFor(7);
+                yield return Frames(2);
+                var seg = root.Q("trail-card-switch-seg");
+                Assert.That(seg, Is.Not.Null);
+                string StatusNow() => root.Q("trail-card").Query<Label>(className: "tw-kv__k").Where(l => l.text == "Status").First().parent.Q<Label>(className: "tw-kv__v").text;
+                int beat = 0;
+                foreach (string menuName in new[] { "trail-card-snow-make", "trail-card-snow-prio", "trail-card-snow-target", "trail-card-grooming-set", "trail-card-grooming-prio" })
+                {
+                    var button = root.Q<Button>("toolwin-dd-" + menuName);
+                    Assert.That(button, Is.Not.Null, menuName);
+                    using (var e = NavigationSubmitEvent.GetPooled()) { e.target = button; button.SendEvent(e); }
+                    yield return Frames(2);
+                    var openMenu = root.Q("toolwin-dd-" + menuName + "-menu");
+                    Assert.That(openMenu, Is.Not.Null, menuName + " opens");
+                    // The clock runs: this trail's word and snow move, its guns' line moves, and so does a lift's line.
+                    beat++;
+                    gunsLine = $"{beat + 2} guns running";
+                    var moved = new MountainPlanner.UI.Tools.TrailCardModel();
+                    moved.Add(MountainPlanner.Simulation.TrailSnowLabel.Covered, 0, 90 + beat, 2,
+                              (byte)((int)MountainPlanner.Simulation.SnowType.PP | MountainPlanner.Simulation.SimSnapshot.TrailSnowOpen), OperatingStatus.Open, 1000);
+                    hud.SetTrailLive(7, OperatingStatus.Open, "Open · " + beat, moved);
+                    hud.SetLiftLive(3, new MountainHud.LiftLive(OperatingStatus.Open, 40 + beat, 90));
+                    hud.FlushLive();
+                    yield return Frames(2);
+                    Assert.That(root.Q("toolwin-dd-" + menuName + "-menu"), Is.SameAs(openMenu), menuName + " stays open through a live update");
+                    Assert.That(root.Q<Button>("toolwin-dd-" + menuName), Is.SameAs(button), "its button was not made again");
+                    Assert.That(root.Q<Label>("trail-card-snowmaking-line").text, Is.EqualTo(gunsLine), "while the text beside it moves");
+                    Assert.That(StatusNow(), Is.EqualTo("Open · " + beat));
+                    using (var e = NavigationSubmitEvent.GetPooled()) { e.target = button; button.SendEvent(e); }
+                    yield return Frames(2);
+                    Assert.That(root.Q("toolwin-dd-" + menuName + "-menu"), Is.Null, "its button closes it");
+                }
+                Assert.That(root.Q("trail-card-switch-seg"), Is.SameAs(seg), "the switch's buttons were not made again either");
+
+                // A setting that changes under an open menu (another screen set it; the worker's answer) waits for the menu.
+                var prio = root.Q<Button>("toolwin-dd-trail-card-snow-prio");
+                string was = root.Q<Label>("toolwin-dd-trail-card-snow-prio-value").text;
+                using (var e = NavigationSubmitEvent.GetPooled()) { e.target = prio; prio.SendEvent(e); }
+                yield return Frames(2);
+                making = new MountainPlanner.Domain.Design.TrailSnowmaking(true, 1, 24);
+                hud.FlushLive();
+                yield return Frames(2);
+                Assert.That(root.Q("toolwin-dd-trail-card-snow-prio-menu"), Is.Not.Null, "the menu stays open");
+                Assert.That(root.Q<Button>("toolwin-dd-trail-card-snow-prio"), Is.SameAs(prio));
+                using (var e = NavigationSubmitEvent.GetPooled()) { e.target = prio; prio.SendEvent(e); }
+                yield return Frames(3);
+                Assert.That(root.Q("toolwin-dd-trail-card-snow-prio-menu"), Is.Null);
+                Assert.That(root.Q<Label>("toolwin-dd-trail-card-snow-prio-value").text, Is.Not.EqualTo(was), "what waited is built when the menu closes");
+            }
+            finally
+            {
+                hud.TrailGroomingOf = groomOf;
+                hud.TrailSnowmakingOf = snowmakingOf;
+                hud.TrailSnowmakingLine = snowmakingLine;
+                hud.SetTrailCardMoreForTest(false);
+            }
             hud.TrailSwitchOf = null;
             hud.TrailSwitchChosen = null;
             hud.ClearLive();
@@ -268,9 +478,28 @@ namespace MountainPlanner.Tests
                 Assert.That(plateSent, Is.EqualTo("7:"), "an empty field removes the plate");
                 Assert.That(chip.text, Is.EqualTo("#"));
                 Assert.That(chip.ClassListContains("hidden"), Is.False, "a removed plate shows the # chip again");
+                // Bug Bash 2 BB110: a live update sets the Line's text and leaves the schedule's buttons alone (they used to
+                // be made again under the pointer twice a second).
+                var scheduleChanged = hud.LiftScheduleChanged;
+                hud.LiftScheduleChanged = (id, peak, hours) => null;
+                hud.SetLifts(new[] { new LiftRow { Id = 7, Name = "Bench Chair", Built = true, Plate = "", HoldMph = 46 } });
+                yield return Frames(2);
+                var runs = root.Q("lift-card-runs");
+                Assert.That(runs, Is.Not.Null, "the schedule's Runs buttons");
+                hud.SetLiftLive(7, new MountainHud.LiftLive(OperatingStatus.Open, 12, 90));
+                hud.FlushLive();
+                yield return Frames(2);
+                Assert.That(root.Q("lift-card-runs"), Is.SameAs(runs), "the same buttons after a live update");
+                var lineKey = root.Q("lift-card").Query<Label>(className: "tw-kv__k").Where(l => l.text == "Line").First();
+                Assert.That(lineKey.parent.Q<Label>(className: "tw-kv__v").text, Does.StartWith("12 in line"));
+                hud.LiftScheduleChanged = scheduleChanged;
+                hud.SetLiftLive(7, new MountainHud.LiftLive(OperatingStatus.Closed, 0, 0));
+                hud.FlushLive();
                 hud.CloseLiftCardIfOpen();
             }
             finally { hud.LiftPlateChanged = plateChanged; }
+
+            yield return BB111_OneCardAtATimeUnlessPinned(hud, root);
 
             // Leaving the tab turns the view off and gives the legend back.
             hud.SetAnalysis(false);

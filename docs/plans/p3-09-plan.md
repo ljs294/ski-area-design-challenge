@@ -164,7 +164,8 @@ superseded result is dropped, and a command against an old revision is rejected 
   names centred with the line broken behind them, colliding names moved apart, UI-16). **P3-08 draws trails' lines and
   names.** Whether lift lines fade out close up is question 10.
 
-**The Lifts map layer** (physical, Shift+2, LT7) shows or hides the lift models, rope, chairs and the lift lines.
+**The Lifts map layer** (physical, Shift+2, LT7) shows or hides the lift lines and names on the map; since Bug Bash 2
+BB127 (owner 2026-12-16) the lift models, rope and chairs always draw.
 Names follow the Labels layer, which widens from peak names to lift and trail names (agreed with P3-08).
 
 **Mockup first**, in `ui-layout.html`, before any port, captures in both themes: Edit lift (moving towers and terminals,

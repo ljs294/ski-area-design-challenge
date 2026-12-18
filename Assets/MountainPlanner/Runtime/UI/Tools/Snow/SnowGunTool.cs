@@ -87,7 +87,7 @@ namespace MountainPlanner.UI.Tools
             w.SetStep(0);
             w.SetHint(mode == 0 ? "Click beside a hydrant: its 50 ft hose hooks to the nearest free one (a red ring: none in reach; Do: Hydrant adds one). Ctrl+wheel turns it 15°, Ctrl+Shift+wheel 1°."
                     : mode == 1 ? "Click a water line: a gun beside every free hydrant on it. Ctrl+wheel turns them all 15°, Ctrl+Shift+wheel 1°."
-                    : mode == 2 ? "Drag round guns to select them, then set them Auto, On or Off."
+                    : mode == 2 ? "Drag round guns to select them, then set them Auto, On or Off, or remove them."
                     : "Click a water line to put a hydrant there: anywhere along it, 10 ft from its ends and other hydrants.");
             w.SetMessage(null);
             bool inHand = mode < 2;   // Place and Fill hold guns: Ctrl + wheel turns them, as it turns a building (BP-03)
@@ -132,10 +132,13 @@ namespace MountainPlanner.UI.Tools
                 else { p.Hide(HoseSlot); p.Hide(RingSlot); }
                 int aim = Wrap((h != null ? AimAcross(net, h, input.Point) : 0) + _turnCentideg);
                 // The gun itself, see-through, turned to the aim it will get, its landing patch outlined (green: it hooks).
-                ShowGun(0, input.Point, aim, h != null && input.InCore);
+                // BB105: red on another gun's spot, where a click places nothing (so a double click leaves one gun).
+                bool stacked = SnowRules.GunTooClose(net, input.Point);
+                ShowGun(0, input.Point, aim, h != null && input.InCore && !stacked);
                 HideGuns(1);
                 if (!input.Click) return;
                 if (!input.InCore) { _ctx.Window.SetMessage("Keep guns inside the core.", true); return; }
+                if (stacked) { _ctx.Window.SetMessage(SnowRules.GunTooCloseText + " Do: Select removes guns; so does the Remove tool (X).", true); return; }
                 string off = _ctx.OffTrailUnderGun?.Invoke(input.Point, aim, _model);
                 Submit(new AddSnowGuns(_ctx.History.Revision, _model, new[] { input.Point }, new[] { aim }, off != null ? GunOverride.Off : _newOverride),
                        (h != null ? "Gun hooked to " + SnowSnap.Label(net, h) : "Gun placed with no hydrant in reach")
@@ -188,7 +191,8 @@ namespace MountainPlanner.UI.Tools
         void Submit(DesignCommand cmd, string done)
         {
             var r = _ctx.Submit?.Invoke(cmd, null);
-            if (r != null && !r.Accepted) { _ctx.Window.SetMessage(r.Reason, true); return; }
+            if (r == null) return;   // BB104: not taken (a second click in the same tick): nothing was built, so nothing is said
+            if (!r.Accepted) { _ctx.Window.SetMessage(r.Reason, true); return; }
             _ctx.Window.SetMessage(null);
             _ctx.Notice?.Invoke(done);
             Card();
@@ -200,9 +204,11 @@ namespace MountainPlanner.UI.Tools
             long bestD = (long)SnowRules.HoseMm * SnowRules.HoseMm + 1;
             foreach (var n in net.Nodes)
             {
-                if (n.Kind != SnowNodeKind.Hydrant || net.GunOn(n.Id) != null) continue;
+                if (n.Kind != SnowNodeKind.Hydrant) continue;
                 long d = n.At.DistanceSquared(at);
-                if (d < bestD || d == bestD && best != null && n.Id.Value < best.Id.Value) { bestD = d; best = n; }
+                if (d > bestD || d == bestD && (best == null || n.Id.Value >= best.Id.Value)) continue;   // the distance first (BB104)
+                if (net.GunOn(n.Id) != null) continue;
+                bestD = d; best = n;
             }
             return best;
         }
@@ -257,7 +263,7 @@ namespace MountainPlanner.UI.Tools
                 w.SetMessage(null);
                 Card();
                 w.SetButtons(("auto", "Set Auto", () => SetPicked(GunOverride.Auto)), ("on", "On", () => SetPicked(GunOverride.On)),
-                             ("off", "Off", () => SetPicked(GunOverride.Off)), ("clear", "Clear", () => SetMode(2)));
+                             ("off", "Off", () => SetPicked(GunOverride.Off)), ("remove", "Remove", RemovePicked), ("clear", "Clear", () => SetMode(2)));
                 _ctx.ShowSnow?.Invoke(_picked, null);
             }
         }
@@ -268,6 +274,19 @@ namespace MountainPlanner.UI.Tools
             foreach (var id in _picked) if (_ctx.History.Document.Snow.FindGun(id) != null) still.Add(id);
             if (still.Count == 0) return;
             Submit(new SetGunOverride(_ctx.History.Revision, still, over), SnowSnap.Count(still.Count, "gun") + " set " + over);
+        }
+
+        /// <summary>BB105: the lasso's guns taken out together (one undo step); their hydrants stay, free.</summary>
+        public void RemovePicked()
+        {
+            var still = new List<SnowId>();
+            foreach (var id in _picked) if (_ctx.History.Document.Snow.FindGun(id) != null) still.Add(id);
+            if (still.Count == 0) return;
+            var r = _ctx.Submit?.Invoke(new RemoveSnow(_ctx.History.Revision, still), null);
+            if (r == null) return;
+            if (!r.Accepted) { _ctx.Window.SetMessage(r.Reason, true); return; }
+            _ctx.Notice?.Invoke(SnowSnap.Count(still.Count, "gun") + " removed");
+            SetMode(2);
         }
 
         void DrawPicks()
@@ -406,7 +425,7 @@ namespace MountainPlanner.UI.Tools
             DrawPicks();
             _ctx.ShowSnow?.Invoke(_picked, null);
             _ctx.Window.SetButtons(("auto", "Set Auto", () => SetPicked(GunOverride.Auto)), ("on", "On", () => SetPicked(GunOverride.On)),
-                                   ("off", "Off", () => SetPicked(GunOverride.Off)), ("clear", "Clear", () => SetMode(2)));
+                                   ("off", "Off", () => SetPicked(GunOverride.Off)), ("remove", "Remove", RemovePicked), ("clear", "Clear", () => SetMode(2)));
             _ctx.Window.SetMessage(null);
             Card();
         }

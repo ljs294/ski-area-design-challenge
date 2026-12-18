@@ -76,19 +76,45 @@ namespace MountainPlanner.Presentation
         /// <summary>What a result is valid for: the graphics card and the screen size, since both change the timing.</summary>
         public static string Machine(string gpu, int width, int height) => $"{gpu}|{width}x{height}";
 
-        /// <summary>The bias measured before on this machine, or 0 if none (or it was measured on another card or screen size).</summary>
+        /// <summary>
+        /// How many results are kept, newest first (Bug Bash 2 BB125): one per card and screen size, so a run in another
+        /// window size (a test run's 1280×720) adds its own result and leaves the player's in place.
+        /// </summary>
+        public const int Kept = 6;
+
+        /// <summary>The bias measured before on this machine, or 0 if none (or none on this card and screen size).</summary>
         public static float Remembered(string machine)
         {
-            string text = SettingsStore.GetString(StoreKey, "");
-            int bar = text.LastIndexOf('|');
-            if (bar <= 0 || text.Substring(0, bar) != machine) return 0f;
-            return float.TryParse(text.Substring(bar + 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float b) ? b : 0f;
+            foreach (string line in SettingsStore.GetString(StoreKey, "").Split('\n'))
+                if (Entry(line, out string of, out float bias) && of == machine) return bias;
+            return 0f;
         }
 
-        public static void Remember(string machine, float bias) =>
-            SettingsStore.SetString(StoreKey, machine + "|" + bias.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        public static void Remember(string machine, float bias)
+        {
+            var text = new System.Text.StringBuilder(machine + "|" + bias.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            int kept = 1;
+            foreach (string line in SettingsStore.GetString(StoreKey, "").Split('\n'))
+            {
+                if (kept >= Kept || !Entry(line, out string of, out _) || of == machine) continue;
+                text.Append('\n').Append(line);
+                kept++;
+            }
+            SettingsStore.SetString(StoreKey, text.ToString());
+        }
 
-        /// <summary>Forgets the result, so the next open measures again (Settings › Graphics › Measure again).</summary>
+        /// <summary>One remembered line, "card|1920x1080|2": the machine it is for and its bias.</summary>
+        static bool Entry(string line, out string machine, out float bias)
+        {
+            machine = null;
+            bias = 0f;
+            int bar = line.LastIndexOf('|');
+            if (bar <= 0) return false;
+            machine = line.Substring(0, bar);
+            return float.TryParse(line.Substring(bar + 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out bias) && bias > 0f;
+        }
+
+        /// <summary>Forgets every result, so the next open measures again (Settings › Graphics › Measure again).</summary>
         public static void Forget() => SettingsStore.Delete(StoreKey);
 
         /// <summary>Set by the open view: starts a timing now (Settings › Graphics › Measure again); null with no area open.</summary>

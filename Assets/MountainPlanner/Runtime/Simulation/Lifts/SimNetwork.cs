@@ -93,6 +93,20 @@ namespace MountainPlanner.Simulation
     }
 
     /// <summary>
+    /// BB126 (grooming per trail): which of the player's trails a piece of a painted run belongs to. The facts object
+    /// may also answer this; without it every run is its own trail, exactly as before.
+    /// </summary>
+    public interface ITrailUnits
+    {
+        /// <summary>
+        /// The trail (<see cref="Domain.Design.ResolvedTrail.UnitId"/>) holding the piece of <paramref name="runId"/> from
+        /// <paramref name="startMm"/> to <paramref name="endMm"/>, and where that piece starts along the trail from the
+        /// trail's head, mm. False: the run is its own trail there.
+        /// </summary>
+        bool UnitOf(ulong runId, int startMm, int endMm, out ulong unitId, out int unitStartMm);
+    }
+
+    /// <summary>
     /// LO-10 and GU-07's input (SI-21): the built network as plain arrays, made by the submitter off the worker from the
     /// app's <see cref="NetworkGraph"/>. Ski edges only (trail segments and paths, never a lift), in the graph's order;
     /// each lift's top and bottom as node indices (−1 for a plan). Immutable. The worker searches it with the trails'
@@ -110,8 +124,25 @@ namespace MountainPlanner.Simulation
         public readonly int[] EdgeFrom, EdgeTo, EdgeTrail;
         /// <summary>Each node's first outgoing edge and how many (edges are grouped by their from node).</summary>
         public readonly int[] FirstEdge, EdgeCount;
-        /// <summary>The built trails, in ID order.</summary>
+        /// <summary>The built trails, in ID order. BB126: the player's trails (a whole painted run keeps the run's id; a
+        /// shaped or split trail has its own, <see cref="Domain.Design.ResolvedTrail.UnitId"/>).</summary>
         public readonly ulong[] TrailIds;
+        /// <summary>BB126: the painted runs under the trails, in ID order, and each edge's run as an index into them (−1 for
+        /// a path). <see cref="EdgeStartMm"/> and <see cref="EdgeKeys"/> are the run's; the screen draws by these.</summary>
+        public ulong[] RunIds { get; private set; }
+        public int[] EdgeRun { get; private set; }
+        /// <summary>BB126: where the edge lies along its trail (<see cref="EdgeTrail"/>), mm from the trail's head; the same
+        /// as <see cref="EdgeStartMm"/> where the run is its own trail.</summary>
+        public int[] EdgeTrailStartMm { get; private set; } = Array.Empty<int>();
+        /// <summary>BB126: per trail, the run that makes up most of it (the trail's own id for a whole run): what an older
+        /// saved night knew the trail by, and whose kind and grading the trail takes.</summary>
+        public ulong[] TrailMainRun { get; private set; }
+        /// <summary>BB126: per trail, the run it starts on (its own id for a whole run): a trail that keeps its head through
+        /// an edit keeps its state, whatever the edit did to its id.</summary>
+        public ulong[] TrailHeadRun { get; private set; }
+        /// <summary>BB126: <see cref="ShapeHash"/> and how the edges are shared among the trails. The same as ShapeHash
+        /// where every run is its own trail. The snow layout is made for this.</summary>
+        public ulong TrailHash { get; private set; }
 
         /// <summary>SI-13: each node's stable id, so a skier is put back where it was after a design change.</summary>
         public readonly ulong[] NodeIds;
@@ -182,6 +213,8 @@ namespace MountainPlanner.Simulation
             for (int n = 0; n < nodes; n++) h = Mix(h, nodeIds[n]);
             for (int e = 0; e < keys.Length; e++) { h = Mix(h, keys[e]); h = Mix(h, (ulong)(uint)to[e]); }
             ShapeHash = h;
+            TrailHash = h;
+            RunIds = trails; EdgeRun = trail; EdgeTrailStartMm = EdgeStartMm; TrailMainRun = trails; TrailHeadRun = trails;
         }
 
         /// <summary>
@@ -301,8 +334,24 @@ namespace MountainPlanner.Simulation
             if (graph == null) throw new ArgumentNullException(nameof(graph));
             var index = new Dictionary<ulong, int>(graph.Nodes.Count);
             for (int i = 0; i < graph.Nodes.Count; i++) index[graph.Nodes[i].Id] = i;
+            var runs = new SortedSet<ulong>();
+            foreach (var e in graph.Edges) if (e.Kind == EdgeKind.TrailSegment) runs.Add(e.Owner);
+            var runIds = new ulong[runs.Count];
+            runs.CopyTo(runIds);
+            // BB126: the player's trail on each edge. Without units every run is its own trail.
+            var units = facts as ITrailUnits;
+            var unitOf = new Dictionary<NetworkEdge, (ulong id, int startMm)>();
             var trails = new SortedSet<ulong>();
-            foreach (var e in graph.Edges) if (e.Kind == EdgeKind.TrailSegment) trails.Add(e.Owner);
+            bool shaped = false;
+            foreach (var e in graph.Edges)
+            {
+                if (e.Kind != EdgeKind.TrailSegment) continue;
+                ulong id = e.Owner; int at = e.StartMm;
+                if (units != null && units.UnitOf(e.Owner, e.StartMm, e.EndMm, out ulong u, out int uStart) && u != 0) { id = u; at = uStart; }
+                if (id != e.Owner || at != e.StartMm) shaped = true;
+                unitOf[e] = (id, at);
+                trails.Add(id);
+            }
             var trailIds = new ulong[trails.Count];
             trails.CopyTo(trailIds);
             // Keep each kept edge's source edge beside it, so its facts and key can never drift out of order.
@@ -313,7 +362,7 @@ namespace MountainPlanner.Simulation
                 ordinal++;
                 if (e.Kind == EdgeKind.Lift) continue;
                 if (!index.TryGetValue(e.From, out int a) || !index.TryGetValue(e.To, out int b)) continue;
-                int t = e.Kind == EdgeKind.TrailSegment ? Array.BinarySearch(trailIds, e.Owner) : -1;
+                int t = e.Kind == EdgeKind.TrailSegment ? Array.BinarySearch(trailIds, unitOf[e].id) : -1;
                 kept.Add((a, b, t, e, ordinal));
             }
             kept.Sort((x, y) => x.from != y.from ? x.from.CompareTo(y.from) : x.k.CompareTo(y.k));
@@ -324,9 +373,12 @@ namespace MountainPlanner.Simulation
             var bandMs = new int[n * Pacing.Bands];
             var startMm = new int[n]; var endMm = new int[n];
             var switches = new byte[n];
+            var edgeRun = new int[n]; var trailStart = new int[n];
             for (int i = 0; i < n; i++)
             {
                 var k = kept[i];
+                edgeRun[i] = k.trail < 0 ? -1 : Array.BinarySearch(runIds, k.e.Owner);
+                trailStart[i] = k.trail < 0 ? 0 : unitOf[k.e].startMm;
                 from[i] = k.from; to[i] = k.to; trail[i] = k.trail;
                 bool path = k.trail < 0;
                 kinds[i] = (byte)(path ? SimEdgeKind.Path : SimEdgeKind.TrailSegment);
@@ -370,8 +422,43 @@ namespace MountainPlanner.Simulation
                 liftTop[i] = index.TryGetValue(graph.StationOf(id, top: true), out int t) ? t : -1;
                 liftBottom[i] = index.TryGetValue(graph.StationOf(id, top: false), out int b) ? b : -1;
             }
-            return new SimNetwork(graph.Nodes.Count, from, to, trail, trailIds, nodeIds, keys, kinds, trueBand, posted,
+            var net = new SimNetwork(graph.Nodes.Count, from, to, trail, trailIds, nodeIds, keys, kinds, trueBand, posted,
                                   lengthMm, widthCm, areaM2, baseMs) { EdgeStartMm = startMm, EdgeEndMm = endMm, EdgeBandMs = FillBands(bandMs, baseMs), EdgeSwitch = switches };
+            net.RunIds = runIds; net.EdgeRun = edgeRun;
+            net.EdgeTrailStartMm = shaped ? trailStart : startMm;
+            net.TrailMainRun = trailIds; net.TrailHeadRun = trailIds;
+            if (shaped)
+            {
+                var head = new ulong[trailIds.Length];
+                var headAt = new int[trailIds.Length];
+                for (int t = 0; t < head.Length; t++) headAt[t] = int.MaxValue;
+                for (int i = 0; i < n; i++)
+                    if (trail[i] >= 0 && trailStart[i] < headAt[trail[i]]) { headAt[trail[i]] = trailStart[i]; head[trail[i]] = runIds[edgeRun[i]]; }
+                net.TrailHeadRun = head;
+                // The run with the most length on each trail (ties: the lower id, so it never depends on order).
+                var main = new ulong[trailIds.Length];
+                var best = new long[trailIds.Length];
+                var sum = new Dictionary<(int t, int r), long>();
+                for (int i = 0; i < n; i++)
+                {
+                    if (trail[i] < 0) continue;
+                    sum.TryGetValue((trail[i], edgeRun[i]), out long l);
+                    sum[(trail[i], edgeRun[i])] = l + lengthMm[i];
+                }
+                for (int t = 0; t < main.Length; t++) best[t] = -1;
+                for (int r = 0; r < runIds.Length; r++)
+                    for (int t = 0; t < main.Length; t++)
+                        if (sum.TryGetValue((t, r), out long l) && l > best[t]) { best[t] = l; main[t] = runIds[r]; }
+                net.TrailMainRun = main;
+                ulong h = net.ShapeHash;
+                for (int i = 0; i < n; i++)
+                {
+                    h = Mix(h, trail[i] < 0 ? 0UL : trailIds[trail[i]]);
+                    h = Mix(h, (ulong)(uint)trailStart[i]);
+                }
+                net.TrailHash = h == 0 ? 1 : h;
+            }
+            return net;
         }
 
         static int Distance(PointMm a, PointMm b)

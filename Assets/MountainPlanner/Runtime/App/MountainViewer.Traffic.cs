@@ -35,7 +35,7 @@ namespace MountainPlanner.App
         int[] _designToSnapshot = Array.Empty<int>();
 
         /// <summary>The Traffic layer is what the ground shows (the Network view, when open, wins).</summary>
-        bool TrafficOn => _layers != null && _layers.Info == MapLayers.InfoView.Traffic && !_networkOn;
+        bool TrafficOn => _layers != null && _layers.Info == MapLayers.InfoView.Traffic && !_networkOn && !_snowTabOn;
 
         /// <summary>Once a frame, after the dots: the layer's lines follow the camera; its colours and labels once a second.</summary>
         void TickTraffic(Camera cam)
@@ -65,7 +65,7 @@ namespace MountainPlanner.App
             // Task 4.07 PR A3: the lines drape on the snow, so a changed lift redraws them too (at most every 10 s).
             int liftVersion = _resort.States?.LiftVersion ?? 0;
             bool liftMoved = liftVersion != _trafficLiftVersion && Time.unscaledTime >= _trafficLiftNext;
-            if (_traffic.Revision != paths.Revision || liftMoved)
+            if (!ReferenceEquals(_traffic.For, paths) || liftMoved)
             {
                 _traffic.Surface = _resort.Surface;
                 _traffic.SetPaths(paths, PathEdges());
@@ -108,7 +108,7 @@ namespace MountainPlanner.App
             var f = _skierFrame;
             var s = _simNow;
             var design = _skierDesign;
-            if (f == null || s == null || design == null || f.Revision != paths.Revision) return;
+            if (f == null || s == null || design == null || !paths.Covers(f.Revision)) return;
             bool today = TrafficReadsToday(s);
             Hud?.SetTrafficDayOver(s.SecondOfDay >= s.StopSecond);
             float hours = HoursOpen(s);
@@ -123,7 +123,7 @@ namespace MountainPlanner.App
             if (_trafficLabelText.Length != design.Lifts.Length) _trafficLabelText = new string[design.Lifts.Length];
             var speeds = Pacing.Default.Speeds;
             int factor = s.Paused || s.Speed < 1 || s.Speed > speeds.Length ? 1 : speeds[s.Speed - 1];
-            bool relabel = _trafficLabels == null || _trafficLabels.Count != design.Lifts.Length || _trafficLabelsRevision != paths.Revision;
+            bool relabel = _trafficLabels == null || _trafficLabels.Count != design.Lifts.Length || !ReferenceEquals(_trafficLabelsFor, paths);
             int k = 0;
             for (int i = 0; i < design.Lifts.Length; i++)
             {
@@ -138,10 +138,10 @@ namespace MountainPlanner.App
                 _trafficLabelText[i] = line > 0 ? LineText(line, (int)(s.WaitMs[at] / 1000 / factor)) : "";
                 if (!relabel) _trafficLabels.SetText(i, _trafficLabelText[i]);
             }
-            if (relabel) { LabelTrafficLines(); _trafficLabelsRevision = paths.Revision; }
+            if (relabel) { LabelTrafficLines(); _trafficLabelsFor = paths; }
         }
 
-        long _trafficLabelsRevision = -1;
+        SkierPaths _trafficLabelsFor;   // BB104: the paths, not their revision (the same paths go on under later ones)
         readonly Dictionary<long, string> _lineTexts = new Dictionary<long, string>();
 
         /// <summary>"42 · 1:45", made once for each line and wait it shows (a long day sees a few hundred), so a label

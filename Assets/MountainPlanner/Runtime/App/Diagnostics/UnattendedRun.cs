@@ -43,11 +43,20 @@ namespace MountainPlanner.App.Diagnostics
         /// </summary>
         public static bool FailRun(string what, Exception e = null) => Fail("run stopped", what, e, StoppedExitCode);
 
+        /// <summary>
+        /// Whether this run is ending itself because it failed with nobody at the screen (<see cref="FailSetup"/>,
+        /// <see cref="FailRun"/>): the one quit of an unattended run that isn't asked "save before leaving?", as nobody
+        /// would answer (Bug Bash 2 BB112's runs). A quit somebody asks for (the menu, Alt+F4, the close box) never sets
+        /// it, whatever the run's surroundings, so the game played by hand always asks.
+        /// </summary>
+        public static bool Quitting { get; private set; }
+
         static bool Fail(string kind, string what, Exception e, int code)
         {
             if (e != null) Debug.LogException(e);
             if (!Active) return false;
             Debug.LogError($"[Unattended] {kind} ({what}): quitting with exit code {code}");
+            Quitting = true;
             Application.Quit(code);
             return true;
         }

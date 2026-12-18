@@ -8,7 +8,8 @@
 // pin in the middle), 8 cells a row, in SnowGunIconsView.CellOf's order:
 //   cell = symbol + 4 * light + 12 * alert + 24 * hovered     (symbol: stick, ground, fan on its carriage, fan on its tower;
 //                                                              light: green, yellow, red)
-//   then the three far dots (green, yellow, red).
+//   then the three far dots (green, yellow, red),
+//   then the three dots with a "!" badge (Bug Bash 2 BB123: Settings > Interface > Snow gun icons > Dots).
 // Rendered by headless Edge (tools/brand/edge.mjs); imported sRGB with alpha as transparency, no compression.
 // Re-run after changing a symbol or a number here: node tools/ui-parity/gun-icons.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -57,6 +58,15 @@ const pin = (symbol, light, alert, hovered) => {
 };
 const dot = (light) => `<circle r="${n(DOT / 2 + DOT_EDGE)}" fill="${DARK}" fill-opacity="0.92"/><circle r="${n(DOT / 2)}" fill="${light}"/>`;
 // 48 screen pixels about the pin's centre, at 2 texels a pixel.
+// A dot with the pin's "!" badge at its upper right, the badge small enough to leave the dot's colour showing.
+const DOT_BADGE_R = 3.4, DOT_BADGE_AT = 4.6;
+const dotAlert = (light) => {
+  const bx = DOT_BADGE_AT, by = -DOT_BADGE_AT, bh = DOT_BADGE_R * BANG, bw = bh * 0.3;
+  return dot(light) + `<circle cx="${n(bx)}" cy="${n(by)}" r="${n(DOT_BADGE_R + 0.9)}" fill="${DARK}"/>`
+    + `<circle cx="${n(bx)}" cy="${n(by)}" r="${n(DOT_BADGE_R)}" fill="${WHITE}"/>`
+    + `<rect x="${n(bx - bw / 2)}" y="${n(by - bh / 2)}" width="${n(bw)}" height="${n(bh * 0.62)}" rx="${n(bw / 2)}" fill="${ALERT}"/>`
+    + `<circle cx="${n(bx)}" cy="${n(by + bh / 2 - bw / 2)}" r="${n(bw / 2)}" fill="${ALERT}"/>`;
+};
 const svg = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${CELL}" height="${CELL}" `
   + `viewBox="${-SCREEN / 2} ${-SCREEN / 2} ${SCREEN} ${SCREEN}">${inner}</svg>`;
 
@@ -64,6 +74,7 @@ const cells = [];
 for (const hovered of [false, true]) for (const alert of [false, true]) for (const light of LIGHTS) for (const symbol of SYMBOLS)
   cells.push(svg(pin(symbol, light, alert, hovered)));
 for (const light of LIGHTS) cells.push(svg(dot(light)));
+for (const light of LIGHTS) cells.push(svg(dotAlert(light)));
 const rows = Math.ceil(cells.length / COLUMNS);
 
 const b = await launch();

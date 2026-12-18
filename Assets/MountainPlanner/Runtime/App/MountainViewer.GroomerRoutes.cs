@@ -62,7 +62,11 @@ namespace MountainPlanner.App
             var net = _trailSnowNet;
             var doc = Design?.Document;
             if (net == null || doc == null || _netGeometry == null || net.NodeCount == 0) return false;
-            if (ReferenceEquals(net, _grNet) && ReferenceEquals(doc, _grDoc) && ReferenceEquals(_netGeometry, _grGeometry)) return _grNodeAt.Length == net.NodeCount;
+            if (ReferenceEquals(net, _grNet) && UpkeepAside(doc, _grDoc) && ReferenceEquals(_netGeometry, _grGeometry))   // BB104, BB109
+            {
+                _grDoc = doc;
+                return _grNodeAt.Length == net.NodeCount;
+            }
             _grNet = net; _grDoc = doc; _grGeometry = _netGeometry;
             Array.Clear(_groomerRouteKey, 0, _groomerRouteKey.Length);
             Array.Clear(_groomerRoute, 0, _groomerRoute.Length);
@@ -89,8 +93,7 @@ namespace MountainPlanner.App
 
         static Trail TrailOfEdge(SimNetwork net, int e, DesignDocument doc)
         {
-            int k = net.EdgeTrail[e];
-            return k < 0 || k >= net.TrailIds.Length ? null : doc.FindTrail(new TrailId(net.TrailIds[k]));
+            return RunOfEdge(net, e, doc);   // BB126: an edge's line is its painted run's
         }
 
         int NearestGroomNode(Vector2 p)

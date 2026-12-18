@@ -625,6 +625,24 @@ echo        trail made with Edit run grooms and pushes every run it holds part o
 echo   Bug Bash 2, Grooming tab batch + the skip crash: BB65 BB66 BB71 BB73 BB99 BB103 (rebuilds the game)
 echo    188 The tests (.NET), then the game on copies of all your saves: the tab keeps the next 24 hours on a busy
 echo        night, the map's key says what the tab shows, and a skip with Auto guns in a thaw no longer crashes.
+echo   Bug Bash 2, snowmaking speed: BB104 (rebuilds the game)
+echo    189 The tests (.NET), then the game on copies of all your saves: placing snow guns, hydrants and water
+echo        lines no longer stutters on every click, on any resort.
+echo   Bug Bash 2, taking snowmaking apart: BB105 (rebuilds the game; includes 189's speed work)
+echo    193 The tests (.NET), then the game on copies of all your saves: every snowmaking card has Remove, the
+echo        Remove tool (X) takes guns, hydrants, lines and pump houses, and a double click places one gun.
+echo   Bug Bash 2, snappy menus, settings and pinned cards: BB109-BB113 (rebuilds the game; includes 189, 193)
+echo    196 The tests (.NET), then the game on copies of all your saves: drop-down menus stay open while the clock
+echo        runs, a grooming or snowmaking setting no longer freezes the game, and pump changes no longer hang.
+echo   Bug Bash 2, a snowmaking network you can read: BB123 and BB127 (rebuilds the game; includes 189, 193, 196)
+echo    197 The tests (.NET), then the game on copies of all your saves: Analysis, Snowmaking with its three maps
+echo        (Water flow, Water pressure, Friction loss), gun patches, flow and pressure under the pointer, why a
+echo        hydrant or gun has its pressure, snow guns as dots, and the Lifts row that hides only the map lines.
+echo   Bug Bash 2, grooming per trail: BB126 (rebuilds the game; includes 189, 193, 196, 197)
+echo    199 The tests (.NET), then the game on copies of all your saves: grooming, Push, tonight's orders, the snow
+echo        plan and mowing work per trail as you named it, not per painted run. A split-off trail can be pushed;
+echo        a trail joined from two runs is pushed top to bottom. Trail edits keep your trails where they are,
+echo        a removal leaves no sliver, and a save whose trails point at moved runs opens clean.
 echo.
 echo     Q  Quit
 echo.
@@ -834,6 +852,11 @@ if /i "%CHOICE%"=="185" goto bb2major
 if /i "%CHOICE%"=="186" goto bb36ground
 if /i "%CHOICE%"=="187" goto bb2groom
 if /i "%CHOICE%"=="188" goto bb2groomtab
+if /i "%CHOICE%"=="189" goto bb2snowspeed
+if /i "%CHOICE%"=="193" goto bb2snowedit
+if /i "%CHOICE%"=="196" goto bb2menus
+if /i "%CHOICE%"=="197" goto bb2readable
+if /i "%CHOICE%"=="199" goto bb2pertrail
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3604,6 +3627,249 @@ echo   4. Hover the budget line: if the drives between runs were too many to dra
 pause
 start "" "%GAME%" -data "%BB2GT%" -offline
 :bb2groomtabend
+pause
+goto menu
+
+:bb2snowspeed
+rem Bug Bash 2 BB104: placing snow guns lagged on every click (each one was treated as a change to the whole resort).
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): a snowmaking edit leaves every other part of the design the very same; the
+echo   quick checks give the whole checks' answers; one gun among 400 on a 500-hydrant network is placed in a
+echo   fraction of a millisecond; and the snowmaking tests.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "(FullyQualifiedName~SnowEditSpeed|FullyQualifiedName~SnowHydrant|FullyQualifiedName~SnowRoutes|FullyQualifiedName~SnowPlanTests|FullyQualifiedName~SimSnowmaking)&TestCategory!=Heavy" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+rem Copies of all your saves in the demo folder that lasts (as 188): games you save in a demo stay for the next one.
+set "BB2SS=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB2SS%"
+set /p PICK=<"%BB2SS%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2snowspeedend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with your snowmaking. Your own saves
+echo   stay untouched; what you save here stays for later demos. Then try:
+echo   1. Snowmaking, Snow gun, Do: Place. Click guns onto free hydrants as fast as you like, twenty or thirty
+echo      in a row. Each gun stands at once and the game keeps moving: no pause on the click, the skiers and the
+echo      trail names never blink, and the trails' snow keeps its detail. The very first gun after the game opens
+echo      still pauses a quarter second: that one is logged as BB106.
+echo   2. Do: Hydrant. Add hydrants along a water line the same way. Then Do: Fill hydrants and click the line.
+echo   3. Water line tool: lay a short line off an existing one. It takes the same quick path, but the timing
+echo      run only clicks hydrants and guns: say so if a line still pauses.
+echo   4. The numbers still follow: pick the Pipe pressure layer (or open a gun's card) and the pressures settle
+echo      about a second after your last click (it was two).
+echo   Measured on a copy of your newest save: the slowest frame after a gun click was 1,073 ms, now 14 ms
+echo   typical. The worst clicks are 20 to 22 ms, just over the 20 ms target (a still frame there is 9 ms):
+echo   say whether that reads as smooth to you.
+echo   Not in this one: taking parts out. That is demo 193 (BB105).
+pause
+start "" "%GAME%" -data "%BB2SS%" -offline
+:bb2snowspeedend
+pause
+goto menu
+
+:bb2snowedit
+rem Bug Bash 2 BB105: nothing in the snowmaking network could be taken out, and a double click stood two guns on one spot.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): a water line goes with or without its guns, a hydrant goes and its gun
+echo   stays unhooked, a line's end doesn't go alone, a new gun stands 6 ft clear of every other gun, and the
+echo   snowmaking tests.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "(FullyQualifiedName~SnowRemove|FullyQualifiedName~SnowEditSpeed|FullyQualifiedName~SnowHydrant|FullyQualifiedName~SnowRoutes)&TestCategory!=Heavy" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+rem Copies of all your saves in the demo folder that lasts (as 188): games you save in a demo stay for the next one.
+set "BB2SE=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB2SE%"
+set /p PICK=<"%BB2SE%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2snoweditend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with your snowmaking. Your own saves
+echo   stay untouched; what you save here stays for later demos. Then try:
+echo   1. A misclick. Snowmaking, Snow gun, Do: Place. Double-click beside a hydrant: one gun stands, and the
+echo      gun in hand shows red over it. Then press X (the Remove tool) and click that gun: it goes at once.
+echo   2. The Remove tool on other parts. Whatever is under the pointer lights red. A hydrant or an inline pump
+echo      goes on the click. A water line or a pump house is selected first: the window says what goes with
+echo      it, a second click or Enter removes it, Esc keeps it. "Guns too" (ticked) takes a line's guns with
+echo      it; unticked, they stay where they stand, unhooked. Ponds and dams work as before.
+echo   3. Close the tool (Esc) and press Ctrl+Z: the line comes back with its hydrants and guns, in one step.
+echo   4. The cards. With no tool, click a gun, a hydrant, a water line or a pump house: each card has Remove.
+echo      A line with guns has two buttons: "Remove, keep guns" and "Remove with N guns". Delete on the
+echo      keyboard does the first. A hydrant at a line's end has no Remove: its card says to remove the line.
+echo   5. Many guns at once. Snow gun, Do: Select, drag round some guns, then Remove.
+echo   Not in this one: moving a gun or a pump house, the hydrant-and-gun in one click, and Fill on the
+echo   pointer's side. Those come next (demo 194). Water lines and hydrants are removed, never moved.
+pause
+start "" "%GAME%" -data "%BB2SE%" -offline
+:bb2snoweditend
+pause
+goto menu
+
+:bb2menus
+rem Bug Bash 2 BB109 BB110 BB112 BB113 (owner, demoing 189 and 193 on 2026-12-15): menus closed by themselves while
+rem the clock ran, a grooming or snowmaking setting froze the game, and the water answer hung after a pump change.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): the same snowmaking network sent again takes its answer with it (the card
+echo   waited on "solving" for good), a grooming or snowmaking setting is known as one (nothing built or skied
+echo   is redone), the snowmaking tests, and the boosters: a pump on a loop is named with the valve that ends
+echo   it, only the guns that must stop are stopped, and only the pump over the pipe limit holds back.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "(FullyQualifiedName~SimSnowmakingTests|FullyQualifiedName~SnowEditSpeed|FullyQualifiedName~SnowRemove|FullyQualifiedName~SnowSolveTests)&TestCategory!=Heavy" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+rem Copies of all your saves in the demo folder that lasts (as 188): games you save in a demo stay for the next one.
+set "BB2MN=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB2MN%"
+set /p PICK=<"%BB2MN%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2menusend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with your snowmaking. Your own saves
+echo   stay untouched; what you save here stays for later demos. Then try:
+echo   1. Menus with the clock running (any speed). Click a built trail, More details: open Grooming, the
+echo      grooming priority, Make snow, the snow priority and the target, and leave each open for a few
+echo      seconds. Each stays open until you pick or click away. The figures on the card keep moving behind it.
+echo   2. The same in Analysis (Tab): Grooming and Snowmaking rows' menus, and a list's column menu.
+echo   3. Settings feel. On the card and in both tabs, change a grooming setting, a priority, a snow target and
+echo      Make snow a few times, paused and running. The game no longer freezes on the click (it was about a
+echo      second each time on your resort).
+echo   4. Pumps. With no tool, click an inline pump, Remove; then Ctrl+Z. Do the same with a pump house, and add
+echo      an inline pump with its tool. The cards' Water line reads "solving" for about two seconds, then the
+echo      answer; the lines get their colours back. It no longer stays on "solving".
+echo   5. Leaving. After one of the changes above, close the game with the window's X without saving: it must
+echo      still ask "Save before leaving?" (test runs now end without that question; the game you play never does).
+echo   6. One card at a time. Click a trail, then a lift: the trail's card closes (they used to stack). Open a
+echo      trail's card and click Pin in its head: it moves left of the column and stays while you click other
+echo      trails, lifts, guns or skiers. Pin a second one. A pinned card closes with its own X, with Esc while
+echo      the pointer is on it, or unpinned (Pinned) when the next card opens. Its menus and settings keep working.
+echo   7. Boosters. Click a booster that sits on a loop of lines (yours on Line 2 read "at its power limit"
+echo      with every gun off). Its card has a new Loop row naming the lines its water runs round, and a button
+echo      "Close valve on ..." for the one valve that ends the loop and cuts nothing off. Press it: Status goes
+echo      to "nothing past it is running" or "holding its setpoint" and Adds reads its full +300 psi. Ctrl+Z
+echo      opens the valve again. Check network lists the same as "Pump on a loop" with the same button, and
+echo      the Inline pump tool says so before you place a booster on a loop.
+echo   8. Guns short of pressure. Turn many guns on at once: only the guns that must stop are stopped (half of
+echo      the short ones went each round before, far more than needed), guns on a branch no pump can reach no
+echo      longer take other lines' guns with them, and a stopped gun says what it would have had with every
+echo      gun running. A pump over the pipe limit now holds back alone; the other pumps keep their pressure.
+echo   Not in this one: a pin on the other cards (snowmaking parts, ponds, buildings, skiers, groomers; they
+echo   close when another card opens, as before), moving guns and pump houses and the hydrant-and-gun in one
+echo   click (demo 194).
+pause
+start "" "%GAME%" -data "%BB2MN%" -offline
+:bb2menusend
+pause
+goto menu
+
+:bb2readable
+rem Bug Bash 2 BB123 (owner 2026-12-16): "very hard to see in game where water resources are actually going", "hover on
+rem the pipe map and it tells the user in the display readout the water flow and pressure in any pipe at any location",
+rem and a setting for snow gun icons as dots. Part 2 (the owner's mockup, gate passed 2026-12-16): Analysis, Snowmaking
+rem behaves like Network, with a Maps menu (Water flow, Water pressure, Friction loss), the Guns dropdown and the guns'
+rem patches. BB127 rides along: the Lifts row hides only the lifts' map lines and names.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, under a minute): the way water takes to a hydrant, and that the pump house, the boosters,
+echo   the climb and the friction on that way add up to the pressure there, with guns running and with none.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "(FullyQualifiedName~SnowTraceTests|FullyQualifiedName~SnowSolveTests)&TestCategory!=Heavy" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+rem Copies of all your saves in the demo folder that lasts (as 188): games you save in a demo stay for the next one.
+set "BB2RD=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB2RD%"
+set /p PICK=<"%BB2RD%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2readableend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with your snowmaking. Your own saves
+echo   stay untouched; what you save here stays for later demos. Then try:
+echo   1. Open Analysis, Snowmaking. The ground turns to Snow depth, the weather clears, every pipe and gun shows,
+echo      and each gun's patch lies on the ground as a dotted, shaded shape. In Layers the info rows and the Snow
+echo      guns and Snow pipes rows are greyed while the tab is open; Pipe pressure is gone from the list.
+echo   2. Maps, at the top of the tab: Water flow. Pipes shade from pale aqua to deep blue by how much water moves,
+echo      their width is the pipe size, and white arrows move the way the water goes. The legend shows the scale.
+echo      Each trail's name adds its guns and water ("7 guns - 406 gpm"), and lines and pumps add their gpm.
+echo   3. Maps: Water pressure. Light to dark blue is enough for every gun, yellow-orange only for fan guns, deep
+echo      orange for none, red and white stripes over the 1,000 psi pipe limit, grey dashes where no water reaches.
+echo   4. Maps: Friction loss. Pale lavender to deep plum by psi lost per 1,000 ft, Low, Medium, High, with the
+echo      arrows. Pick the map that is on again to turn it off.
+echo   5. Guns, in the legend: All Guns shows every gun running; Current Plan the guns as you set them. The Check
+echo      tool's switch is the same choice. With no gun running the legend says to try All Guns.
+echo   6. Under the pointer: move along a pipe without clicking. The line at the bottom reads that spot in short
+echo      words, for example 421 psi, Optimal, 406 gpm uphill, 12 psi lost per 1,000 ft, Medium; its colour chip
+echo      is the map's colour there. Hydrants, guns, boosters and pump houses read their own figures.
+echo   7. Click a gun high on the hill: Pressure and Gun needs, how many psi spare or short. Why this pressure adds it
+echo      up from the pump house; Show path lights the lines its water takes. A gun over the pipe limit has a "!".
+echo   8. Only snowmaking parts can be clicked while the tab is open. Close Analysis: your layers and weather are back.
+echo   9. Layers, Lifts off: the lifts' map lines and names go, the lifts, chairs and riders stay.
+echo  10. Gun dots: Esc, Settings, Interface, Snow gun icons: Dots or Pins, no restart.
+pause
+start "" "%GAME%" -data "%BB2RD%" -offline
+:bb2readableend
+pause
+goto menu
+
+:bb2pertrail
+rem Bug Bash 2 BB126 (owner 2026-12-16): "GROOMING SHOULD BE PER TRAIL, NOT PER ORIGINAL PAINTED RUN PLEASE". The
+rem simulation's trail is the player's trail (rule SN-38): network, snow layout, grooming, Push, orders, snow plan, mowing.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, about a minute): a resort of whole runs behaves byte for byte as before; a trail joined from two
+echo   runs is one trail from top to bottom; a trail keeps its state when an edit gives it a new id; and a trail split
+echo   off the bottom of a run takes a Push alone while the upper trail is left as it is. Then trail edits: random
+echo   edits a player can make (move ends, route, take out, cut, undo, redo) leave every trail holding what it
+echo   held and naming its ends as they are; a trail whose end moved away stays put through the next reshape.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~TrailUnitTests|FullyQualifiedName~TrailLineTests|FullyQualifiedName~TrailStretchCutTests|FullyQualifiedName~TrailEditPropertyTests" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+rem Copies of all your saves in the demo folder that lasts (as 188): games you save in a demo stay for the next one.
+set "BB2PT=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB2PT%"
+set /p PICK=<"%BB2PT%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2pertrailend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with your split and joined trails. Your
+echo   own saves stay untouched; what you save here stays for later demos. Then try:
+echo   1. Analysis, Grooming. One row per trail as you named it. A trail split off another (an Upper or a Lower)
+echo      has its own row with its own times; none of them reads "nothing in the next 24 h" just for being split.
+echo   2. Click a split-off trail, More details: Push is not greyed out. Choose Push, Medium. Only that trail closes
+echo      and goes into Push; the trail above or below it on the same painted run stays in Groom.
+echo   3. A trail joined from two painted runs: choose Push, High. It is accepted or refused once, for the whole
+echo      trail, and when it runs the snow is levelled from its top to its bottom, the middle too.
+echo   4. Set two trails that share a painted run to different grooming (one Every night, one Never). Next morning
+echo      the first is groomed and the second is not.
+echo   5. Edit sections: add a stretch to a trail in Push, or cut one in two. The trail that keeps its top keeps
+echo      its order, its Push and its settings; a trail the edit made new starts in Groom.
+echo   6. Snowmaking tab: each trail's guns, Make snow, Prio and Target are that trail's; a gun counts for the trail
+echo      it stands on, not for the whole painted run.
+echo   7. Hover a groomer at night: it names the trail it works, and it drives that trail from its top to its
+echo      bottom across the join.
+echo   Trail edits (BB126):
+echo   8. Your Larry's and OMotM: they look as before. Now Move ends or Repaint the run under one of them (Run 2
+echo      for Larry's): the trail keeps the stretch it had and ends where it ended; nothing runs on down the hill.
+echo   9. Pick a trail that uses part of a run and Remove it, leaving less than 100 ft of the run above or below:
+echo      that little piece goes too. The piece below, if longer, is "Lower" and the run's name.
+echo  10. Undo both: each comes back in one step, the trails as they were.
+pause
+start "" "%GAME%" -data "%BB2PT%" -offline
+:bb2pertrailend
 pause
 goto menu
 

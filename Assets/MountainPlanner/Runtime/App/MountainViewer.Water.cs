@@ -34,6 +34,8 @@ namespace MountainPlanner.App
         Presentation.Ponds.PondWater _pondWater;
         EarthworkSite _waterSite;
         DesignDocument _waterBuilding;
+        /// <summary>BB104: the ground the table stands for, and the one a build in flight was started on.</summary>
+        Domain.Edits.TerrainEdits _waterForTerrain, _waterBuildingTerrain;
         bool _waterSettled;
         object _waterArea;   // the area the above belong to: another area starts afresh
 
@@ -349,8 +351,11 @@ namespace MountainPlanner.App
                 var forDoc = _waterBuilding;
                 _waterBuild = null;
                 _waterBuilding = null;
-                if (built.Table != null && ReferenceEquals(forDoc, doc))
+                // BB104: a build for a design that differs from today's only in its snowmaking (a gun placed meanwhile), on
+                // the same ground, is today's water too.
+                if (built.Table != null && (ReferenceEquals(forDoc, doc) || ReferenceEquals(_waterBuildingTerrain, design.Terrain) && UpkeepAside(doc, forDoc)))
                 {
+                    _waterForTerrain = design.Terrain;
                     SetWaterTable(built.Table);
                     SetWaterSources(built.Sources ?? WaterSources.None);
                     ShowPonds(built.Bodies);
@@ -359,6 +364,9 @@ namespace MountainPlanner.App
                     return true;
                 }
             }
+            // BB104: the water reads the ponds, dams, lakes, streams and the ground: a design that differs only in its
+            // snowmaking, on the same ground, keeps its water (this was the whole earthwork and every catchment a click).
+            if (_waterSettled && !ReferenceEquals(doc, _waterFor) && ReferenceEquals(design.Terrain, _waterForTerrain) && UpkeepAside(doc, _waterFor)) _waterFor = doc;   // BB109: nor a trail's settings
             if (ReferenceEquals(doc, _waterFor)) return _waterSettled;
             if (doc.Ponds.Count == 0 && doc.Dams.Count == 0)
             {
@@ -370,10 +378,12 @@ namespace MountainPlanner.App
                 {
                     SetWaterSources(WaterSources.None);
                     _waterFor = doc;
+                    _waterForTerrain = design.Terrain;
                     return _waterSettled = true;
                 }
                 // WS-04: a lake source's catchment takes a flood over the area: off the main thread too.
                 _waterBuilding = doc;
+                _waterBuildingTerrain = design.Terrain;
                 _waterBuild = BuildLakeSources(_lakesOnly, doc, CatchmentsFor(), Simulation.Pacing.Default.MaxSources);
                 return _waterSettled;
             }
@@ -382,6 +392,7 @@ namespace MountainPlanner.App
             if (!host.Ready) return _waterSettled = false;
             var fold = host.Earthwork;
             _waterBuilding = doc;
+            _waterBuildingTerrain = design.Terrain;
             _waterSite = fold.Site;
             _waterBuild = BuildWater(fold, doc, design.Terrain, _lakesOnly, DamStreamWidths(doc), CatchmentsFor(), Simulation.Pacing.Default.MaxSources);
             return _waterSettled;
@@ -509,6 +520,7 @@ namespace MountainPlanner.App
             _osmLakeNames = null;
             _lakesOnly = null;
             _waterFor = null;
+            _waterForTerrain = _waterBuildingTerrain = null;
             _waterBuild = null;
             _waterBuilding = null;
             _waterSettled = false;

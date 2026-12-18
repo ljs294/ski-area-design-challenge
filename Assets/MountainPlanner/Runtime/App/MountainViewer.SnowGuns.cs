@@ -14,7 +14,9 @@ namespace MountainPlanner.App
     public sealed partial class MountainViewer
     {
         SnowGunsView _snowGunsView;
-        DesignDocument _snowGunsFor;
+        /// <summary>BB104: the gun list and the ground the models stand for (not the whole design: a trail edit moves no gun).</summary>
+        object _snowGunsFor;
+        long _snowGunsGround = -1;
         readonly List<SnowGunsView.Placement> _snowGunPlacements = new List<SnowGunsView.Placement>();
 
         void TickSnowGuns()
@@ -22,9 +24,11 @@ namespace MountainPlanner.App
             if (_resort == null) return;
             var doc = Design?.Document;
             if (doc == null) return;
-            if (!ReferenceEquals(doc, _snowGunsFor))
+            long ground = Design.TerrainRevision;
+            if (!ReferenceEquals(doc.Snow.Guns, _snowGunsFor) || ground != _snowGunsGround)
             {
-                _snowGunsFor = doc;
+                _snowGunsFor = doc.Snow.Guns;
+                _snowGunsGround = ground;
                 _snowGunPlacements.Clear();
                 foreach (var g in doc.Snow.Guns)
                     _snowGunPlacements.Add(new SnowGunsView.Placement

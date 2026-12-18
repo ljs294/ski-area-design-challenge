@@ -84,11 +84,12 @@ namespace MountainPlanner.App
             var layer = EnsureGroomerDots();
             if (layer == null) return;
             var doc = Design.Document;
-            if (!ReferenceEquals(doc, _groomPathsFor) || !ReferenceEquals(_netGeometry, _groomPathsGeometry))
+            if (!UpkeepAside(doc, _groomPathsFor) || !ReferenceEquals(_netGeometry, _groomPathsGeometry))   // BB104, BB109: a gun or a setting moves no path
             {
                 _groomPaths.Clear();
-                _groomPathsFor = doc; _groomPathsGeometry = _netGeometry;
+                _groomPathsGeometry = _netGeometry;
             }
+            _groomPathsFor = doc;
             FindDepot(doc, g.DepotLift);
             double now = (s.FaceMs - _sunClock.BehindMs) / 60_000.0;
             float night = Lighting != null ? SceneLighting.NightWeight((float)Lighting.CurrentLight.SunElevation) : 0;
@@ -175,20 +176,37 @@ namespace MountainPlanner.App
 
         GroomPath BuildGroomPath(ulong id)
         {
-            var trail = Design.Document.FindTrail(new TrailId(id));
-            if (trail == null) return null;
-            int length = _netGeometry.CentrelineLengthMm(trail);
+            // BB126: the simulation's trail is the player's trail, which may run over several painted runs.
+            var doc = Design.Document;
+            var unit = SimTrail(id);
+            var whole = unit == null ? doc.FindTrail(new TrailId(id)) : null;
+            if (unit == null && whole == null) return null;
+            int length = unit != null ? TrailUnits.LengthMm(unit) : _netGeometry.CentrelineLengthMm(whole);
             if (length <= 0) return null;
             int n = Math.Max(2, (int)Math.Ceiling(length / 1000f / GroomSampleMetres) + 1);
             var path = new GroomPath { At = new Vector2[n], Across = new Vector2[n], Half = new float[n] };
-            for (int i = 0; i < n; i++) path.At[i] = DesignFrame.ToLocal(_netGeometry.PointAlong(trail, (int)((long)length * i / (n - 1))));
-            var footprint = (_edits?.Earthwork?.DetailOf(id) as TrailBuild)?.Footprint;
+            var runAt = new ulong[n];
+            for (int i = 0; i < n; i++)
+            {
+                int along = (int)((long)length * i / (n - 1));
+                var trail = whole;
+                if (unit != null)
+                {
+                    var (run, at) = TrailUnits.RunAt(unit, along);
+                    trail = doc.FindTrail(run);
+                    along = at;
+                }
+                if (trail == null) return null;
+                runAt[i] = trail.Id.Value;
+                path.At[i] = DesignFrame.ToLocal(_netGeometry.PointAlong(trail, along));
+            }
             double halfSum = 0;
             for (int i = 0; i < n; i++)
             {
                 var d = path.At[Math.Min(n - 1, i + 1)] - path.At[Math.Max(0, i - 1)];
                 path.Across[i] = d.sqrMagnitude > 1e-6f ? new Vector2(-d.y, d.x).normalized : Vector2.right;
                 float half = 4f;
+                var footprint = (_edits?.Earthwork?.DetailOf(runAt[i]) as TrailBuild)?.Footprint;
                 if (footprint != null)
                 {
                     footprint.Lattice.CellAt(footprint.OriginX + path.At[i].x, footprint.OriginY + path.At[i].y, out int c, out int r);
@@ -206,7 +224,7 @@ namespace MountainPlanner.App
         /// per document and depot).</summary>
         void FindDepot(DesignDocument doc, ulong depotLift)
         {
-            if (ReferenceEquals(doc, _depotFor) && depotLift == _depotLift) return;
+            if (UpkeepAside(doc, _depotFor) && depotLift == _depotLift) { _depotFor = doc; return; }   // BB104, BB109
             _depotFor = doc;
             _depotLift = depotLift;
             _depotKnown = false;
@@ -313,7 +331,7 @@ namespace MountainPlanner.App
         {
             var s = _simNow;
             if (k < 0 || s == null || k >= s.TrailCount) return "the depot";
-            return Design?.Document?.FindTrail(new TrailId(s.TrailIds[k]))?.Name ?? "a trail";
+            return SimTrailName(s.TrailIds[k]) ?? "a trail";
         }
 
         void ShowGroomerTip(string text, Vector3 screen)

@@ -173,6 +173,79 @@ namespace MountainPlanner.Tests
             finally { states.Dispose(); }
         }
 
+        /// <summary>
+        /// Bug Bash 2 BB104: a new layout (a snow gun's landing patch adds squares) takes over the atlas. The tiles both
+        /// layouts list draw on exactly as they did, with no tile staged yet (before, every tile went back to the 8 m snow
+        /// until the worker had staged them all again); a tile only the new one lists draws once it comes in.
+        /// </summary>
+        [Test]
+        public void BB104_ANewLayoutKeepsTheTilesItSharesDrawing()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("needs a graphics device (not -nographics)");
+            var states = Painted(out _, out var layout);
+            try
+            {
+                var atlas = states.Fine;
+                // The same run leaning 20 m west at its north end: its own column of 64 m tiles, and a few of the column west
+                // of it up north (the whale's spot, on the centre line at z = 0, is the run's as before).
+                var wider = TrailSnowWorldTests.Layout(TrailSnowWorldTests.Run(11, 150_000, neverGroom: false, dx: 20_000));
+                Assert.That(wider.FineMetres, Is.EqualTo(layout.FineMetres), "the test's layouts: the same fine size");
+                var widerTiles = new FineTiles(wider);
+                int firstCount = atlas.Tiles.Count;
+                Assert.That(widerTiles.Count, Is.GreaterThan(firstCount).And.LessThanOrEqualTo(atlas.Places), "the test's layouts: a few more tiles, within the atlas's places");
+                const float newX = 124, newZ = 300;   // in the west column, on the leaning run only
+                Assert.That(atlas.StateAt(newX, newZ).Type, Is.EqualTo(-1), "no fine snow west of the straight run");
+
+                var before = Draw(2, WhaleX - 24, WhaleZ - 24, 48);
+                int slotsBefore = atlas.Version;
+                Assert.That(atlas.Bind(wider), Is.True);
+                Assert.That(atlas.LayoutHash, Is.EqualTo(wider.Hash()));
+                Assert.That(atlas.SlotsWaiting, Is.Zero, "nothing staged for it yet");
+                Assert.That(atlas.Version, Is.EqualTo(slotsBefore), "and nothing went up");
+                var after = Draw(2, WhaleX - 24, WhaleZ - 24, 48);
+                float moved = 0, top = 0;
+                for (int k = 0; k < before.Length; k++)
+                {
+                    moved = Mathf.Max(moved, Mathf.Abs(after[k].r - before[k].r));
+                    top = Mathf.Max(top, after[k].r);
+                }
+                Assert.That(top, Is.GreaterThan(Pacing.Default.WhaleMaxMm / 1000f - 0.3048f), "the whale still draws");
+                Assert.That(moved, Is.LessThan(1e-4f), "exactly as it did");
+                Assert.That(atlas.StateAt(WhaleX, WhaleZ).Type, Is.EqualTo((int)SnowType.MM), "and the cursor still reads it");
+                Assert.That(atlas.StateAt(newX, newZ).Type, Is.EqualTo(-1), "the new column waits for its tiles");
+
+                // The worker's tiles for the new layout: every one staged again, the new column with them.
+                var w = TrailSnowWorldTests.World(600, wider);
+                w.JoinSnow();
+                var fine = new FineStagingRing(w.FineTiles.Count + 1);
+                int staged = 0;
+                for (int k = 0; k < 1000 && staged < w.FineTiles.Count; k++) staged += w.StageFine(fine);
+                for (long t = 0; t < fine.Written; t++)
+                {
+                    fine.Read(t, out int listed, out int size, out ulong hash, out int offset, out ushort[] depth, out byte[] state);
+                    atlas.Take(listed, size, hash, depth, state, offset);
+                }
+                fine.Release(fine.Written);
+                for (int f = 0; f < 400 && atlas.SlotsWaiting > 0; f++) states.Sync();
+                states.Sync();
+                Assert.That(atlas.SlotsWaiting, Is.Zero, "every slot of the new layout went up");
+                Assert.That(atlas.StateAt(newX, newZ).Type, Is.Not.EqualTo(-1), "the new column holds fine snow");
+                // Across the two columns' seam up north, old tiles and new, against the cursor.
+                var lift = Draw(2, newX - 24, newZ - 24, 48);
+                var where = Draw(3, newX - 24, newZ - 24, 48);
+                float worst = 0;
+                for (int k = 0; k < lift.Length; k++)
+                {
+                    float cpu = SnowCursor.Undrawn(states, Ring, where[k].r, where[k].g, out _);
+                    worst = Mathf.Max(worst, Mathf.Abs(lift[k].r - cpu) / (1 + cpu));
+                }
+                Assert.That(worst, Is.LessThan(0.01f), "the GPU's lift is the cursor's across both columns, within 1 cm per metre");
+                Say($"[carry] {firstCount} tiles kept their places, {atlas.Tiles.Count - firstCount} new; the whale moved {moved * 1000:F3} mm across the bind; " +
+                    $"GPU against C# after the new tiles: {worst * 100:F2} cm per (1 m + lift)");
+            }
+            finally { states.Dispose(); }
+        }
+
         /// <summary>The probe's look (pass 4) at one point: tint r and b, the shine's gloss, track depth.</summary>
         static Color LookAt(float x, float z)
         {

@@ -27,13 +27,11 @@ namespace MountainPlanner.UI
         internal static readonly string[] MakeNames = { "Make snow", "No snowmaking" };
         internal static readonly string[] SnowPriorityNames = { "Priority 1 · first", "Priority 2", "Priority 3", "Priority 4", "Priority 5 · last" };
 
-        VisualElement _trailCardSnowmaking;
-        readonly List<ToolDropdown> _trailCardSnowMenus = new List<ToolDropdown>();
 
         /// <summary>The target menu's lines; the last is SM-02 v6's "No target · keep making snow".</summary>
         internal static string[] TargetNames() => SnowTabModel.TargetNames();
 
-        void FillTrailSnowmaking(TrailRow t)
+        void FillTrailSnowmaking(TrailRow t, bool hold = false)
         {
             if (_trailCardSnowmaking == null)
             {
@@ -42,13 +40,26 @@ namespace MountainPlanner.UI
                 var after = (VisualElement)_trailCardGroom ?? _trailCardSnowKv;
                 _trailCard.Insert(_trailCard.IndexOf(after) + 1, _trailCardSnowmaking);
             }
+            var s = t.Built ? TrailSnowmakingOf?.Invoke(t.Id) : null;
+            _trailCardSnowmaking.EnableInClassList("hidden", !s.HasValue || !_trailCardMoreOpen);
+            ulong id = t.Id;
+            string reset = s.HasValue ? TrailSnowmakingResetLine?.Invoke(id) : null;
+            string lineText = s.HasValue ? TrailSnowmakingLine?.Invoke(id) ?? "No guns on this trail yet" : "";
+            // BB110: the menus are built again only when what they show has changed, and never under an open menu.
+            string sig = !s.HasValue ? "" : $"{id}|{s.Value.Make}|{s.Value.Priority}|{s.Value.TargetIn}|{reset != null}";
+            if (sig == _trailCardSnowSig || hold)
+            {
+                if (sig != _trailCardSnowSig) _trailCardHeld = true;
+                if (_trailCardSnowLine != null) _trailCardSnowLine.text = lineText;
+                if (_trailCardSnowReset != null && reset != null) _trailCardSnowReset.text = reset;
+                return;
+            }
+            _trailCardSnowSig = sig;
             foreach (var d in _trailCardSnowMenus) d.Close();
             _trailCardSnowMenus.Clear();
             _trailCardSnowmaking.Clear();
-            var s = t.Built ? TrailSnowmakingOf?.Invoke(t.Id) : null;
-            _trailCardSnowmaking.EnableInClassList("hidden", !s.HasValue || !_trailCardMoreOpen);
+            _trailCardSnowLine = _trailCardSnowReset = null;
             if (!s.HasValue) return;
-            ulong id = t.Id;
             var row = new VisualElement();
             row.AddToClassList("lift-sched__row");
             // Task 4.16 commit 3: the generic snowflake before the key (owner 2026-12-06).
@@ -59,7 +70,7 @@ namespace MountainPlanner.UI
             k.Add(new HudIcon("s-snowflake"));
             k.Add(new Label("Snow guns"));
             row.Add(k);
-            var make = new ToolDropdown("trail-card-snow-make", _root.Q("hud"), false, i => ChooseSnowmaking(id, i == 0, null, null));
+            var make = HudMenu("trail-card-snow-make", false, i => ChooseSnowmaking(id, i == 0, null, null));
             make.Set(MakeNames, s.Value.Make ? 0 : 1);
             AddSnowMenu(row, make);
             _trailCardSnowmaking.Add(row);
@@ -71,22 +82,22 @@ namespace MountainPlanner.UI
             gap.AddToClassList("gr-card__k");
             gap.AddToClassList("snow-k");
             row.Add(gap);
-            var pri = new ToolDropdown("trail-card-snow-prio", _root.Q("hud"), false, i => ChooseSnowmaking(id, null, (byte)(i + 1), null));
+            var pri = HudMenu("trail-card-snow-prio", false, i => ChooseSnowmaking(id, null, (byte)(i + 1), null));
             pri.Set(SnowPriorityNames, Math.Max(0, Math.Min(4, s.Value.Priority - 1)));
             AddSnowMenu(row, pri);
-            var target = new ToolDropdown("trail-card-snow-target", _root.Q("hud"), false, i => ChooseSnowmaking(id, null, null, TrailSnowmaking.Targets[i]));
+            var target = HudMenu("trail-card-snow-target", false, i => ChooseSnowmaking(id, null, null, TrailSnowmaking.Targets[i]));
             target.Set(TargetNames(), Math.Max(0, Array.IndexOf(TrailSnowmaking.Targets, s.Value.TargetIn)));
             AddSnowMenu(row, target);
             _trailCardSnowmaking.Add(row);
-            if (TrailSnowmakingResetLine?.Invoke(id) is string reset)
+            if (reset != null)
             {
-                var warn = new Label(reset) { name = "trail-card-snowmaking-reset" };
-                warn.AddToClassList("lift-sched__hint");
-                _trailCardSnowmaking.Add(warn);
+                _trailCardSnowReset = new Label(reset) { name = "trail-card-snowmaking-reset" };
+                _trailCardSnowReset.AddToClassList("lift-sched__hint");
+                _trailCardSnowmaking.Add(_trailCardSnowReset);
             }
-            var line = new Label(TrailSnowmakingLine?.Invoke(id) ?? "No guns on this trail yet") { name = "trail-card-snowmaking-line" };
-            line.AddToClassList("lift-sched__hint");
-            _trailCardSnowmaking.Add(line);
+            _trailCardSnowLine = new Label(lineText) { name = "trail-card-snowmaking-line" };
+            _trailCardSnowLine.AddToClassList("lift-sched__hint");
+            _trailCardSnowmaking.Add(_trailCardSnowLine);
         }
 
         void AddSnowMenu(VisualElement row, ToolDropdown d)

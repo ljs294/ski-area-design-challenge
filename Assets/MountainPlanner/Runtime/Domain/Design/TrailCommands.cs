@@ -434,7 +434,7 @@ namespace MountainPlanner.Domain.Design
                 }
                 var lowerId = mint.Trail();
                 created.Add(lowerId.Value);
-                next = next.PutTrail(new Trail(lowerId, SplitTrail.DefaultLowerName(t.Name), t.Stage, t.Settings, rc.Lower.Shape, rc.Lower.Head, t.Tail,
+                next = next.PutTrail(new Trail(lowerId, TrailLines.BreakNames(t.Name, 2)[1], t.Stage, t.Settings, rc.Lower.Shape, rc.Lower.Head, t.Tail,
                                                null, t.Switch, t.Grooming, t.Mowing, t.Snowmaking));
                 Shift(lines, t.Id, lowerId, rc.LowerFromMm, keepAbove: true);
                 for (int i = 0; i < cuts.Count; i++)

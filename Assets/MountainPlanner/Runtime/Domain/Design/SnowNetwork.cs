@@ -413,13 +413,24 @@ namespace MountainPlanner.Domain.Design
             return list;
         }
 
-        /// <summary>The gun on a hydrant, or null.</summary>
+        /// <summary>The gun on a hydrant, or null (the first in ID order, should a broken network hold two).</summary>
         public SnowGun GunOn(SnowId hydrant)
         {
             if (hydrant.IsNone) return null;
-            foreach (var g in _guns) if (g.Hydrant == hydrant) return g;
-            return null;
+            // BB104: looked up, not scanned: placing asks this of every hydrant, every frame. Built on first use and kept
+            // with this network, which never changes (a benign race: every thread builds the same).
+            var by = _gunOn;
+            if (by == null)
+            {
+                by = new Dictionary<ulong, SnowGun>(_guns.Length);
+                foreach (var g in _guns)
+                    if (!g.Hydrant.IsNone && !by.ContainsKey(g.Hydrant.Value)) by.Add(g.Hydrant.Value, g);
+                _gunOn = by;
+            }
+            return by.TryGetValue(hydrant.Value, out var gun) ? gun : null;
         }
+
+        Dictionary<ulong, SnowGun> _gunOn;
 
         /// <summary>The next free label number for a node kind (H1, H2, …; numbers are never reused while the node stands).</summary>
         public int NextLabel(SnowNodeKind kind)

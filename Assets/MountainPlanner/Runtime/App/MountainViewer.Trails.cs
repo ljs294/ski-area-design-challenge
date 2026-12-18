@@ -24,6 +24,10 @@ namespace MountainPlanner.App
         double _lastSectionsMs;
         MountainPlanner.UI.LandmarkLabelOverlay _trailLabels;
         readonly List<(string Name, MapLabelSpot[] Spots, double Length)> _trailLabelSpots = new List<(string, MapLabelSpot[], double)>();
+        // Bug Bash 2 BB123 part 2: each trail label's runs (in the labels' order), for the Water flow map's figures.
+        readonly List<HashSet<ulong>> _trailLabelPieces = new List<HashSet<ulong>>();
+        readonly List<HashSet<ulong>> _trailLabelOrderPieces = new List<HashSet<ulong>>();
+        int _trailLabelsVersion;
         readonly List<(string Name, MapLabelSpot[] Spots)> _trailLabelOrder = new List<(string, MapLabelSpot[])>();
 
         /// <summary>The Trails map layer (task 08, TL6), once the ground's session is up.</summary>

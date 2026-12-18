@@ -82,6 +82,12 @@ namespace MountainPlanner.Domain.Snow
         public bool[] TrailGroomed { get; private set; }
         /// <summary>Per trail: its stable id (<see cref="TrailSnowInput.Id"/>).</summary>
         public ulong[] TrailId { get; private set; }
+        /// <summary>BB126: per trail, the painted run that makes up most of it (its own id for a whole run). Not in
+        /// <see cref="Hash"/>. A trail that changed its id through an edit, or a night saved before trails had their own
+        /// ids, is matched to its old state by this.</summary>
+        public ulong[] TrailMainRun { get; private set; }
+        /// <summary>BB126: per trail, the painted run it starts on (its own id for a whole run). Not in <see cref="Hash"/>.</summary>
+        public ulong[] TrailHeadRun { get; private set; }
         /// <summary>Per trail: graded (<see cref="TrailSnowInput.Graded"/>).</summary>
         public bool[] TrailGraded { get; private set; }
         /// <summary>Per trail: its mean width, mm (<see cref="TrailSnowInput.WidthMm"/>; task 4.08 B2a, SN-17 v3's width share).
@@ -217,6 +223,7 @@ namespace MountainPlanner.Domain.Snow
                 L.TrailGroomed[t] = !trails[t].NeverGroom; L.TrailId[t] = trails[t].Id; L.TrailGraded[t] = trails[t].Graded;
                 L.TrailWidthMm[t] = trails[t].WidthMm;
             }
+            L.TrailMainRun = L.TrailId; L.TrailHeadRun = L.TrailId;
             for (int i = 0; i < total; i++) { L.Owner[i] = -1; L.Edge[i] = -1; }
 
             // 3. Each trail's segments: lengths and where each starts along the line.
@@ -268,6 +275,71 @@ namespace MountainPlanner.Domain.Snow
                 }
             }
             return L;
+        }
+
+        /// <summary>
+        /// BB126 (grooming per trail): the same field with its cells handed to the player's trails. This layout was built
+        /// over the painted runs; each cell goes to the trail its network edge belongs to (<paramref name="edgeUnit"/>,
+        /// an index into the new trails, −1 for none) and its distance along becomes the trail's, by
+        /// <paramref name="edgeShiftMm"/> (where the edge starts along the trail less where it starts along the run).
+        /// The geometry (blocks, lanes, offsets, directions, edges) is shared, not copied.
+        /// </summary>
+        public TrailSnowLayout ByUnits(ulong[] unitId, ulong[] mainRun, ulong[] headRun, bool[] neverGroom, bool[] graded, int[] widthMm,
+                                       int[] edgeUnit, int[] edgeShiftMm, ulong networkHash)
+        {
+            int n = unitId.Length;
+            if (n > short.MaxValue) throw new ArgumentException("Too many trails.");
+            var L = new TrailSnowLayout
+            {
+                GridWidth = GridWidth, GridHeight = GridHeight, OriginXMm = OriginXMm, OriginYMm = OriginYMm,
+                NetworkHash = networkHash, Trails = n, FineMetres = FineMetres, PerSide = PerSide, OverCap = OverCap,
+                BlockCell = BlockCell, Lane = Lane, Edge = Edge, LateralMm = LateralMm, DirX = DirX, DirY = DirY,
+                Owner = new short[Owner.Length], AlongMm = new int[Owner.Length],
+                TrailCells = new int[n], TrailGroomed = new bool[n], TrailId = (ulong[])unitId.Clone(), TrailMainRun = (ulong[])mainRun.Clone(), TrailHeadRun = (ulong[])headRun.Clone(),
+                TrailGraded = (bool[])graded.Clone(), TrailWidthMm = (int[])widthMm.Clone(),
+            };
+            for (int t = 0; t < n; t++) L.TrailGroomed[t] = !neverGroom[t];
+            for (int f = 0; f < Owner.Length; f++)
+            {
+                int e = Edge[f];
+                int u = Owner[f] >= 0 && e >= 0 && e < edgeUnit.Length ? edgeUnit[e] : -1;
+                if (u < 0) { L.Owner[f] = -1; continue; }
+                L.Owner[f] = (short)u;
+                L.AlongMm[f] = (int)Math.Max(0, Math.Min(int.MaxValue, (long)AlongMm[f] + edgeShiftMm[e]));
+                L.TrailCells[u]++;
+            }
+            return L;
+        }
+
+        /// <summary>
+        /// BB126: where each old per-trail row goes in this layout (−1: its trail is gone). By id first. A row left over
+        /// then goes to a trail left over that starts on the same painted run, then to one mostly made of the same run,
+        /// so an edit that gives a trail a new id (a join, a trail shaped or unshaped) keeps its state. The old rows'
+        /// runs may be null or stale (a saved night): the old ids then stand in, which is right for a night saved when
+        /// runs were the trails.
+        /// </summary>
+        public int[] RowsFrom(ulong[] oldIds, ulong[] oldHead, ulong[] oldMain)
+        {
+            var map = new int[oldIds.Length];
+            var taken = new bool[Trails];
+            for (int o = 0; o < oldIds.Length; o++)
+            {
+                map[o] = Array.IndexOf(TrailId, oldIds[o]);
+                if (map[o] >= 0) taken[map[o]] = true;
+            }
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var was = pass == 0 ? oldHead : oldMain;
+                var now = pass == 0 ? TrailHeadRun : TrailMainRun;
+                for (int o = 0; o < oldIds.Length; o++)
+                {
+                    if (map[o] >= 0) continue;
+                    ulong run = was != null && was.Length == oldIds.Length ? was[o] : oldIds[o];
+                    for (int t = 0; t < Trails; t++)
+                        if (!taken[t] && (now[t] == run || now[t] == oldIds[o])) { map[o] = t; taken[t] = true; break; }
+                }
+            }
+            return map;
         }
 
         /// <summary>The lane of a signed offset from the centreline (mm, positive to the left): 0 at the left edge, 7 at the right.</summary>

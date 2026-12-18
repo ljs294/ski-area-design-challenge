@@ -41,10 +41,25 @@ namespace MountainPlanner.App
             c.LiveSnow = () => _simNow?.Snowmaking;
             c.LiveSnowCheck = () => _simNow?.SnowCheck;
             c.SnowPending = () => _snowCompile != null || (_simNow?.SnowSolvePending ?? false) || !_simSnowNetSent;
-            c.SetSnowCheck = SetSnowCheck;
+            c.SetSnowCheck = SetSnowAllGuns;   // BB123 part 2: the one Guns choice (the tab's legend shares it)
+            c.SnowAllGuns = () => _snowAllGuns;
             c.SourceNear = SnowSourceNear;
             c.ShowSnow = ShowSnowPieces;
+            c.ShowSnowGoing = ids => { ShowSnowPieces(ids, null); _snowView?.Light(_snowLit, going: true); };
+            c.SnowUnderPointer = SnowUnderPointer;   // BB105
             c.OffTrailUnderGun = OffTrailUnderGun;   // task 4.16 commit 3 (SM-02 v5)
+        }
+
+        /// <summary>BB105: the part the Remove tool's pointer is on, picked as the cards pick (<see cref="SnowUnder"/>).</summary>
+        SnowId SnowUnderPointer()
+        {
+            if (_toolScripted) return _scriptedSnowUnder;
+            var cam = Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null;
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            var net = Design?.Document?.Snow;
+            if (cam == null || mouse == null || net == null || net.IsEmpty) return SnowId.None;
+            Vector2 pos = mouse.position.ReadValue();
+            return PointerOverUi(pos) ? SnowId.None : SnowUnder(cam, pos, net, out _);
         }
 
         bool DesignHasSnow => Design?.Document?.Snow is SnowNetwork n && !n.IsEmpty;
@@ -157,6 +172,7 @@ namespace MountainPlanner.App
             _simSnowNetCleared = true;
             _snowNetFor = null;
             _snowCheckOn = false;   // a new worker starts with the check off; the Check tool turns it on again
+            ResetSnowMaps();        // BB123 part 2: and a loaded game on Current Plan
         }
 
         void SetSnowCheck(bool on)

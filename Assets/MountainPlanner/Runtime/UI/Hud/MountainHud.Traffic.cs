@@ -97,6 +97,17 @@ namespace MountainPlanner.UI
             _readoutTail.EnableInClassList("hidden", true);
         }
 
+        /// <summary>
+        /// Bug Bash 2 BB123: the snowmaking part under the pointer on the same line (a swatch, the part's name in bold, its
+        /// flow and pressure). The info readout hides the line when its own layer has nothing to say, so a line that should
+        /// show is written again when it finds itself hidden. Key 0 hides it.
+        /// </summary>
+        public void SetSnowReadout(long key, Color swatch, string name, string figures)
+        {
+            if (key != 0 && key == _shownTraffic && _readout.ClassListContains("hidden")) _shownTraffic = long.MinValue;
+            SetTrafficReadout(key, swatch, name, figures);
+        }
+
         /// <summary>Traffic is off: the next Traffic readout writes its line again.</summary>
         public void ClearTrafficReadout() { _shownTraffic = long.MinValue; _shownInfo = long.MinValue; }
     }

@@ -12,13 +12,14 @@ namespace MountainPlanner.Presentation.Snowmaking
     /// and outlets as rings on the water, a dashed hose from each gun to its hydrant (task 4.16 commit 3: the guns' own marks are
     /// their status pins, <see cref="SnowGunIconsView"/>).
     /// <para>
-    /// The Pipe pressure layer colours every pipe by the pressure along it on one fixed scale for every network (plan: an
-    /// absolute ramp anchored at 200 psi, so colours compare between edits): under 200 warm (red to orange), 200–800 cool
-    /// (pale to deep blue), 800–1,000 amber, over the 1,000 psi class red. A result older than the last edit shows greyed.
+    /// Bug Bash 2 BB123 part 2: Analysis › Snowmaking's three maps colour every pipe along its length (<see cref="SnowMapColours"/>):
+    /// Water flow (how much water, arrows the way it goes), Water pressure (hatching over the pipe limit), Friction loss (with
+    /// the arrows); a pipe no water reaches is grey and dashed; the guns' patches lie under the pipes. A result older than the
+    /// last edit shows greyed.
     /// </para>
     /// <para>
-    /// One mesh, coloured per vertex, its widths in screen pixels (the Network view's shader, drawn over the ground and
-    /// through the snow on it): rebuilt only when the camera moves or the network changes, into pooled lists (nothing
+    /// One mesh, coloured per vertex, its widths in screen pixels (SnowFlowLine, the Network view's shader with the maps'
+    /// patterns, drawn over the ground and through the snow on it): rebuilt only when the camera moves or the network changes, into pooled lists (nothing
     /// allocated per frame).
     /// </para>
     /// <para>
@@ -30,7 +31,8 @@ namespace MountainPlanner.Presentation.Snowmaking
     /// </summary>
     public sealed class SnowNetworkView : IDisposable
     {
-        public const string ShaderResource = "MountainPlannerDesign/NetworkLine";
+        /// <summary>BB123 part 2: NetworkLine's rules plus the maps' patterns (arrows, hatching, dashes) worked out in the shader.</summary>
+        public const string ShaderResource = "MountainPlannerDesign/SnowFlowLine";
         /// <summary>Sight tests a frame, and the most points tested along one pipe (the rest take the nearest one's answer).</summary>
         public const int SightsAFrame = 64, SitesAPipe = 12;
 
@@ -46,12 +48,16 @@ namespace MountainPlanner.Presentation.Snowmaking
             Short,
         }
 
-        /// <summary>A pipe: its route draped (local metres) and the pressure at each point, psi (NaN: not solved).</summary>
+        /// <summary>A pipe: its route draped (local metres) and, for the map that is on (BB123 part 2), at each point the
+        /// pressure (psi), the flow along the route (gpm, negative against it) or the friction loss (psi per 1,000 ft, already
+        /// raised for fast water); NaN where no water reaches. Null when its map is off.</summary>
         public struct Pipe
         {
             public ulong Id;
             public Vector3[] Points;
             public float[] Psi;
+            public float[] Gpm;
+            public float[] Loss;
             public int DiameterIn;
         }
 
@@ -70,8 +76,15 @@ namespace MountainPlanner.Presentation.Snowmaking
 
         // The mockup's colours (sRGB; turned linear for the vertices).
         static readonly Color Water = Hex(0x4f9be0), Edge = new Color(10 / 255f, 22 / 255f, 34 / 255f, 0.9f), White = Color.white;
-        static readonly Color Red = Hex(0xe0483a), Amber = Hex(0xf0b43c), Idle = Hex(0x8b9298), Ink = Hex(0x1b2127);
+        static readonly Color Ink = Hex(0x1b2127);
         static readonly Color Lit = new Color(1, 1, 1, 0.38f);
+        /// <summary>How much of a line off a lit path still shows.</summary>
+        const float OffPath = 0.25f;
+        static readonly Color Going = new Color(0xe0 / 255f, 0x48 / 255f, 0x3a / 255f, 0.8f);   // the Remove tool's light (BB105)
+        Color _litInk = Lit;
+        bool _spotOn;
+        Vector3 _spot;
+        readonly HashSet<ulong> _path = new HashSet<ulong>();
 
         readonly GameObject _root;
         readonly Mesh _mesh;
@@ -79,11 +92,16 @@ namespace MountainPlanner.Presentation.Snowmaking
         readonly List<Vector3> _vertices = new List<Vector3>(16384);
         readonly List<Color32> _colours = new List<Color32>(16384);
         readonly List<int> _triangles = new List<int>(32768);
+        // Per vertex (BB123 part 2): along the line in screen pixels, side -1..1, half width in pixels, pattern (the shader's).
+        readonly List<Vector4> _track = new List<Vector4>(16384);
+        const float Arrows = 1, Hatch = 2, Dashes = 3;
         readonly HashSet<ulong> _lit = new HashSet<ulong>();
 
         Pipe[] _pipes = Array.Empty<Pipe>();
         Mark[] _marks = Array.Empty<Mark>();
-        bool _pressure, _stale, _dirty = true, _visible, _occlude = true;
+        SnowMap _map;
+        bool _stale, _dirty = true, _visible, _occlude = true, _plumesOn;
+        Vector3[][] _plumes = Array.Empty<Vector3[]>();
         // The sight tests' sites: each pipe's (from _pipeSite[i], _pipeSites[i] of them), then one a mark.
         Vector3[] _sites = Array.Empty<Vector3>();
         bool[] _unseen = Array.Empty<bool>();
@@ -122,6 +140,7 @@ namespace MountainPlanner.Presentation.Snowmaking
                 if (_occlude == value) return;
                 _occlude = value;
                 _dirty = true;
+                _lookAgain = true;
             }
         }
 
@@ -137,11 +156,55 @@ namespace MountainPlanner.Presentation.Snowmaking
             }
         }
 
-        /// <summary>The Pipe pressure info layer: pipes by pressure on the fixed ramp instead of their own blue.</summary>
-        public bool Pressure
+        /// <summary>BB123 part 2: the map Analysis › Snowmaking has on (none: every pipe in its own blue).</summary>
+        public SnowMap Map
         {
-            get => _pressure;
-            set { if (_pressure != value) { _pressure = value; _dirty = true; } }
+            get => _map;
+            set { if (_map != value) { _map = value; _dirty = true; } }
+        }
+
+        /// <summary>BB123 part 2 (owner 2026-12-16): each gun's landing patch on the ground, a dotted outline over black shading,
+        /// under the pipes; shown while Analysis › Snowmaking is open.</summary>
+        public bool PlumesOn
+        {
+            get => _plumesOn;
+            set { if (_plumesOn != value) { _plumesOn = value; _dirty = true; } }
+        }
+
+        /// <summary>The guns' patches (each an outline on the ground, local metres), set when the guns change.</summary>
+        public void SetPlumes(Vector3[][] outlines)
+        {
+            _plumes = outlines ?? Array.Empty<Vector3[]>();
+            if (_plumesOn) _dirty = true;
+        }
+
+        public int PlumeCount => _plumes.Length;
+
+        /// <summary>
+        /// Bug Bash 2 BB123, a card's Show path: the lines water takes to the card's part stand out (a white casing) and
+        /// every other line fades back. Null or empty: every line as usual.
+        /// </summary>
+        public void Path(IReadOnlyList<Domain.Design.SnowId> pipes)
+        {
+            int n = pipes?.Count ?? 0;
+            bool same = n == _path.Count;
+            for (int i = 0; same && i < n; i++) same = _path.Contains(pipes[i].Value);
+            if (same) return;
+            _path.Clear();
+            for (int i = 0; i < n; i++) _path.Add(pipes[i].Value);
+            _dirty = true;
+        }
+
+        /// <summary>Whether a card's path is lit (tests).</summary>
+        public int PathCount => _path.Count;
+
+        /// <summary>Bug Bash 2 BB123: a ring on the spot of a pipe the pointer's readout is for (null: none).</summary>
+        public void Spot(Vector3? at)
+        {
+            if (at.HasValue == _spotOn && (!_spotOn || (at.Value - _spot).sqrMagnitude < 0.01f)) return;
+            _spotOn = at.HasValue;
+            _spot = at ?? default;
+            _dirty = true;
         }
 
         /// <summary>The result is older than the last edit (HY-08's latency): drawn greyed until the new one lands.</summary>
@@ -165,7 +228,9 @@ namespace MountainPlanner.Presentation.Snowmaking
         }
 
         /// <summary>Lays out the sight tests' sites for a new network: up to <see cref="SitesAPipe"/> evenly along each pipe
-        /// (both ends among them), then one at every mark. A changed network counts as seen until its first tests.</summary>
+        /// (both ends among them), then one at every mark. A site that was here before keeps its answer (BB104: a gun or a
+        /// hydrant added, or a new solve, tests only what is new; before, every site was tested again, 64 a frame); a new
+        /// one counts as seen until its test, the same frame or the next.</summary>
         void Sites()
         {
             if (_pipeSite.Length != _pipes.Length) { _pipeSite = new int[_pipes.Length]; _pipeSites = new int[_pipes.Length]; }
@@ -178,15 +243,37 @@ namespace MountainPlanner.Presentation.Snowmaking
             }
             _markSite = n;
             n += _marks.Length;
-            // A new solve of the same network keeps its answers (no flash of what the ground hides).
-            if (_sites.Length != n) { _sites = new Vector3[n]; _unseen = new bool[n]; }
+            _nextSites.Clear();
             for (int i = 0; i < _pipes.Length; i++)
                 for (int k = 0; k < _pipeSites[i]; k++)
-                    _sites[_pipeSite[i] + k] = _pipes[i].Points[_pipeSites[i] < 2 ? 0 : k * (_pipes[i].Points.Length - 1) / (_pipeSites[i] - 1)];
-            for (int i = 0; i < _marks.Length; i++) _sites[_markSite + i] = _marks[i].At;
+                    _nextSites.Add(_pipes[i].Points[_pipeSites[i] < 2 ? 0 : k * (_pipes[i].Points.Length - 1) / (_pipeSites[i] - 1)]);
+            for (int i = 0; i < _marks.Length; i++) _nextSites.Add(_marks[i].At);
+            bool same = _sites.Length == n;
+            for (int i = 0; same && i < n; i++) same = _sites[i] == _nextSites[i];
+            if (same) return;   // a new solve of the same network: every answer stands
+            bool midRound = _sightLeft > 0;
+            _answers.Clear();
+            for (int i = 0; i < _sites.Length; i++) _answers[_sites[i]] = _unseen[i];
+            foreach (int i in _fresh) _answers.Remove(_sites[i]);   // never answered
+            var sites = new Vector3[n]; var unseen = new bool[n];
+            _fresh.Clear();
+            for (int i = 0; i < n; i++)
+            {
+                sites[i] = _nextSites[i];
+                if (_answers.TryGetValue(sites[i], out bool hidden)) unseen[i] = hidden;
+                else _fresh.Add(i);
+            }
+            _sites = sites; _unseen = unseen;
             _sightNext = 0;
-            _sightLeft = n;
+            if (midRound) _sightLeft = n;   // the round under way starts over on the new network
         }
+
+        readonly List<Vector3> _nextSites = new List<Vector3>();
+        readonly Dictionary<Vector3, bool> _answers = new Dictionary<Vector3, bool>();
+        readonly List<int> _fresh = new List<int>();
+        bool _lookAgain;
+        /// <summary>Sight tests run so far (tests).</summary>
+        public int SightTests { get; private set; }
 
         /// <summary>Tests the next few sites' sight lines (round and round while the camera moves, once round after it
         /// stops); true when one went behind the ground or came out.</summary>
@@ -198,15 +285,26 @@ namespace MountainPlanner.Presentation.Snowmaking
                 for (int i = 0; i < _unseen.Length; i++)
                     if (_unseen[i]) { _unseen[i] = false; changed = true; }
                 _sightLeft = 0;
+                _fresh.Clear();
                 return changed;
             }
-            int n = Mathf.Min(_sightLeft, SightsAFrame);
+            int budget = SightsAFrame;
+            // The sites a new network brought first, then the round.
+            while (budget > 0 && _fresh.Count > 0)
+            {
+                int i = _fresh[_fresh.Count - 1];
+                _fresh.RemoveAt(_fresh.Count - 1);
+                bool hidden = Sight(eye, _sites[i]);
+                if (hidden != _unseen[i]) { _unseen[i] = hidden; changed = true; }
+                budget--; SightTests++;
+            }
+            int n = Mathf.Min(_sightLeft, budget);
             for (int k = 0; k < n; k++)
             {
                 if (_sightNext >= _sites.Length) _sightNext = 0;
                 bool hidden = Sight(eye, _sites[_sightNext]);
                 if (hidden != _unseen[_sightNext]) { _unseen[_sightNext] = hidden; changed = true; }
-                _sightNext++;
+                _sightNext++; SightTests++;
             }
             _sightLeft -= n;
             return changed;
@@ -222,21 +320,12 @@ namespace MountainPlanner.Presentation.Snowmaking
         }
 
         /// <summary>Lights pieces by id (a card's subject, a problem's "Show me"); empty for none.</summary>
-        public void Light(IReadOnlyList<Domain.Design.SnowId> ids)
+        public void Light(IReadOnlyList<Domain.Design.SnowId> ids, bool going = false)
         {
+            _litInk = going ? Going : Lit;   // going: red, what a removal takes (Bug Bash 2 BB105)
             _lit.Clear();
             if (ids != null) foreach (var id in ids) _lit.Add(id.Value);
             _dirty = true;
-        }
-
-        /// <summary>The fixed pressure ramp (plan, the mockup's legend): 0 / 200 / 500 / 800 / 1,000 psi.</summary>
-        public static Color PressureColour(float psi)
-        {
-            if (float.IsNaN(psi)) return Water;
-            if (psi < 200) return Color.Lerp(Hex(0xb8321f), Hex(0xf08a3c), Mathf.Clamp01(psi / 200f));
-            if (psi < 800) return Color.Lerp(Hex(0x8cc8ee), Hex(0x17408f), Mathf.Clamp01((psi - 200) / 600f));   // one hue, light to dark; the light end still reads on snow
-            if (psi <= 1000) return Amber;
-            return Red;
         }
 
         /// <summary>Each frame: rebuilds the mesh when the camera moved or anything changed.</summary>
@@ -245,7 +334,9 @@ namespace MountainPlanner.Presentation.Snowmaking
             if (!_visible || camera == null) return;
             var t = camera.transform;
             bool moved = t.position != _lastEye || t.rotation != _lastTurn || camera.fieldOfView != _lastFov || camera.pixelHeight != _lastHeight;
-            if (_dirty || moved) _sightLeft = _sites.Length;
+            // The camera moved (or the ground's hiding was switched): every site again. A new network alone tests its new sites.
+            if (moved || _lookAgain) { _sightLeft = _sites.Length; _fresh.Clear(); }
+            _lookAgain = false;
             if (Look(t.position)) _dirty = true;
             if (!_dirty && !moved) return;
             _dirty = false;
@@ -268,29 +359,34 @@ namespace MountainPlanner.Presentation.Snowmaking
             _vertices.Clear();
             _colours.Clear();
             _triangles.Clear();
+            _track.Clear();
             _perPixel = 2 * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, camera.pixelHeight);
             _eye = camera.transform.position;
             _right = camera.transform.right;
             _up = camera.transform.up;
 
-            // Hoses under everything (dashed, thin), then the pipes: a glow when lit, a dark edge, then the water.
+            // The guns' patches under everything (BB123 part 2), then the hoses (dashed, thin), then the pipes: a glow when lit,
+            // a dark edge, then the water.
+            if (_plumesOn) foreach (var plume in _plumes) Plume(plume);
             for (int i = 0; i < _marks.Length; i++)
             {
                 var m = _marks[i];
                 if (m.Kind == MarkKind.Gun && m.Hooked && !_unseen[_markSite + i]) Dashed(m.Hydrant, m.At, 1.6f, Grey(White, 0.85f), 4, 3);
             }
             for (int i = 0; i < _pipes.Length; i++)
-                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2 && _lit.Contains(_pipes[i].Id)) Line(i, Width(_pipes[i]) + 12, Lit, false);
+                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2 && _lit.Contains(_pipes[i].Id)) Line(i, Width(_pipes[i]) + 12, _litInk, false);
+            for (int i = 0; i < _pipes.Length; i++)
+                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2 && _path.Contains(_pipes[i].Id)) Line(i, Width(_pipes[i]) + 8, White, false);
             for (int i = 0; i < _pipes.Length; i++)
                 if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2) Line(i, Width(_pipes[i]) + 3, Edge, false);
             for (int i = 0; i < _pipes.Length; i++)
-                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2) Line(i, Width(_pipes[i]), Water, _pressure);
+                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2) Line(i, Width(_pipes[i]), Water, _map != SnowMap.None);
 
             for (int i = 0; i < _marks.Length; i++)
             {
                 var m = _marks[i];
                 if (_unseen[_markSite + i]) continue;   // behind the ground
-                if (_lit.Contains(m.Id)) DiscRaw(m.At, 13, C(Lit), 20);
+                if (_lit.Contains(m.Id)) DiscRaw(m.At, 13, C(_litInk), 20);
                 switch (m.Kind)
                 {
                     case MarkKind.Hydrant:
@@ -322,15 +418,23 @@ namespace MountainPlanner.Presentation.Snowmaking
                 }
             }
 
+            if (_spotOn)
+            {
+                Ring(_spot, 8.5f, 4.4f, Edge);
+                Ring(_spot, 8.5f, 2.2f, White);
+            }
+
             _mesh.Clear();
             _mesh.SetVertices(_vertices);
             _mesh.SetColors(_colours);
+            while (_track.Count < _vertices.Count) _track.Add(Vector4.zero);
+            _mesh.SetUVs(0, _track);
             _mesh.SetTriangles(_triangles, 0, false);
             _mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
         }
 
-        // Wider while the Pipe pressure layer is on: the colour is the reading, so it needs the pixels.
-        float Width(in Pipe p) => (2.2f + Mathf.Clamp(p.DiameterIn, 4, 24) * 0.17f) * (_pressure ? 1.8f : 1f);
+        // Wider while a map is on: the colour is the reading, so it needs the pixels (and the width still says the pipe's size).
+        float Width(in Pipe p) => (2.2f + Mathf.Clamp(p.DiameterIn, 4, 24) * 0.17f) * (_map != SnowMap.None ? 1.8f : 1f);
 
         // A stale result keeps its shape, greyed: the mockup's "Updating the result".
         Color Grey(Color c, float a)
@@ -347,32 +451,137 @@ namespace MountainPlanner.Presentation.Snowmaking
             return c;
         }
 
-        /// <summary>A pipe as a screen-width line, its own colour or (<paramref name="byPressure"/>) each point's pressure;
-        /// nothing where the ground hides it, fading out over the stretch from a seen point to a hidden one.</summary>
-        void Line(int pipe, float widthPx, Color colour, bool byPressure)
+        /// <summary>A pipe as a screen-width line, its own colour or (<paramref name="byMap"/>) each point's colour on the map that
+        /// is on, with the map's pattern (arrows the way the water flows, hatching over the pipe limit, dashes where no water
+        /// reaches); nothing where the ground hides it, fading out over the stretch from a seen point to a hidden one.</summary>
+        void Line(int pipe, float widthPx, Color colour, bool byMap)
         {
             var p = _pipes[pipe];
             var pts = p.Points;
-            for (int i = 0; i + 1 < pts.Length; i++)
+            var values = _map == SnowMap.Pressure ? p.Psi : _map == SnowMap.Flow ? p.Gpm : _map == SnowMap.Friction ? p.Loss : null;
+            // BB104: each colour is worked out once (one for the line, or one a point on the map), not three times a
+            // stretch: this is built again every frame the camera moves and on every edit.
+            bool each = byMap && values != null;
+            // BB123: with a card's path lit, the lines off it fade back.
+            float back = _path.Count > 0 && !_path.Contains(p.Id) ? OffPath : 1f;
+            Color32 flat = C(Grey(colour, 1));
+            if (!byMap) flat.a = C(colour).a;
+            flat.a = (byte)(flat.a * back);
+            if (each)
             {
-                bool ha = Unseen(pipe, i), hb = Unseen(pipe, i + 1);
-                if (ha && hb) continue;
-                Color32 a = C(Grey(byPressure && p.Psi != null ? PressureColour(p.Psi[i]) : colour, 1));
-                Color32 b = C(Grey(byPressure && p.Psi != null ? PressureColour(p.Psi[i + 1]) : colour, 1));
-                if (!byPressure) { a.a = b.a = C(colour).a; }
-                if (ha) a.a = 0;
-                if (hb) b.a = 0;
-                Quad(pts[i], pts[i + 1], widthPx, a, b);
+                if (_pointColours.Length < pts.Length) _pointColours = new Color32[pts.Length];
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    var c = C(Grey(MapColour(values[i]), 1));
+                    c.a = (byte)(c.a * back);
+                    _pointColours[i] = c;
+                }
             }
+            else if (byMap && values == null) flat = C(Grey(SnowMapColours.NoWater, 1 * back));   // no answer yet: grey
+            // The joints first, so a stretch's arrows draw over them.
             Color32 j = C(Grey(colour, 1));
-            j.a = C(colour).a;
+            j.a = (byte)(C(colour).a * back);
             for (int i = 0; i < pts.Length; i++)
             {
                 if (Unseen(pipe, i)) continue;
-                var jc = byPressure && p.Psi != null ? C(Grey(PressureColour(p.Psi[i]), 1)) : j;
-                DiscRaw(pts[i], widthPx * 0.5f, jc, 8);
+                bool hatched = each && _map == SnowMap.Pressure && SnowMapColours.Band(values[i]) == PressureBand.Over;
+                bool none = each && float.IsNaN(values[i]);
+                if (none) continue;   // a dashed line has no round joints
+                PadTrack();
+                DiscRaw(pts[i], widthPx * 0.5f, each ? _pointColours[i] : byMap ? flat : j, 8);
+                if (hatched) for (int k = _track.Count; k < _vertices.Count; k++) _track.Add(new Vector4(0, 0, 0, Hatch));
+            }
+            float along = 0;
+            for (int i = 0; i + 1 < pts.Length; i++)
+            {
+                float px = Px((pts[i] + pts[i + 1]) * 0.5f);
+                float run = px > 0 ? Vector3.Distance(pts[i], pts[i + 1]) / px : 0;
+                bool ha = Unseen(pipe, i), hb = Unseen(pipe, i + 1);
+                if (ha && hb) { along += run; continue; }
+                Color32 a = each ? _pointColours[i] : flat;
+                Color32 b = each ? _pointColours[i + 1] : flat;
+                if (ha) a.a = 0;
+                if (hb) b.a = 0;
+                float pattern = 0;
+                if (each)
+                {
+                    float va = values[i], vb = values[i + 1];
+                    float mid = float.IsNaN(va) ? vb : float.IsNaN(vb) ? va : (va + vb) * 0.5f;
+                    if (float.IsNaN(va) && float.IsNaN(vb)) pattern = Dashes;
+                    else if (_map == SnowMap.Pressure) pattern = SnowMapColours.Band(mid) == PressureBand.Over ? Hatch : 0;
+                    else
+                    {
+                        // Arrows on Water flow and Friction loss: the flow's way along the route.
+                        float q = _map == SnowMap.Flow ? mid : FlowAt(p, i);
+                        pattern = float.IsNaN(q) || Mathf.Abs(q) < SnowMapColours.NoFlowGpm ? 0 : q > 0 ? Arrows : -Arrows;
+                    }
+                }
+                Quad(pts[i], pts[i + 1], widthPx, a, b, along, run, pattern);
+                along += run;
             }
         }
+
+        /// <summary>The flow at a point of a pipe for the arrows on the Friction loss map (its <see cref="Pipe.Gpm"/>, when given).</summary>
+        static float FlowAt(in Pipe p, int i) => p.Gpm != null && i < p.Gpm.Length ? (float.IsNaN(p.Gpm[i]) && i + 1 < p.Gpm.Length ? p.Gpm[i + 1] : p.Gpm[i]) : float.NaN;
+
+        Color MapColour(float v) => _map switch
+        {
+            SnowMap.Pressure => SnowMapColours.Pressure(v),
+            SnowMap.Flow => SnowMapColours.Flow(v),
+            SnowMap.Friction => SnowMapColours.Friction(v),
+            _ => Water,
+        };
+
+        /// <summary>The vertices so far with no pattern (a mark, a hose, a casing): plain in the shader.</summary>
+        void PadTrack()
+        {
+            while (_track.Count < _vertices.Count) _track.Add(Vector4.zero);
+        }
+
+        static readonly Color PlumeShade = new Color(0, 0, 0, 0.25f), PlumeEdge = new Color(0, 0, 0, 0.85f);
+
+        /// <summary>A gun's patch: black shading (a fan from its middle) and a dotted edge.</summary>
+        void Plume(Vector3[] o)
+        {
+            if (o == null || o.Length < 3) return;
+            var mid = Vector3.zero;
+            foreach (var v in o) mid += v;
+            mid /= o.Length;
+            var shade = C(PlumeShade);
+            int centre = _vertices.Count;
+            _vertices.Add(mid);
+            _colours.Add(shade);
+            for (int k = 0; k < o.Length; k++) { _vertices.Add(o[k]); _colours.Add(shade); }
+            for (int k = 0; k < o.Length; k++)
+            {
+                _triangles.Add(centre);
+                _triangles.Add(centre + 1 + k);
+                _triangles.Add(centre + 1 + (k + 1) % o.Length);
+            }
+            for (int k = 0; k < o.Length; k++) Dashed(o[k], o[(k + 1) % o.Length], 1.6f, PlumeEdge, 2, 3);
+        }
+
+        Color32[] _pointColours = Array.Empty<Color32>();
+
+        /// <summary>The unit circle's points for a disc or ring of <paramref name="sides"/> (worked out once a size).</summary>
+        static Vector2[] Circle(int sides)
+        {
+            if (sides >= Circles.Length) return MakeCircle(sides);
+            return Circles[sides] ??= MakeCircle(sides);
+        }
+
+        static Vector2[] MakeCircle(int sides)
+        {
+            var c = new Vector2[sides];
+            for (int k = 0; k < sides; k++)
+            {
+                float a = k * Mathf.PI * 2 / sides;
+                c[k] = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            }
+            return c;
+        }
+
+        static readonly Vector2[][] Circles = new Vector2[33][];
 
         void Dashed(Vector3 a, Vector3 b, float widthPx, Color colour, float dash, float gap)
         {
@@ -388,7 +597,7 @@ namespace MountainPlanner.Presentation.Snowmaking
             }
         }
 
-        void Quad(Vector3 a, Vector3 b, float widthPx, Color32 ca, Color32 cb)
+        void Quad(Vector3 a, Vector3 b, float widthPx, Color32 ca, Color32 cb, float alongPx = 0, float runPx = 0, float pattern = 0)
         {
             var mid = (a + b) * 0.5f;
             var side = Vector3.Cross(b - a, _eye - mid);
@@ -401,6 +610,15 @@ namespace MountainPlanner.Presentation.Snowmaking
             _vertices.Add(b + side);
             _vertices.Add(b - side);
             _colours.Add(ca); _colours.Add(ca); _colours.Add(cb); _colours.Add(cb);
+            if (pattern != 0)
+            {
+                while (_track.Count < v) _track.Add(Vector4.zero);
+                float hw = widthPx * 0.5f;
+                _track.Add(new Vector4(alongPx, -1, hw, pattern));
+                _track.Add(new Vector4(alongPx, 1, hw, pattern));
+                _track.Add(new Vector4(alongPx + runPx, 1, hw, pattern));
+                _track.Add(new Vector4(alongPx + runPx, -1, hw, pattern));
+            }
             _triangles.Add(v); _triangles.Add(v + 1); _triangles.Add(v + 2);
             _triangles.Add(v); _triangles.Add(v + 2); _triangles.Add(v + 3);
         }
@@ -454,10 +672,11 @@ namespace MountainPlanner.Presentation.Snowmaking
             int centre = _vertices.Count;
             _vertices.Add(at);
             _colours.Add(c);
+            var circle = Circle(sides);
+            Vector3 right = _right * r, up = _up * r;
             for (int k = 0; k < sides; k++)
             {
-                float a = k * Mathf.PI * 2 / sides;
-                _vertices.Add(at + (_right * Mathf.Cos(a) + _up * Mathf.Sin(a)) * r);
+                _vertices.Add(at + right * circle[k].x + up * circle[k].y);
                 _colours.Add(c);
             }
             for (int k = 0; k < sides; k++)
@@ -474,10 +693,10 @@ namespace MountainPlanner.Presentation.Snowmaking
             const int sides = 24;
             float px = Px(at), outer = (radiusPx + widthPx * 0.5f) * px, inner = (radiusPx - widthPx * 0.5f) * px;
             int v0 = _vertices.Count;
+            var circle = Circle(sides);
             for (int k = 0; k < sides; k++)
             {
-                float a = k * Mathf.PI * 2 / sides;
-                var d = _right * Mathf.Cos(a) + _up * Mathf.Sin(a);
+                var d = _right * circle[k].x + _up * circle[k].y;
                 _vertices.Add(at + d * outer);
                 _vertices.Add(at + d * inner);
                 _colours.Add(c);

@@ -6,6 +6,47 @@ using MountainPlanner.Simulation;
 
 namespace MountainPlanner.UI.Hud
 {
+    /// <summary>
+    /// Bug Bash 2 BB126: a player's trail that holds part of a painted run (a row of the tab), and its share of the run's
+    /// length in thousandths. The worker grooms runs; the tab tells each trail what its runs got.
+    /// </summary>
+    public readonly struct GroomShare
+    {
+        public readonly int Row, Permille;
+        public GroomShare(int row, int permille) { Row = row; Permille = permille; }
+
+        /// <summary>
+        /// The shares of one run: <paramref name="lengths"/> holds (row, millimetres) for every segment of it a listed
+        /// trail holds, in any order. One share a row, the thousandths adding to 1,000; null when no trail holds any.
+        /// </summary>
+        public static GroomShare[] Of(IReadOnlyList<(int Row, long Mm)> lengths)
+        {
+            if (lengths == null || lengths.Count == 0) return null;
+            var rows = new List<int>();
+            var mm = new List<long>();
+            long all = 0;
+            for (int i = 0; i < lengths.Count; i++)
+            {
+                long len = Math.Max(1, lengths[i].Mm);
+                int at = rows.IndexOf(lengths[i].Row);
+                if (at < 0) { rows.Add(lengths[i].Row); mm.Add(len); }
+                else mm[at] += len;
+                all += len;
+            }
+            var shares = new GroomShare[rows.Count];
+            int given = 0, longest = 0;
+            for (int i = 0; i < shares.Length; i++)
+            {
+                int permille = (int)(mm[i] * 1000 / all);
+                shares[i] = new GroomShare(rows[i], permille);
+                given += permille;
+                if (mm[i] > mm[longest]) longest = i;
+            }
+            shares[longest] = new GroomShare(rows[longest], shares[longest].Permille + 1000 - given);   // the rounding, to the longest
+            return shares;
+        }
+    }
+
     /// <summary>One player's trail as Analysis › Grooming lists it: the app fills these from the design.</summary>
     public struct GroomTrailInfo
     {
@@ -383,10 +424,13 @@ namespace MountainPlanner.UI.Hud
         /// <summary>
         /// The tab for a snapshot's grooming. <paramref name="rowOfK"/> maps each snapshot trail to its player's trail (an
         /// index into <paramref name="trails"/>, −1 none); <paramref name="pins"/> are the design's crew pins and
-        /// <paramref name="dismissed"/> the needs-you rows the player waved away this session.
+        /// <paramref name="dismissed"/> the needs-you rows the player waved away this session. <paramref name="sharesOfK"/>
+        /// (Bug Bash 2 BB126): every player's trail that holds part of each snapshot trail, with its share; the strip, the
+        /// warnings and the outlook still go by <paramref name="rowOfK"/>, one block a task.
         /// </summary>
         public static GroomingTabModel Build(GroomView v, int trailCount, IReadOnlyList<GroomTrailInfo> trails, IReadOnlyList<int> rowOfK,
-                                             GroomCrews pins, ICollection<string> dismissed, bool lastNight, int secondOfDay, Pacing p = null)
+                                             GroomCrews pins, ICollection<string> dismissed, bool lastNight, int secondOfDay, Pacing p = null,
+                                             IReadOnlyList<GroomShare[]> sharesOfK = null)
         {
             p ??= Pacing.Default;
             var m = new GroomingTabModel { LastNight = lastNight, SecondOfDay = secondOfDay };
@@ -441,38 +485,47 @@ namespace MountainPlanner.UI.Hud
             for (int t = firstTick; t - zero <= m.StripEnd - 40; t += 60)
                 if ((t / 60) % 3 == 0 && t - zero > 20) m.Ticks.Add((t - zero, Hour(t)));
 
-            // Each player's trail: its runs' worst state, its job, its start and end, the minutes it needs.
+            // Each player's trail: its runs' worst state, its job, its start and end, the minutes it needs. BB126: a run
+            // counts for every trail that holds part of it (a trail cut in two, a stretch given to another trail), its
+            // minutes shared out by length; with no shares, for its one row.
             for (int k = 0; k < n; k++)
             {
-                int r = rowOfK[k];
-                if (r < 0 || r >= agg.Length) continue;
-                var a = agg[r];
-                var st = v.State[k];
-                if (Rank(st) > Rank(a.State)) a.State = st;
-                if (Rank(v.LastState[k]) > Rank(a.LastState)) a.LastState = v.LastState[k];
-                if (v.Job[k] == GroomJob.Push || (v.Job[k] == GroomJob.Till && a.Job == GroomJob.None)) a.Job = v.Job[k];
-                if (v.Job[k] != GroomJob.None) a.Task = true;
-                if (v.InPush(k)) { a.InPush = true; a.Level = v.PushLevelOf(k); a.PushGreen |= v.PushGreen(k); a.PushStuck |= v.PushStuck(k); }
-                for (int l = 0; l < 3; l++)
+                var shares = sharesOfK != null && k < sharesOfK.Count ? sharesOfK[k] : null;
+                int parts = shares != null && shares.Length > 0 ? shares.Length : 1;
+                for (int part = 0; part < parts; part++)
                 {
-                    int line = v.PushLinePercent(k, (PushLevel)l);
-                    if (line < 0) continue;
-                    a.PushMin[l] += v.PushMinutes(k, (PushLevel)l);
-                    a.PushLine[l] = a.PushLine[l] < 0 ? line : Math.Min(a.PushLine[l], line);   // a trail of several runs: its shortest line
-                }
-                a.Need += v.NeedMin[k];
-                if (v.StartMin[k] >= 0 && (a.Start < 0 || v.StartMin[k] < a.Start)) { a.Start = v.StartMin[k]; a.Groomer = v.Groomer[k]; }
-                if (v.EndMin[k] >= 0) a.End = Math.Max(a.End, v.EndMin[k]);
-                if (st == GroomRowState.Partial && v.EndMin[k] < 0 && v.StartMin[k] >= 0 && !m.DayShift)
-                    a.Short += Math.Max(0, v.StartMin[k] + v.NeedMin[k] - m.NightEnd);
-                if (st == GroomRowState.NotReached) a.Short += v.NeedMin[k];
-                int since = v.SinceHoursAt(k);
-                if (since >= 0 && (a.Since < 0 || since < a.Since)) a.Since = since;
-                if (v.LastEndAt(k) > 0)
-                {
-                    a.LastGot += v.LastEndAt(k) - Math.Max(0, v.LastStartAt(k));   // the minutes worked (round 4: the sim sizes the lane so)
-                    int li = v.LastGroomerAt(k);   // a fleet index: shown by its number
-                    if (a.LastGroomer == 0 && li >= 0 && li < v.GroomerCount) a.LastGroomer = v.Number[li];
+                    int r = parts == 1 && (shares == null || shares.Length == 0) ? rowOfK[k] : shares[part].Row;
+                    int permille = shares != null && shares.Length > 0 ? shares[part].Permille : 1000;
+                    if (r < 0 || r >= agg.Length) continue;
+                    int Part(int minutes) => permille >= 1000 ? minutes : (int)(((long)minutes * permille + 500) / 1000);
+                    var a = agg[r];
+                    var st = v.State[k];
+                    if (Rank(st) > Rank(a.State)) a.State = st;
+                    if (Rank(v.LastState[k]) > Rank(a.LastState)) a.LastState = v.LastState[k];
+                    if (v.Job[k] == GroomJob.Push || (v.Job[k] == GroomJob.Till && a.Job == GroomJob.None)) a.Job = v.Job[k];
+                    if (v.Job[k] != GroomJob.None) a.Task = true;
+                    if (v.InPush(k)) { a.InPush = true; a.Level = v.PushLevelOf(k); a.PushGreen |= v.PushGreen(k); a.PushStuck |= v.PushStuck(k); }
+                    for (int l = 0; l < 3; l++)
+                    {
+                        int line = v.PushLinePercent(k, (PushLevel)l);
+                        if (line < 0) continue;
+                        a.PushMin[l] += Part(v.PushMinutes(k, (PushLevel)l));
+                        a.PushLine[l] = a.PushLine[l] < 0 ? line : Math.Min(a.PushLine[l], line);   // a trail of several runs: its shortest line
+                    }
+                    a.Need += Part(v.NeedMin[k]);
+                    if (v.StartMin[k] >= 0 && (a.Start < 0 || v.StartMin[k] < a.Start)) { a.Start = v.StartMin[k]; a.Groomer = v.Groomer[k]; }
+                    if (v.EndMin[k] >= 0) a.End = Math.Max(a.End, v.EndMin[k]);
+                    if (st == GroomRowState.Partial && v.EndMin[k] < 0 && v.StartMin[k] >= 0 && !m.DayShift)
+                        a.Short += Part(Math.Max(0, v.StartMin[k] + v.NeedMin[k] - m.NightEnd));
+                    if (st == GroomRowState.NotReached) a.Short += Part(v.NeedMin[k]);
+                    int since = v.SinceHoursAt(k);
+                    if (since >= 0 && (a.Since < 0 || since < a.Since)) a.Since = since;
+                    if (v.LastEndAt(k) > 0)
+                    {
+                        a.LastGot += Part(v.LastEndAt(k) - Math.Max(0, v.LastStartAt(k)));   // the minutes worked (round 4: the sim sizes the lane so)
+                        int li = v.LastGroomerAt(k);   // a fleet index: shown by its number
+                        if (a.LastGroomer == 0 && li >= 0 && li < v.GroomerCount) a.LastGroomer = v.Number[li];
+                    }
                 }
             }
 

@@ -124,8 +124,15 @@ namespace MountainPlanner.App
         /// </summary>
         static Task<TrailSnowLayout> BuildTrailSnow(DesignDocument doc, SimNetwork net, TrailNetworkGeometry geo,
                                                     Domain.Weather.WeatherTerrain wx, int cap) =>
-            Task.Run(() => TrailSnowInputs.Build(doc, net, geo != null ? geo.CentrelineLengthMm : (Func<Trail, int>)null,
-                                                 geo != null ? geo.PointAlong : (Func<Trail, int, PointMm>)null,
-                                                 wx.Width, wx.Depth, wx.OriginXMm, wx.OriginYMm, cap));
+            Task.Run(() =>
+            {
+                var layout = TrailSnowInputs.Build(doc, net, geo != null ? geo.CentrelineLengthMm : (Func<Trail, int>)null,
+                                                   geo != null ? geo.PointAlong : (Func<Trail, int, PointMm>)null,
+                                                   wx.Width, wx.Depth, wx.OriginXMm, wx.OriginYMm, cap);
+                // BB104: the layout's hash reads every fine cell (45 ms for 1.2 million): worked out here, off the main
+                // thread, and kept by the layout, so the frame it lands on only compares two numbers.
+                layout?.Hash();
+                return layout;
+            });
     }
 }

@@ -70,6 +70,13 @@ namespace MountainPlanner.Domain.Design
         public Func<DesignDocument, TerrainEdits, TerrainEdits> Rebase { get; set; }
 
         /// <summary>
+        /// Bug Bash 2, BB126 (links refreshed by every edit): after a command that touched the trails, the saved trails read
+        /// again against the design's geometry in the same undo step (the app's: <see cref="TrailLines.Relink"/> over the
+        /// sections it works out for the document given). Null, or the same document back, keeps what the command left.
+        /// </summary>
+        public Func<DesignDocument, DesignDocument> MendTrails { get; set; }
+
+        /// <summary>
         /// BB36: the ground as of the player's last save (or the opened save's): taking work away never goes below it.
         /// Empty for a new area.
         /// </summary>
@@ -123,19 +130,45 @@ namespace MountainPlanner.Domain.Design
         /// applied (Break ground's grading and clearing, a deletion's restore). Null keeps the current edits. Undo puts
         /// back both the document and the edits.
         /// </summary>
-        public CommandResult Submit(DesignCommand command, TerrainEdits terrain)
+        public CommandResult Submit(DesignCommand command, TerrainEdits terrain) => Submit(command, terrain, null, null);
+
+        /// <summary>
+        /// BB104: the same, for a command the caller has already tried on <paramref name="triedOn"/> (a tool's look at what
+        /// it would do): when that is still this very document, its result <paramref name="tried"/> is taken instead of
+        /// running the command a second time (a command is a pure function of the document).
+        /// </summary>
+        public CommandResult Submit(DesignCommand command, TerrainEdits terrain, DesignDocument triedOn, CommandResult tried)
         {
             if (command == null) throw new ArgumentNullException(nameof(command));
             if (command.BaseRevision != Revision)
                 return CommandResult.Reject(Document, RejectionCode.Stale,
                     $"The design changed since this was made (revision {command.BaseRevision}, now {Revision}).");
-            var result = command.Apply(Document);
+            var result = tried != null && ReferenceEquals(triedOn, Document) ? tried : command.Apply(Document);
             if (!result.Accepted) return result;
+            var next = result.Document;
+            if (MendTrails != null && next.Lines.Count > 0 && next.TrailsDifferFrom(Document))
+            {
+                var mended = MendTrails(next);
+                if (mended != null && !ReferenceEquals(mended, next))
+                    result = CommandResult.Accept(TrailLines.HandDown(Document, mended), result.Created);
+            }
             Push(_undo, new Step(Document, Terrain, command.Label, _currentSettle));
             _redo.Clear();
             _currentSettle = Settles;
             Move(result.Document, terrain ?? Terrain);
             return result;
+        }
+
+        /// <summary>
+        /// BB126 (repair on open): puts <paramref name="document"/>, the same design read again (nothing the player sees
+        /// changes), in place of the current one while the design is still at <paramref name="revision"/>. No undo step, as
+        /// a load makes none; a new revision, as every change gets (CF-03). False, and nothing changes, when it moved on.
+        /// </summary>
+        public bool Amend(long revision, DesignDocument document)
+        {
+            if (document == null || revision != Revision || ReferenceEquals(document, Document)) return false;
+            Move(document, Terrain);
+            return true;
         }
 
         public bool Undo()

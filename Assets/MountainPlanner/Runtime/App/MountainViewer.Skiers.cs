@@ -30,6 +30,7 @@ namespace MountainPlanner.App
         /// <summary>What the layer's paths were built for: the revision and the network object (a graph can arrive later).</summary>
         long _skierBuiltRevision = long.MinValue;
         SimNetwork _skierBuiltNetwork;
+        LiftInput[] _skierBuiltLifts;
         bool _skierBuiltAny;
         long _skierSnowShown = -1;
         float _nextSkierSnow;
@@ -131,7 +132,7 @@ namespace MountainPlanner.App
                         var liftId = new LiftId(id);
                         _liftViews.TryGetValue(liftId, out var built);
                         _riders.SetLift(i, built.View, ChairSeconds(liftId),
-                                        LiftKinds.Compressed(design.Lifts[i].Kind) && _liftsShown && !LiftHidden(liftId));
+                                        LiftKinds.Compressed(design.Lifts[i].Kind) && !LiftHidden(liftId));   // BB127: the Lifts layer leaves the chairs
                     }
                 }
             }
@@ -161,6 +162,7 @@ namespace MountainPlanner.App
         // ---------- paths and lines, once per design ----------
 
         long _stationsRevision = long.MinValue;
+        object _stationsLifts, _stationsStates;
         readonly List<Presentation.SurfaceStates.Footprint> _stations = new List<Presentation.SurfaceStates.Footprint>();
 
         /// <summary>
@@ -174,6 +176,11 @@ namespace MountainPlanner.App
             var doc = _skierDoc;
             if (states == null || doc == null || design.Revision == _stationsRevision) return;
             _stationsRevision = design.Revision;
+            // BB104: the stations are the lifts' (12 ms of the snow map's work): the very same lifts under another revision
+            // (a snowmaking-only edit) stand where they stood.
+            if (ReferenceEquals(design.Lifts, _stationsLifts) && ReferenceEquals(states, _stationsStates)) return;
+            _stationsLifts = design.Lifts;
+            _stationsStates = states;
             _stations.Clear();
             foreach (var li in design.Lifts)
             {
@@ -211,7 +218,18 @@ namespace MountainPlanner.App
             if (design == null) return;
             DigOutStations(design);
             var network = design.Network;
-            if (_skierBuiltAny && design.Revision == _skierBuiltRevision && ReferenceEquals(network, _skierBuiltNetwork)) return;
+            // BB104: the paths come from the design's lifts and its network, so a revision that carries the very same ones
+            // (a snowmaking-only edit) keeps its paths.
+            if (_skierBuiltAny && ReferenceEquals(network, _skierBuiltNetwork)
+                && (design.Revision == _skierBuiltRevision || ReferenceEquals(design.Lifts, _skierBuiltLifts)))
+            {
+                if (design.Revision != _skierBuiltRevision)
+                {
+                    _skierBuiltRevision = design.Revision;
+                    layer?.Paths?.Stamp(design.Revision);   // the worker's frames name the revision they were written for
+                }
+                return;
+            }
             var doc = _skierDoc;
             var graph = _skierGraph;
             var site = _edits?.Earthwork?.Site;
@@ -221,6 +239,7 @@ namespace MountainPlanner.App
             _skierBuiltAny = true;
             _skierBuiltRevision = design.Revision;
             _skierBuiltNetwork = network;
+            _skierBuiltLifts = design.Lifts;
 
             var watch = System.Diagnostics.Stopwatch.StartNew();
             Func<float, float, float> ground = ReadoutHeight;
@@ -236,7 +255,7 @@ namespace MountainPlanner.App
                 for (int e = 0; e < network.EdgeFrom.Length; e++)
                 {
                     var input = new SkierPaths.EdgeInput { HalfWidth = network.EdgeWidthCm[e] / 200f };
-                    int t = network.EdgeTrail[e];
+                    int t = network.EdgeRun[e];   // BB126: an edge is drawn along its painted run
                     if (t < 0)
                     {
                         // A path: straight between its nodes (GU-09's walk).
@@ -246,7 +265,7 @@ namespace MountainPlanner.App
                     }
                     else
                     {
-                        ulong trailId = network.TrailIds[t];
+                        ulong trailId = network.RunIds[t];
                         var trail = doc?.FindTrail(new TrailId(trailId));
                         if (trail != null && !lines.TryGetValue(trailId, out var centre)) lines[trailId] = centre = _netGeometry.CentrelineOf(trail);
                         lines.TryGetValue(trailId, out var line);
@@ -313,6 +332,7 @@ namespace MountainPlanner.App
                     LaneHalfWidth = up.LaneHalfWidth, LoadSide = up.LoadSide,
                 });
             }
+            _countSkierPaths++;
             var paths = SkierPaths.Build(design.Revision, edges, liftLines, nodes, ground);
             _skierPathsMs = watch.Elapsed.TotalMilliseconds;
             watch.Restart();
@@ -393,13 +413,17 @@ namespace MountainPlanner.App
             var states = _resort.States;
             if (states == null) return;
             layer.SnowScale = states.LiftScale;
+            // BB104: the trails' fine snow comes over a few slots a frame; the rest of the last copy goes first.
+            if (_skierFineBehind) { _skierFineBehind = !layer.SetFine(states.Fine); return; }
             if (Time.unscaledTime < _nextSkierSnow || states.LiftVersion == _skierSnowShown) return;
             _nextSkierSnow = Time.unscaledTime + 2f;
             _skierSnowShown = states.LiftVersion;
             var field = states.Snow;
             layer.SetSnow(field.Width, field.Height, new Vector2(_resort.Ring.xMin, _resort.Ring.yMin), field.CellMetres, states.Lift);
-            layer.SetFine(states.Fine);   // task 4.08 PR A: the trails' fine snow too
+            _skierFineBehind = !layer.SetFine(states.Fine);   // task 4.08 PR A: the trails' fine snow too
         }
+
+        bool _skierFineBehind;
 
         // ---------- hover and click ----------
 
@@ -409,7 +433,7 @@ namespace MountainPlanner.App
             _skierHover = 0;
             var mouse = UnityEngine.InputSystem.Mouse.current;
             var layer = _skiers;
-            bool can = layer != null && layer.Visible && mouse != null && !_scriptedRun && !PhotoOpen && !_riding && !_networkOn && (_tools == null || !_tools.Armed);
+            bool can = layer != null && layer.Visible && mouse != null && !_scriptedRun && !PhotoOpen && !_riding && !_networkOn && !_snowTabOn && (_tools == null || !_tools.Armed);
             if (!can) { _skierPressed = false; return; }
             var pos = mouse.position.ReadValue();
             if (!PointerOverUi(pos) && layer.Pick(pos, out uint serial, out _)) _skierHover = serial;
@@ -648,9 +672,9 @@ namespace MountainPlanner.App
         {
             var net = design?.Network;
             if (net == null || doc == null || edge < 0 || edge >= net.EdgeTrail.Length) return null;
-            int t = net.EdgeTrail[edge];
+            int t = net.EdgeRun[edge];
             if (t < 0) return "a path";
-            var id = new TrailId(net.TrailIds[t]);
+            var id = new TrailId(net.RunIds[t]);
             // The player's line holding this stretch, else the run's own name.
             var line = _sections?.TrailOf(_sections.SegmentAt(id, (net.EdgeStartMm[edge] + net.EdgeEndMm[edge]) / 2));
             return line?.Name ?? doc.FindTrail(id)?.Name ?? "Trail";

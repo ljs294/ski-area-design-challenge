@@ -93,13 +93,22 @@ namespace MountainPlanner.App
             _snowTabTrails.Clear();
             var runsOf = new Dictionary<ulong, List<ulong>>();
             var order = new List<ulong>();
-            foreach (var t in doc.Trails)
-            {
-                if (t.Stage != WorkStage.Built) continue;
-                ulong row = GroomRowOfRun(doc, t.Id.Value);
-                if (!runsOf.TryGetValue(row, out var list)) { runsOf[row] = list = new List<ulong>(); order.Add(row); }
-                list.Add(t.Id.Value);
-            }
+            // BB126: a row per built trail, with the id the worker knows it by (its guns and schedule are the trail's).
+            if (_sections != null)
+                foreach (var t in TrailUnits.Built(_sections))
+                {
+                    ulong row = t.Id.Value;
+                    if (!runsOf.TryGetValue(row, out var list)) { runsOf[row] = list = new List<ulong>(); order.Add(row); }
+                    list.Add(t.UnitId);
+                }
+            else
+                foreach (var t in doc.Trails)
+                {
+                    if (t.Stage != WorkStage.Built) continue;
+                    ulong row = GroomRowOfRun(doc, t.Id.Value);
+                    if (!runsOf.TryGetValue(row, out var list)) { runsOf[row] = list = new List<ulong>(); order.Add(row); }
+                    list.Add(t.Id.Value);
+                }
             foreach (ulong row in order)
             {
                 var plan = TrailSnowmakingNow(row);

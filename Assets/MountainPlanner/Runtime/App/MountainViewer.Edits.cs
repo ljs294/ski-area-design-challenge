@@ -165,6 +165,7 @@ namespace MountainPlanner.App
             }
             if (task.IsCanceled) yield break;
             _edits = task.Result;
+            _edits.History.MendTrails = MendTrailLinks;   // BB126: every trail edit's saved trails read again (MountainViewer.SimTrails.cs)
             FollowBuiltWork(_edits);   // built trails and lifts drawn as they are (MountainViewer.Built.cs, task 07)
             if (_preview != null) _preview.Cleared += _edits.ClearPreview;   // a tool's preview clearing takes the yellow contours with it (CF-08)
             Debug.Log("[TerrainEdits] ready" + (_editKeys ? ": F6 preview a bench at the pointer, F7 break ground, F8 cancel, Ctrl+Z / Ctrl+Y" : ""));

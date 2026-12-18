@@ -327,6 +327,13 @@ namespace MountainPlanner.App
                 StartWaterShots(args);     // -watershots <folder> (MountainViewer.WaterShots.cs, task 4.14)
                 StartSnowShots(args);      // -snowshots <folder> (MountainViewer.SnowShots.cs, task 4.15 PR B)
                 StartGunLine(args);        // -gunline (MountainViewer.GunLine.cs, task 4.16 round 2)
+                StartSnowBench(args);      // -snowbench <out.json> (MountainViewer.SnowBench.cs, Bug Bash 2 BB104)
+                StartSnowRemoveShots(args); // -snowremoveshots <folder> (MountainViewer.SnowRemoveShots.cs, Bug Bash 2 BB105)
+                StartSnowPumpCheck(args);   // -snowpumpcheck <folder> (MountainViewer.SnowPumpCheck.cs, Bug Bash 2 BB112, BB113)
+                StartSnowReadShots(args);   // -snowreadshots <folder> (MountainViewer.SnowReadShots.cs, Bug Bash 2 BB123)
+                StartSnowMapLap(args);      // -snowmaplap <out.json> (MountainViewer.SnowMapLap.cs, Bug Bash 2 BB123 part 2)
+                StartCardPinShots(args);    // -cardpinshots <folder> (MountainViewer.CardPinShots.cs, Bug Bash 2 BB111)
+                StartSettingsBench(args);   // -settingsbench <out.json> (MountainViewer.SettingsBench.cs, Bug Bash 2 BB109)
                 StartGunShots(args);       // -gunshots <folder> (MountainViewer.GunShots.cs, task 4.16 round 2)
                 StartLakeReport(args);     // -lakereport <folder> (MountainViewer.Lakes.cs, task 4.09)
                 StartWeekScan(args);       // -weekscan <folder> (MountainViewer.WinterWeek.cs, task 4.10)
@@ -450,6 +457,7 @@ namespace MountainPlanner.App
         void Update()
         {
             _fps = Mathf.Lerp(_fps, 1f / Mathf.Max(1e-4f, Time.unscaledDeltaTime), 0.05f);
+            long slow = SlowLog.Now;   // -slowlog: names a step that took over 4 ms (MountainViewer.SnowBench.cs)
             if (TitleMode)
             {
                 if (Camera != null) Camera.InputEnabled = false;
@@ -466,22 +474,34 @@ namespace MountainPlanner.App
                 if (Hud != null && _resort != null && click != null && click.leftButton.wasPressedThisFrame && !Hud.IsPointerOverPanel(click.position.ReadValue())) Hud.ClickedMap();
                 TickTools();   // the armed construction tool (MountainViewer.Tools.cs)
             }
+            SlowLog.Lap(ref slow, "keys and tools");
             UpdateBuiltWork();   // built trails and lifts (MountainViewer.Built.cs)
+            SlowLog.Lap(ref slow, "built work");
             UpdateSkierHover();  // the dot under the pointer, and a click on one (task 4.13)
+            SlowLog.Lap(ref slow, "skier hover");
             UpdateLiftHover();   // the lift under the pointer glows (task 09, LT23)
+            SlowLog.Lap(ref slow, "lift hover, map lines and lift names");
             UpdateTrailHover();  // and a trail lights and opens its card (task P3-10, sections finding 4)
+            SlowLog.Lap(ref slow, "trail hover");
             UpdateSnowHover();   // then snowmaking: a gun, node, pump house or water line lights and opens its card (task 4.15)
+            SlowLog.Lap(ref slow, "snowmaking hover");
             UpdateBuildingHover();   // then a placed building opens its card: Move, Remove (task 4.32 BP-09)
             UpdateWaterHover();  // then water: a dam, pond, stream or lake lights and opens its card (task 4.14, LK-10)
+            SlowLog.Lap(ref slow, "building and water hover");
             _resort?.States?.Sync();
+            SlowLog.Lap(ref slow, "surface states");
             UpdateMoisture();   // task 4.28: the ground's moisture follows earthwork and ponds
             UpdateShellPad();
+            SlowLog.Lap(ref slow, "moisture");
             StartSimulationIfReady();   // an opened save's clock, once its network is in (finding B2c-5)
             RunClock();
+            SlowLog.Lap(ref slow, "the clock's step");
             UpdateWeather();   // task 4.06: the weather on screen (MountainViewer.Weather.cs)
+            SlowLog.Lap(ref slow, "weather");
             // The Auto theme follows this sun on every screen (task P2-01); nothing happens unless sunrise or sunset passed.
             if (Lighting != null) MountainPlanner.UI.UiPreferences.SetDaylight(Lighting.CurrentLight.SunElevation > 0);
             UpdateHud();
+            SlowLog.Lap(ref slow, "HUD");
             UpdatePhoto();
             bool overlay = NeedsOverlay();
             if (_overlay != null && _overlay.enabled != overlay) _overlay.enabled = overlay;
@@ -521,6 +541,7 @@ namespace MountainPlanner.App
                 else if (Hud != null && _resort != null && Hud.ModalOpen) Hud.BackOut();
                 else if (Hud != null && _resort != null && Hud.ReleaseKeyboard()) { }
                 else if (_resort != null && ClearNetworkPick()) { }   // the Network view's pick and its card (task P3-10, NT11)
+                else if (Hud != null && _resort != null && Hud.ClosePinnedCardUnderPointer()) { }   // a pinned card under the pointer (BB111)
                 else if (Hud != null && _resort != null && Hud.CloseSkierCardIfOpen()) { }   // the skier card (task 4.13)
                 else if (Hud != null && _resort != null && Hud.CloseTrailCardIfOpen()) { }   // a trail's focus card (task 08)
                 else if (Hud != null && _resort != null && Hud.CloseLiftCardIfOpen()) { }    // a lift's focus card (task 09)
@@ -719,24 +740,37 @@ namespace MountainPlanner.App
         /// <summary>Moves the contour labels with the camera, after it has moved this frame.</summary>
         void LateUpdate()
         {
+            long slow = SlowLog.Now;
             TickRide();     // a ride's seat moves the camera, from this frame's rope time (task 4.11 PR B)
             TimedTickSkiers();   // every dot placed and drawn at the rope clock's tick (task 4.13)
+            SlowLog.Lap(ref slow, "skiers");
             TickGroomers();      // the groomers' dots, from the night's plan (task 4.25, GO-13)
+            SlowLog.Lap(ref slow, "groomers");
             TickBuildingLights();   // the buildings' lamps and windows at night, and their halos (task 4.50 slice 3)
             DrawChairs();   // after the camera has moved, for its LODs
+            SlowLog.Lap(ref slow, "chairs and lights");
             LogHeightReads();
             if (_contourLabels == null || _resort == null) return;
             _landmarkLabels?.Update(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null, _resort?.Surface, _hudShown && !_photo && (Hud == null || Hud.LabelsOn));
             TickTrailLayer(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);   // task 08
+            SlowLog.Lap(ref slow, "trail layer");
             TickNetwork(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);      // task P3-10
+            SlowLog.Lap(ref slow, "ski network");
             TickSnowView(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);     // task 4.15
+            SlowLog.Lap(ref slow, "snow pipes view");
             TickSnowIcons(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);    // task 4.16 commit 3
+            SlowLog.Lap(ref slow, "snow gun icons");
             TickBuildingsView();    // task 4.32
+            SlowLog.Lap(ref slow, "buildings view");
             TickSnowGuns();         // task 4.16: the guns and their plumes
+            SlowLog.Lap(ref slow, "snow gun models");
             TickTraffic(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);      // task 4.13 PR C (SN-31)
+            SlowLog.Lap(ref slow, "traffic");
             TickCatchment(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);    // task P3-10, NT16
             TickGroomMap(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);     // task 4.25 PR B
+            SlowLog.Lap(ref slow, "groom map");
             _labelPlacement.Place();   // every set's names at once, none overlapping (NT7)
+            SlowLog.Lap(ref slow, "labels");
             var set = _resort.ContourLabels[(int)DisplayUnits.Current];
             if (!ReferenceEquals(set, _contourLabelSet))
             {
@@ -768,20 +802,22 @@ namespace MountainPlanner.App
             if (show != _hudShown) Hud.SetVisible(_hudShown = show);
             if (!show || Time.unscaledTime < _nextReadout || Camera == null) return;
             _nextReadout = Time.unscaledTime + 0.1f;
-            foreach (string id in MapLayers.MapIds) Hud.SetLayer(id, _layers.IsOn(id));
-            foreach (string id in MapLayers.InfoIds) Hud.SetLayer(id, _layers.IsOn(id));
+            // BB123 part 2: under Analysis › Snowmaking the rows show what the tab locks (Snow depth, the snow guns and pipes).
+            foreach (string id in MapLayers.MapIds) Hud.SetLayer(id, _layers.IsShown(id));
+            foreach (string id in MapLayers.InfoIds) Hud.SetLayer(id, _layers.IsShown(id));
             Hud.SetLegend(_layers.InfoLayerId, _layers.ContoursOn);
             SetHudClock();
             UpdateLiftLive();
             UpdateGroomingTab();   // task 4.25 PR B
             UpdateSnowTab();       // task 4.16 commit 4
+            SyncSnowMaps();        // Bug Bash 2 BB123 part 2
             UpdateWaterLive();
             var cam = Camera.GetComponent<UnityEngine.Camera>();
             var mouse = Mouse.current;
             float elevation = float.NaN, slope = float.NaN, bearing = 0, snow = float.NaN;
             int snowType = -1, quality = 0, age = 0, density = 0; float water = 0;
             string lakeLine = null;
-            string info = _layers.InfoLayerId;
+            string info = _layers.ShownLayerId;   // BB123 part 2: Snow depth under Analysis › Snowmaking
             Vector2? pointer = _pointer.HasValue ? new Vector2(_pointer.Value.x * Screen.width, _pointer.Value.y * Screen.height)
                 : mouse != null ? mouse.position.ReadValue() : (Vector2?)null;
             // Over the HUD the bar shows no elevation, as the mockup does ("– – –").
@@ -821,7 +857,8 @@ namespace MountainPlanner.App
                 }
             }
             Hud.SetElevation(elevation);
-            Hud.SetInfoReadout(info, slope, bearing, snow, snowType, quality, age, water, lakeLine);
+            // Bug Bash 2 BB123: the pipe, hydrant, pump or gun under the pointer has the line; else the info layer's reading.
+            if (!SnowReadout(cam, pointer, info)) Hud.SetInfoReadout(info, slope, bearing, snow, snowType, quality, age, water, lakeLine);
             if (info == MapLayers.Traffic) TrafficReadout(cam, pointer);   // task 4.13 PR C: the run or lift under the pointer
         }
 

@@ -61,7 +61,30 @@ namespace MountainPlanner.App
                 }
                 Debug.Log($"[Grooming] morning after day {g.LastNightDay}: {done} groomed, {other} other, {g.LastNotReached} not reached ({kinds.ToString().Trim()}); " +
                           $"worked {g.LastWorkMinutes} min, ≈ ${g.LastCostUsd}");
+                SayGroomedRuns(s, g);
             }
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB126: the morning's runs by name, each with the player's trail it is part of where that differs, so
+        /// the log says which pieces of a joined, cut or reshaped trail the night reached and which it didn't.
+        /// </summary>
+        void SayGroomedRuns(SimSnapshot s, GroomView g)
+        {
+            var doc = _simSent.Document;
+            if (doc == null || !s.TrailsKnown) return;
+            var by = new SortedDictionary<GroomRowState, List<string>>();
+            int n = Math.Min(s.TrailCount, g.LastState.Length);
+            for (int k = 0; k < n; k++)
+            {
+                string name = SimTrailName(s.TrailIds[k]);   // per trail: the simulation's trails are the player's
+                if (name == null) continue;
+                int minutes = g.LastEndAt(k) > 0 ? g.LastEndAt(k) - Math.Max(0, g.LastStartAt(k)) : 0;
+                if (minutes > 0) name += $" {minutes} min";
+                if (!by.TryGetValue(g.LastState[k], out var list)) by[g.LastState[k]] = list = new List<string>();
+                list.Add(name);
+            }
+            foreach (var kv in by) Debug.Log($"[Grooming] trails {kv.Key} ({kv.Value.Count}): {string.Join("; ", kv.Value)}");
         }
 
         /// <summary>Per frame, after the trail layout: the design's grooming when it changed.</summary>
@@ -70,7 +93,7 @@ namespace MountainPlanner.App
             SayGrooming(_simNow);
             var doc = _simSent.Document;
             if (_sim == null || doc == null || DesignInputsAhead) return;
-            if (_groomSent != null && ReferenceEquals(doc, _groomDoc) && ReferenceEquals(_sections, _groomSections)) return;
+            if (_groomSent != null && SnowAside(doc, _groomDoc) && ReferenceEquals(_sections, _groomSections)) { _groomDoc = doc; return; }   // BB104
             var g = GroomingFor(doc, _sections, _netGeometry);
             if (_groomSent != null && g.SameAs(_groomSent)) { _groomDoc = doc; _groomSections = _sections; return; }
             if (!_sim.Send(SimCommandKind.SetGrooming, 0, g)) return;   // the queue was full: next frame
@@ -82,34 +105,36 @@ namespace MountainPlanner.App
         }
 
         /// <summary>
-        /// The worker's grooming for <paramref name="doc"/>: its fleet (with the dev tool's), and each built run's grooming:
-        /// the most of every trail that holds part of it (BB102: a stretch Edit run gave another trail was groomed only by
-        /// the trail on the run's middle), else the run's own.
+        /// The worker's grooming for <paramref name="doc"/>: its fleet (with the dev tool's), and each built trail's own
+        /// grooming, by the id the simulation knows the trail by (BB126: grooming is per trail, not per painted run).
+        /// Before the trails are worked out, each built run's own.
         /// </summary>
         internal static SimGrooming GroomingFor(DesignDocument doc, TrailSections sections, ITrailGeometry geometry)
         {
             var runs = new List<KeyValuePair<ulong, TrailGrooming>>();
+            var kinds = new Dictionary<ulong, TrailKind>();
             var never = DevGroomNever;
-            foreach (var t in doc.Trails)
+            void Add(ulong id, string name, TrailGrooming grooming, TrailKind kind)
             {
-                if (t.Stage != WorkStage.Built) continue;
-                var grooming = GroomingOn(doc, sections, geometry, t);
-                // Task 4.08 B2a, dev only (-groomnever): a run left to grow moguls for the stills; never saved.
-                if (never.Count > 0 && t.Name != null && never.Contains(t.Name)) grooming = new TrailGrooming(GroomSetting.Never, grooming.Priority);
-                runs.Add(new KeyValuePair<ulong, TrailGrooming>(t.Id.Value, grooming));
+                // Task 4.08 B2a, dev only (-groomnever): a trail left to grow moguls for the stills; never saved.
+                if (never.Count > 0 && name != null && never.Contains(name)) grooming = new TrailGrooming(GroomSetting.Never, grooming.Priority);
+                if (kinds.ContainsKey(id)) return;
+                kinds[id] = kind;
+                runs.Add(new KeyValuePair<ulong, TrailGrooming>(id, grooming));
             }
+            if (sections != null)
+                foreach (var t in TrailUnits.Built(sections))
+                    Add(t.UnitId, t.Name ?? TrailUnits.OwnRun(doc, t)?.Name, TrailUnits.GroomingOf(doc, t), TrailUnits.KindOf(doc, t));
+            else
+                foreach (var t in doc.Trails)
+                    if (t.Stage == WorkStage.Built) Add(t.Id.Value, t.Name, t.Grooming, t.Settings.Kind);
             var fleet = doc.Grooming ?? GroomFleet.Empty;
             var dev = DevGroomers;
             if (dev.Count > 0)
             {
                 foreach (var g in dev) if (fleet.Groomers.Count < GroomFleet.MaxGroomers) fleet = fleet.WithAdded(g);
             }
-            return SimGrooming.From(fleet, runs, id => doc.FindTrail(new TrailId(id))?.Settings.Kind ?? TrailKind.Run);
-        }
-
-        static TrailGrooming GroomingOn(DesignDocument doc, TrailSections sections, ITrailGeometry geometry, Trail run)
-        {
-            return TrailGrooming.OfRun(doc, sections, run);
+            return SimGrooming.From(fleet, runs, id => kinds.TryGetValue(id, out var k) ? k : TrailKind.Run);
         }
 
         static List<Groomer> _devGroomers;

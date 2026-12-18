@@ -22,6 +22,11 @@ namespace MountainPlanner.UI.Tools
         SnowSnapHit _hover;
         bool _forward;
         readonly Vector2[] _arrow = new Vector2[5];
+        // The loop warning for the spot under the pointer (diagnostic 24), worked out again only when the spot moves on.
+        SnowId _loopPipe;
+        long _loopAt = -1, _loopRevision = -1;
+        bool _loopForward;
+        string _loop, _loopShown;
 
         public string Id => ToolId;
         public string Name => "Inline pump";
@@ -57,14 +62,50 @@ namespace MountainPlanner.UI.Tools
             _forward = SnowRoutes.AwayFromSource(net, pipe.Id, on.ChainageMm) ^ _flip;
             p.Ring(RingSlot, SnowSnap.Xz(_hover.At), 4, problem == null ? PreviewInk.Ok : PreviewInk.Bad);
             DrawArrow(pipe, on);
-            if (!input.Click) return;
+            string loop = problem == null ? LoopHere(pipe, (long)on.ChainageMm) : null;
+            if (!input.Click)
+            {
+                // Only when it changes: a refused click's reason stays up until the pointer moves on to another answer.
+                if (loop != _loopShown) { _ctx.Window.SetMessage(loop, false); _loopShown = loop; }
+                return;
+            }
             if (problem != null) { _ctx.Window.SetMessage(problem, true); return; }
             var r = _ctx.Submit?.Invoke(new AddSnowTap(_ctx.History.Revision, SnowNodeKind.Pump, pipe.Id, _hover.At, _forward, PumpSpec.Booster), null);
             if (r != null && !r.Accepted) { _ctx.Window.SetMessage(r.Reason, true); return; }
             _ctx.Window.SetMessage(null);
-            _ctx.Notice?.Invoke("Booster placed on " + SnowSnap.Name(pipe));
+            _ctx.Notice?.Invoke(loop == null ? "Booster placed on " + SnowSnap.Name(pipe)
+                : "Booster placed on " + SnowSnap.Name(pipe) + ": its water runs round a loop, its card has the valve to close");
             _flip = false;
+            _loopRevision = -1;
             Card();
+        }
+
+        /// <summary>
+        /// Bug Bash 2 (the boosters' loop): what a booster here would be told, before it is placed. The network is built
+        /// with the booster on it and read for diagnostic 24; the answer holds for 10 m of line, a direction and a design.
+        /// </summary>
+        string LoopHere(SnowPipe pipe, long chainageMm)
+        {
+            long at = chainageMm / 10_000;
+            long revision = _ctx.History.Revision;
+            if (pipe.Id == _loopPipe && at == _loopAt && _forward == _loopForward && revision == _loopRevision) return _loop;
+            _loopPipe = pipe.Id; _loopAt = at; _loopForward = _forward; _loopRevision = revision;
+            _loop = null;
+            var service = _ctx.Snow?.Invoke();
+            if (service == null) return null;
+            var doc = _ctx.History.Document;
+            var tried = new AddSnowTap(revision, SnowNodeKind.Pump, pipe.Id, _hover.At, _forward, PumpSpec.Booster).Apply(doc);
+            if (!tried.Accepted) return null;
+            var draft = tried.Document.Snow;
+            foreach (var d in service.Compile(draft).Diagnostics)
+            {
+                if (d.Code != 24 || doc.Snow.FindNode(d.On) != null) continue;
+                var shut = draft.FindPipe(d.Other);
+                _loop = "A booster here pumps round a loop back to its own inlet, so it adds little"
+                    + (shut != null ? $": close the {(d.OtherFrom ? "start" : "end")} valve on {SnowSnap.Name(shut)} (its card offers it)." : ".");
+                break;
+            }
+            return _loop;
         }
 
         void DrawArrow(SnowPipe pipe, SnowGeometry.OnRoute on)

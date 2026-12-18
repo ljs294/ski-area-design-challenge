@@ -32,7 +32,7 @@ namespace MountainPlanner.App
             var cam = Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null;
             var mouse = UnityEngine.InputSystem.Mouse.current;
             var doc = Design?.Document;
-            bool picking = cam != null && mouse != null && doc != null && doc.Buildings.Count > 0 && !_scriptedRun && !_networkOn && !PhotoOpen
+            bool picking = cam != null && mouse != null && doc != null && doc.Buildings.Count > 0 && !_scriptedRun && !_networkOn && !_snowTabOn && !PhotoOpen
                            && (_tools == null || !_tools.Armed) && _hoveredId == 0 && _hoveredTrailRow == 0 && _snowHover.IsNone;
             Vector2 pos = mouse != null ? mouse.position.ReadValue() : default;
             ulong hit = picking && !PointerOverUi(pos) ? BuildingUnder(cam, pos, doc) : 0;

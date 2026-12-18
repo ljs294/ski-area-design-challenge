@@ -23,6 +23,7 @@ namespace MountainPlanner.App
         Task<(NetworkReport Report, TrailSections Sections)> _networkJob;
         System.Diagnostics.Stopwatch _networkWatch;
         DesignDocument _networkJobDoc, _networkPending;
+        long _networkJobEpoch = -1, _networkPendingEpoch = -1;   // BB104: EpochOf each, taken when it was asked for
         NetworkReport _network;
         DesignDocument _networkDoc;
         bool _networkWired, _networkOn;
@@ -45,11 +46,11 @@ namespace MountainPlanner.App
         void RequestNetwork(DesignDocument doc)
         {
             WireNetwork();
-            if (_networkJob != null) { _networkPending = doc; return; }
-            StartNetwork(doc);
+            if (_networkJob != null) { _networkPending = doc; _networkPendingEpoch = EpochOf(doc); return; }
+            StartNetwork(doc, EpochOf(doc));
         }
 
-        void StartNetwork(DesignDocument doc)
+        void StartNetwork(DesignDocument doc, long epoch)
         {
             var earthwork = _edits?.Earthwork;
             if (earthwork == null || _builtFor == null) { Debug.LogWarning("[Network] no earthwork yet: the network waits for the next rebuild"); return; }
@@ -62,6 +63,8 @@ namespace MountainPlanner.App
             }
             var geometry = _netGeometry;
             _networkJobDoc = doc;
+            _networkJobEpoch = epoch;
+            _countNetworks++;
             _networkWatch = System.Diagnostics.Stopwatch.StartNew();
             // NT43, NT44: the trails as the player sees them, from the built graph and the plans' own.
             _networkJob = Task.Run(() =>
@@ -93,7 +96,25 @@ namespace MountainPlanner.App
                 return r.Accepted ? null : r.Reason;
             };
             Hud.NetworkRowHovered += id => { _netRowHover = id; _networkView?.SetHover(-1, LiftRow(id), 0, LiftRow(id) == 0 ? id : 0); };
-            Hud.CardClosed += () => { if (_pickTrail != 0 || _pickLift != 0 || _pickArea != 0) ClearNetworkPick(); };   // NT11: the card's ✕
+            Hud.CardClosed += OnCardClosed;   // NT11: the card's ✕
+        }
+
+        /// <summary>
+        /// NT11: the pick's card closed, so the pick goes. Bug Bash 2 BB111: with pinned cards several trail and lift cards
+        /// are open, and one that isn't the pick's closing leaves the pick (and the other cards) alone; the pick's own card
+        /// closing drops the pick without closing the cards that stay.
+        /// </summary>
+        void OnCardClosed()
+        {
+            if (_pickTrail == 0 && _pickLift == 0 && _pickArea == 0) return;
+            string kind = Hud.ClosedCardKind;
+            if (kind == null) { ClearNetworkPick(); return; }
+            bool picks = kind == "trail" ? _pickTrail != 0 && TrailRowOf(_pickTrail, _pickStartMm) == Hud.ClosedCardId
+                       : kind == "lift" && _pickLift != 0 && _pickLift == Hud.ClosedCardId;
+            if (!picks) return;
+            _pickTrail = _pickLift = _pickNode = _pickArea = 0;
+            _pickStartMm = -1;
+            ApplyNetworkPick();
         }
 
         ulong LiftRow(ulong id) => _network != null && _network.Of(new LiftId(id)) != null ? id : 0;
@@ -105,6 +126,7 @@ namespace MountainPlanner.App
             {
                 var job = _networkJob;
                 var doc = _networkJobDoc;
+                long epoch = _networkJobEpoch;
                 _networkJob = null;
                 if (job.Status == TaskStatus.RanToCompletion)
                 {
@@ -113,7 +135,8 @@ namespace MountainPlanner.App
                     var landing = System.Diagnostics.Stopwatch.StartNew();
                     ApplyNetwork(doc, r);
                     ApplySections(doc, sections);
-                    NetworkForSimulation(doc, r.Graph, FactsFor(doc, sections));   // LO-10 and GU-07's inputs
+                    NetworkForSimulation(doc, r.Graph, FactsFor(doc, sections), epoch);   // LO-10 and GU-07's inputs
+                    ReadTrailsAgainOnOpen(doc, sections);   // BB126: once a load (MountainViewer.SimTrails.cs)
                     Debug.Log($"[Network] {r.Lifts.Count} lifts, {r.Trails.Count} trails, {r.Graph.Nodes.Count} nodes, {r.Graph.Edges.Count} edges " +
                               $"in {offThread:F0} ms off the main thread, {landing.Elapsed.TotalMilliseconds:F1} ms landing on it; {r.LiftWarnings} lift and {r.TrailWarnings} trail warnings");
                 }
@@ -122,7 +145,7 @@ namespace MountainPlanner.App
                 {
                     var next = _networkPending;
                     _networkPending = null;
-                    StartNetwork(next);
+                    StartNetwork(next, _networkPendingEpoch);
                 }
             }
             if (_networkView == null || !_networkOn || cam == null) return;

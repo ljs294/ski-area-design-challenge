@@ -20,7 +20,8 @@ namespace MountainPlanner.App.Diagnostics
     /// Unity's own crash folder for those.
     ///
     /// Players install it before the first scene; the editor doesn't (its errors are the developer's console). Flags:
-    /// -errorlogs &lt;folder&gt; writes elsewhere (the release smoke test); -crashtest forces a test exception on the main
+    /// -errorlogs &lt;folder&gt; writes elsewhere (the release smoke test), and a run on -data &lt;folder&gt; writes under
+    /// that folder, so a test run never fills or pushes out the player's own logs (Bug Bash 2 BB114); -crashtest forces a test exception on the main
     /// thread and one on a worker once the title is in; -smoketest does that, then quits with 0 when both reached the log
     /// and the title came from the built-in demo, else 3.
     /// </summary>
@@ -61,7 +62,7 @@ namespace MountainPlanner.App.Diagnostics
             if (Application.isEditor) return;
             PrefsMigration.Run();   // before anything reads PlayerPrefs (Alpine Labs, task P2-10)
             string[] args = Environment.GetCommandLineArgs();
-            Install(Arg(args, "-errorlogs") ?? ErrorLog.FolderIn(MountainViewer.DataRoot), header: false);
+            Install(FolderFor(args, MountainViewer.DataRoot), header: false);
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -233,6 +234,18 @@ namespace MountainPlanner.App.Diagnostics
         {
             var r = Screen.currentResolution;
             return $"{Screen.width}x{Screen.height} {Screen.fullScreenMode}, desktop {r.width}x{r.height} at {r.refreshRateRatio.value:0.#} Hz";
+        }
+
+        /// <summary>
+        /// Where this run's error logs go: -errorlogs' folder, else Logs under -data's folder (BB114: a run on a scratch
+        /// data folder is not the player's session), else Logs under the player's data root.
+        /// </summary>
+        public static string FolderFor(string[] args, string dataRoot)
+        {
+            string asked = Arg(args, "-errorlogs");
+            if (asked != null) return asked;
+            string data = Arg(args, "-data");
+            return ErrorLog.FolderIn(data != null ? Path.GetFullPath(data) : dataRoot);
         }
 
         static string Arg(string[] args, string name)

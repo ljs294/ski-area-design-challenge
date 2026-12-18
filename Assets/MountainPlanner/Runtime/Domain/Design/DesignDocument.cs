@@ -288,7 +288,14 @@ namespace MountainPlanner.Domain.Design
 
         // Copy-on-write edits: each returns a new document sharing every untouched entity.
 
-        internal DesignDocument WithOrdinal(long nextOrdinal) => new DesignDocument(Seed, nextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings);
+        internal DesignDocument WithOrdinal(long nextOrdinal) => new DesignDocument(Seed, nextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, _grooming, _buildings).KeepNodes(this);
+
+        /// <summary>BB104: the trail nodes depend on the trails alone, so a copy with the very same trails keeps them built.</summary>
+        DesignDocument KeepNodes(DesignDocument from)
+        {
+            if (ReferenceEquals(_trails, from._trails)) _nodes = from._nodes;
+            return this;
+        }
 
         internal DesignDocument PutTrail(Trail trail)
         {
@@ -488,11 +495,51 @@ namespace MountainPlanner.Domain.Design
 
         /// <summary>The snowmaking network replaced (task 4.15).</summary>
         internal DesignDocument WithSnow(SnowNetwork snow) => ReferenceEquals(snow, _snow) ? this
-            : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, snow, _grooming, _buildings);
+            : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, snow, _grooming, _buildings).KeepNodes(this);
 
         /// <summary>The groomers and crew pins replaced (task 4.25).</summary>
         internal DesignDocument WithGrooming(GroomFleet grooming) => ReferenceEquals(grooming, _grooming) ? this
-            : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, grooming, _buildings);
+            : new DesignDocument(Seed, NextOrdinal, _trails, _lifts, _strokes, _areas, _lines, _cuts, _hours, _ponds, _dams, _lakes, _streams, _snow, grooming, _buildings).KeepNodes(this);
+
+        /// <summary>
+        /// Bug Bash 2 BB104: whether everything but the snowmaking network is the very same as <paramref name="other"/>'s.
+        /// A command shares every part it doesn't touch (copy-on-write), so this is a handful of reference checks: true
+        /// across a gun, hydrant, pipe or pump house added, edited or removed (and their undo), false across anything else.
+        /// What only reads the trails, lifts, water, buildings or fleet can stand still across such an edit.
+        /// </summary>
+        public bool SameButSnow(DesignDocument other) =>
+            other != null && Seed == other.Seed && _hours.Equals(other._hours)
+            && ReferenceEquals(_trails, other._trails) && ReferenceEquals(_lifts, other._lifts) && ReferenceEquals(_strokes, other._strokes)
+            && ReferenceEquals(_areas, other._areas) && ReferenceEquals(_lines, other._lines) && ReferenceEquals(_cuts, other._cuts)
+            && ReferenceEquals(_ponds, other._ponds) && ReferenceEquals(_dams, other._dams) && ReferenceEquals(_lakes, other._lakes)
+            && ReferenceEquals(_streams, other._streams) && ReferenceEquals(_grooming, other._grooming) && ReferenceEquals(_buildings, other._buildings);
+
+        /// <summary>
+        /// Bug Bash 2 BB109: as <see cref="SameButSnow"/>, and the trails and shaped trails may differ in their upkeep (the
+        /// grooming and snowmaking settings, <see cref="Trail.SameButUpkeep"/>): true across a grooming or snowmaking
+        /// setting chosen for a trail (and its undo) too. Everything built, drawn and skied is the same in both designs,
+        /// so what reads no upkeep setting (the built work, the ski network, the skiers' paths, the water, the groomers'
+        /// ways) can stand still across such a change. Trail by trail: a few field checks each.
+        /// </summary>
+        public bool SameButSnowAndUpkeep(DesignDocument other)
+        {
+            if (other == null || Seed != other.Seed || !_hours.Equals(other._hours)) return false;
+            if (!ReferenceEquals(_lifts, other._lifts) || !ReferenceEquals(_strokes, other._strokes) || !ReferenceEquals(_areas, other._areas)
+                || !ReferenceEquals(_cuts, other._cuts) || !ReferenceEquals(_ponds, other._ponds) || !ReferenceEquals(_dams, other._dams)
+                || !ReferenceEquals(_lakes, other._lakes) || !ReferenceEquals(_streams, other._streams) || !ReferenceEquals(_grooming, other._grooming)
+                || !ReferenceEquals(_buildings, other._buildings)) return false;
+            if (!ReferenceEquals(_trails, other._trails))
+            {
+                if (_trails.Length != other._trails.Length) return false;
+                for (int i = 0; i < _trails.Length; i++) if (!_trails[i].SameButUpkeep(other._trails[i])) return false;
+            }
+            if (!ReferenceEquals(_lines, other._lines))
+            {
+                if (_lines.Length != other._lines.Length) return false;
+                for (int i = 0; i < _lines.Length; i++) if (!_lines[i].SameButUpkeep(other._lines[i])) return false;
+            }
+            return true;
+        }
 
         /// <summary>Whether a command changed the trails or their lines, so <see cref="TrailLines.Normalise"/> must run.</summary>
         internal bool TrailsDifferFrom(DesignDocument other) =>

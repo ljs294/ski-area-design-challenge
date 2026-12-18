@@ -1,0 +1,98 @@
+{
+    "schema": "mountain-planner-snow-edit-benchmark/1",
+    "commit": "1ac054f8c10cfca669f34c04546809ccfc9098ee",
+    "measuredUtc": "2026-12-15T23:16:41.2582180Z",
+    "gpu": "NVIDIA GeForce RTX 3060 Ti",
+    "cpu": "AMD Ryzen 5 5600X 6-Core Processor ",
+    "site": "Jackson Hole",
+    "screen": "1920x1080",
+    "quality": "High",
+    "commitDirty": true,
+    "development": false,
+    "pass": true,
+    "trails": 21,
+    "lifts": 7,
+    "pipes": 3,
+    "nodes": 22,
+    "gunsBefore": 19,
+    "gunsPlaced": 50,
+    "rejected": 0,
+    "hydrantClick": {
+        "count": 49,
+        "mean": 0.4308326542377472,
+        "p50": 0.382099986076355,
+        "p95": 0.49300000071525576,
+        "max": 2.2934999465942385
+    },
+    "gunClick": {
+        "count": 50,
+        "mean": 5.592497825622559,
+        "p50": 0.5400999784469605,
+        "p95": 0.7156000137329102,
+        "max": 253.06649780273438
+    },
+    "undoClick": {
+        "count": 99,
+        "mean": 0.01814444363117218,
+        "p50": 0.014999999664723874,
+        "p95": 0.0203000009059906,
+        "max": 0.29989999532699587
+    },
+    "hydrantWorstFrame": {
+        "count": 49,
+        "mean": 6.595653057098389,
+        "p50": 5.974999904632568,
+        "p95": 6.89109992980957,
+        "max": 35.402198791503909
+    },
+    "gunWorstFrame": {
+        "count": 50,
+        "mean": 13.395268440246582,
+        "p50": 8.579500198364258,
+        "p95": 15.160904884338379,
+        "max": 260.5675964355469
+    },
+    "undoWorstFrame": {
+        "count": 99,
+        "mean": 6.745307922363281,
+        "p50": 5.296102523803711,
+        "p95": 14.275701522827149,
+        "max": 15.87760066986084
+    },
+    "hydrantSettled": {
+        "count": 49,
+        "mean": 15.384346961975098,
+        "p50": 14.721699714660645,
+        "p95": 16.65959930419922,
+        "max": 40.55189895629883
+    },
+    "gunSettled": {
+        "count": 50,
+        "mean": 599.8595581054688,
+        "p50": 585.4473266601563,
+        "p95": 628.53662109375,
+        "max": 833.5067749023438
+    },
+    "undoSettled": {
+        "count": 99,
+        "mean": 309.302001953125,
+        "p50": 561.2374267578125,
+        "p95": 616.8463745117188,
+        "max": 627.0631103515625
+    },
+    "idleFrame": {
+        "count": 120,
+        "mean": 4.223136901855469,
+        "p50": 3.9045989513397219,
+        "p95": 4.822399616241455,
+        "max": 4.857405185699463
+    },
+    "hydrantFramesOver": 1,
+    "gunFramesOver": 1,
+    "undoFramesOver": 0,
+    "frameBudgetMs": 20.0,
+    "gunDesignsSent": 50,
+    "gunBuiltRuns": 0,
+    "gunSkiNetworkBuilds": 0,
+    "gunSkierPathBuilds": 0
+}

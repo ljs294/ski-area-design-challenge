@@ -74,6 +74,9 @@ namespace MountainPlanner.Domain.Snowmaking
         /// <summary>The design pipe a link is part of, or the pump's design node.</summary>
         public readonly SnowId[] LinkDesign;
         public readonly bool[] ValveClosed;
+        /// <summary>A pipe link that holds one of its water line's end valves: bit 1 the line's first end's (at the link's
+        /// <see cref="A"/>), bit 2 its last end's (at <see cref="B"/>); 0 for a stretch between two taps.</summary>
+        public readonly byte[] PipeEnd;
         public readonly PumpSpec[] Pump;
 
         /// <summary>Every gun with its hydrant's hydraulic node (-1: not on a working hydrant).</summary>
@@ -108,6 +111,7 @@ namespace MountainPlanner.Domain.Snowmaking
             DiameterIn = b.LDia.ToArray();
             LinkDesign = b.LDesign.ToArray();
             ValveClosed = b.LClosed.ToArray();
+            PipeEnd = b.LEnd.ToArray();
             Pump = b.LPump.ToArray();
             Guns = b.Guns.ToArray();
             GunNode = b.GunNode.ToArray();
@@ -328,7 +332,8 @@ namespace MountainPlanner.Domain.Snowmaking
             return graph;
         }
 
-        /// <summary>The network-shape diagnostics (HY-09 4, 7, 19): no route, a pump facing away, a closed valve.</summary>
+        /// <summary>The network-shape diagnostics (HY-09 4, 7, 19, 24): no route, a pump facing away, a closed valve, a pump
+        /// whose water runs round a loop back to its own inlet.</summary>
         void CompileChecks(SnowNetwork net)
         {
             int n = NodeCount;
@@ -355,8 +360,93 @@ namespace MountainPlanner.Domain.Snowmaking
                 var without = Reach(adj, j => !ValveClosed[j], k);
                 bool sucWet = without[A[k]];
                 bool disWet = ReachBackwards(adj, B[k], k);
-                if (!sucWet && disWet) Diagnostics.Add(new SnowDiagnostic(7, LinkDesign[k], "This pump faces away from the source: flip it or turn it off."));
+                if (!sucWet && disWet) { Diagnostics.Add(new SnowDiagnostic(7, LinkDesign[k], "This pump faces away from the source: flip it or turn it off.")); continue; }
+                LoopCheck(net, adj, k);
             }
+        }
+
+        /// <summary>
+        /// HY-09 24 (Bug Bash 2, owner 2026-12-15): an operating pump whose discharge leads back to its own suction by open
+        /// pipes pushes water round that loop and adds little past it (on the owner's network 3,200 gpm went round with
+        /// every gun off, and a +300 psi booster added 110). The diagnostic names the lines of the shortest way back and one
+        /// end valve on it that closes the loop (<see cref="SnowDiagnostic.Other"/>): the highest on the way back, so the
+        /// pumped side and the way back each keep the water that climbs them, and never one that would leave a part of the
+        /// network without water.
+        /// </summary>
+        void LoopCheck(SnowNetwork net, List<int>[] adj, int pump)
+        {
+            int n = NodeCount, from = B[pump], to = A[pump];
+            var dist = new double[n];
+            var via = new int[n];
+            for (int i = 0; i < n; i++) { dist[i] = double.PositiveInfinity; via[i] = -1; }
+            var heap = new SortedSet<(double, int)>();
+            dist[from] = 0;
+            heap.Add((0, from));
+            while (heap.Count > 0)
+            {
+                var (d, x) = heap.Min;
+                heap.Remove(heap.Min);
+                if (x == to) break;
+                foreach (int k in adj[x])
+                {
+                    if (k == pump || ValveClosed[k]) continue;
+                    int y;
+                    if (A[k] == x) y = B[k];
+                    else if (LinkKind[k] == HLinkKind.Pipe) y = A[k];
+                    else continue;   // a pump, an intake or an outlet passes water one way
+                    if (Kind[y] == HNodeKind.Water) continue;   // through a pond is a transfer, not a loop of pipes
+                    double nd = d + LengthFt[k];
+                    if (nd >= dist[y]) continue;
+                    if (!double.IsPositiveInfinity(dist[y])) heap.Remove((dist[y], y));
+                    dist[y] = nd;
+                    via[y] = k;
+                    heap.Add((nd, y));
+                }
+            }
+            if (via[to] < 0) return;
+            // Walk back from the inlet: the lines in the order the water takes them, and the end valves on the way.
+            var lines = new List<SnowId>();
+            var close = SnowId.None;
+            bool closeFrom = false;
+            double closeElev = double.NegativeInfinity;
+            int wet = 0;
+            foreach (bool r in Reached) if (r) wet++;
+            for (int x = to; x != from;)
+            {
+                int k = via[x];
+                int back = A[k] == x ? B[k] : A[k];
+                if (LinkKind[k] == HLinkKind.Pipe)
+                {
+                    if (lines.Count == 0 || lines[lines.Count - 1] != LinkDesign[k]) lines.Add(LinkDesign[k]);
+                    for (int bit = 1; bit <= 2; bit++)
+                    {
+                        if ((PipeEnd[k] & bit) == 0) continue;
+                        double elev = ElevFt[bit == 1 ? A[k] : B[k]];
+                        if (elev <= closeElev) continue;
+                        // Shut, it must leave every part of the network its water (the pump's own inlet among them).
+                        int shut = k, still = 0;
+                        foreach (bool r in Reach(adj, j => !ValveClosed[j] && j != shut, -1)) if (r) still++;
+                        if (still < wet) continue;
+                        close = LinkDesign[k];
+                        closeFrom = bit == 1;
+                        closeElev = elev;
+                    }
+                }
+                x = back;
+            }
+            lines.Reverse();
+            var names = new List<string>();
+            foreach (var id in lines)
+            {
+                string name = net.FindPipe(id)?.Name;
+                if (!string.IsNullOrEmpty(name) && !names.Contains(name)) names.Add(name);
+            }
+            string through = names.Count == 0 ? "its own line"
+                           : names.Count == 1 ? names[0]
+                           : string.Join(", ", names.GetRange(0, names.Count - 1)) + " and " + names[names.Count - 1];
+            Diagnostics.Add(new SnowDiagnostic(24, LinkDesign[pump],
+                $"Its water runs round a loop back to its own inlet (through {through}), so it adds little past it: close a valve on that loop.",
+                close, closeFrom));
         }
 
         bool[] Reach(List<int>[] adj, Func<int, bool> open, int skip)
@@ -418,6 +508,7 @@ namespace MountainPlanner.Domain.Snowmaking
             public readonly List<double> LR = new List<double>(), LLen = new List<double>();
             public readonly List<SnowId> LDesign = new List<SnowId>();
             public readonly List<bool> LClosed = new List<bool>();
+            public readonly List<byte> LEnd = new List<byte>();
             public readonly List<PumpSpec> LPump = new List<PumpSpec>();
             public readonly List<SnowGun> Guns = new List<SnowGun>();
             public readonly List<int> GunNode = new List<int>();
@@ -514,8 +605,9 @@ namespace MountainPlanner.Domain.Snowmaking
                 return Node(HNodeKind.Water, at, ft, ft, SnowId.None, source);
             }
 
-            public int Link(HLinkKind kind, int a, int b, double r, double lengthFt, SnowId design, int dia = 0, bool closed = false, PumpSpec pump = default)
+            public int Link(HLinkKind kind, int a, int b, double r, double lengthFt, SnowId design, int dia = 0, bool closed = false, PumpSpec pump = default, byte end = 0)
             {
+                LEnd.Add(end);
                 LKind.Add(kind);
                 LA.Add(a);
                 LB.Add(b);
@@ -551,18 +643,19 @@ namespace MountainPlanner.Domain.Snowmaking
                 int high = -1;
                 double top = Math.Max(z[0], z[steps]) + 1.0;   // a high point counts when it stands a foot above both ends
                 for (int i = 1; i < steps; i++) if (z[i] > top) { top = z[i]; high = i; }
-                bool closedA = p.FromClosed && a == EndOf(p, true);
-                bool closedB = p.ToClosed && b == EndOf(p, false);
+                bool endA = a == EndOf(p, true), endB = b == EndOf(p, false);
+                bool closedA = p.FromClosed && endA;
+                bool closedB = p.ToClosed && endB;
                 if (high < 0)
                 {
                     double len = Length3D(z, 0, steps, step);
-                    Link(HLinkKind.Pipe, a, b, Resistance(len, p.DiameterIn), len, p.Id, p.DiameterIn, closedA || closedB);
+                    Link(HLinkKind.Pipe, a, b, Resistance(len, p.DiameterIn), len, p.Id, p.DiameterIn, closedA || closedB, end: (byte)((endA ? 1 : 0) | (endB ? 2 : 0)));
                     return;
                 }
                 int h = Node(HNodeKind.HighPoint, pts[high], z[high] - _bury * FtPerMm, z[high], SnowId.None);
                 double l1 = Length3D(z, 0, high, step), l2 = Length3D(z, high, steps, step);
-                Link(HLinkKind.Pipe, a, h, Resistance(l1, p.DiameterIn), l1, p.Id, p.DiameterIn, closedA);
-                Link(HLinkKind.Pipe, h, b, Resistance(l2, p.DiameterIn), l2, p.Id, p.DiameterIn, closedB);
+                Link(HLinkKind.Pipe, a, h, Resistance(l1, p.DiameterIn), l1, p.Id, p.DiameterIn, closedA, end: (byte)(endA ? 1 : 0));
+                Link(HLinkKind.Pipe, h, b, Resistance(l2, p.DiameterIn), l2, p.Id, p.DiameterIn, closedB, end: (byte)(endB ? 2 : 0));
             }
 
             static double Length3D(double[] z, int i0, int i1, double step)
@@ -574,21 +667,27 @@ namespace MountainPlanner.Domain.Snowmaking
         }
     }
 
-    /// <summary>One HY-09 diagnostic: its number (1–23), the entity it points at and the player's words.</summary>
+    /// <summary>One HY-09 diagnostic: its number (1–24), the entity it points at and the player's words.</summary>
     public readonly struct SnowDiagnostic
     {
         public readonly int Code;
         public readonly SnowId On;
         public readonly string Text;
-        public SnowDiagnostic(int code, SnowId on, string text)
+        /// <summary>A second part the fix acts on (24: the water line whose end valve closes the loop), or none.</summary>
+        public readonly SnowId Other;
+        /// <summary>24: the valve is at that line's first end (else its last).</summary>
+        public readonly bool OtherFrom;
+        public SnowDiagnostic(int code, SnowId on, string text, SnowId other = default, bool otherFrom = false)
         {
             Code = code;
             On = on;
             Text = text;
+            Other = other;
+            OtherFrom = otherFrom;
         }
 
         /// <summary>Warnings let the network run; errors stop the part they name.</summary>
-        public bool IsWarning => Code == 13 && Text.StartsWith("Near", StringComparison.Ordinal) || Code == 14 || Code == 15 || Code == 20;
+        public bool IsWarning => Code == 13 && Text.StartsWith("Near", StringComparison.Ordinal) || Code == 14 || Code == 15 || Code == 20 || Code == 24;
         public override string ToString() => $"{Code}: {Text}";
     }
 }

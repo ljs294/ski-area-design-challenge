@@ -54,7 +54,11 @@ namespace MountainPlanner.UI
         public event Action<ulong> NetworkTrailChosen;
         /// <summary>A lift or trail row under the pointer in Analysis › Network (0 for none).</summary>
         public event Action<ulong> NetworkRowHovered;
-        /// <summary>A lift's or trail's card closed (its ✕, Esc or another pick): the app clears the Network pick (NT11).</summary>
+        /// <summary>
+        /// A card closed (its ✕, Esc or another pick): the app clears the Network pick (NT11). For a trail's or lift's card
+        /// <see cref="ClosedCardKind"/> and <see cref="ClosedCardId"/> say which, while this is raised (BB111: with pinned
+        /// cards the one that closed need not be the pick's).
+        /// </summary>
         public event Action CardClosed;
 
         /// <summary>Whether the Network view is on: Analysis open on its Network tab.</summary>
@@ -105,13 +109,7 @@ namespace MountainPlanner.UI
             SetNetworkCounts(0, 0, 0, 0);
 
             // NT12: the cards stack under the legend in the right-hand column; the legend gets a fold.
-            var rcol = _root.Q("rcol");
-            foreach (var card in new[] { _trailCard, _liftCard })
-            {
-                if (card == null) continue;
-                card.AddToClassList("an-card--stacked");
-                rcol.Add(card);
-            }
+            HomeCardsIn(_root.Q("rcol"));
             _legendFold = new Button(() => { _legendPeek = !_legendPeek; FoldLegend(); }) { name = "legend-fold", text = "▸", tooltip = "Show the key" };
             _legendFold.AddToClassList("legend__fold");
             _legendFold.AddToClassList("hidden");
@@ -211,6 +209,7 @@ namespace MountainPlanner.UI
                 _legendBody.Add(Note("Click a lift, a stretch of trail or a node to light everything you can ski to from it. Esc or a click on empty ground clears it."));
             }
             else if (_groomView) { ShowGroomKey(); return; }   // task 4.25 PR B: the grooming colours' key
+            else if (_snowView) { ShowSnowKey(); return; }   // Bug Bash 2 BB123 part 2: the snowmaking map's key
             else
             {
                 _shownLegend = null;   // the info layer's own legend comes back
@@ -253,12 +252,14 @@ namespace MountainPlanner.UI
         {
             FoldLegend();
             if (closed) CardClosed?.Invoke();
+            ClosedCardKind = null;
+            ClosedCardId = 0;
         }
 
         void FoldLegend()
         {
             if (_legend == null || _legendFold == null) return;
-            bool card = _trailCardId != 0 || _liftCardId != 0 || _areaCardId != 0 || _skierCardSerial != 0 || _waterCardKey != null || GroomCardOpen;
+            bool card = StackedCardOpen || _areaCardId != 0 || _skierCardSerial != 0 || _waterCardKey != null || GroomCardOpen;
             bool folded = card && !_legendPeek;
             if (!card) _legendPeek = false;
             _legend.EnableInClassList("legend--folded", folded);

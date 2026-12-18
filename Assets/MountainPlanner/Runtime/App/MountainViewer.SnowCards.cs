@@ -45,6 +45,7 @@ namespace MountainPlanner.App
             if (picking && !PointerOverUi(pos)) hit = SnowUnder(cam, pos, net, out atMm);
             _snowHover = hit;
 
+            SnowCardDeleteKey(UnityEngine.InputSystem.Keyboard.current);
             // The card follows the design and each solve.
             string card = Hud.WaterCardKey;
             bool snowCard = SnowCards.TryParse(card, out var cardId);
@@ -55,6 +56,7 @@ namespace MountainPlanner.App
                 bool pending = _snowCompile != null || !_simSnowNetSent || (s?.SnowSolvePending ?? false);
                 if (!ReferenceEquals(sol, _snowCardSol) || !ReferenceEquals(s?.GunFigures, _snowCardFigures) || pending != _snowCardPending || (Design?.Revision ?? -1) != _snowCardRevision) ShowWaterCardFor(card);
             }
+            if (!_snowPathFor.IsNone && (!snowCard || cardId != _snowPathFor)) ClearSnowPath();   // BB123: the path goes with its card
             // The light: the hovered part and the open card's, only while no tool owns it (Check's Show me does).
             if (!armed)
             {
@@ -148,7 +150,31 @@ namespace MountainPlanner.App
             _snowCardRevision = Design?.Revision ?? -1;
             // A solve of another network (an edit on its way) shows no figures until the new one lands.
             if (sol != null && (_snowNetBuilt == null || !ReferenceEquals(sol.Graph, _snowNetBuilt.Graph))) { sol = null; pending = true; }
-            return SnowCards.For(doc.Snow, sol, new SnowId(id), _snowCardAtMm, SnowSourceName, pending, s?.GunFigures, SnowTrailName, s?.GunTrails, TrailMakeOfRun);
+            var model = SnowCards.For(doc.Snow, sol, new SnowId(id), _snowCardAtMm, SnowSourceName, pending, s?.GunFigures, SnowTrailName, s?.GunTrails, TrailMakeOfRun);
+            // Bug Bash 2 BB123: the card's path stays lit, and follows each new answer, while its Show path is on.
+            if (_snowPathFor.Value == id)
+            {
+                var path = SnowCards.Path(doc.Snow, sol, _snowPathFor, _snowCardAtMm);
+                if (model is WaterCardModel m && m.Actions != null && path.Count > 0)
+                {
+                    for (int i = 0; i < m.Actions.Length; i++)
+                        if (m.Actions[i].Id == SnowCards.PathAction) m.Actions[i].On = true;
+                    model = m;
+                    _snowView?.Path(path);
+                }
+                else if (sol != null) ClearSnowPath();   // the part is gone, or no water reaches it any more
+            }
+            return model;
+        }
+
+        /// <summary>The part whose card has Show path on (none: no path lit).</summary>
+        SnowId _snowPathFor;
+
+        void ClearSnowPath()
+        {
+            if (_snowPathFor.IsNone) return;
+            _snowPathFor = SnowId.None;
+            _snowView?.Path(null);
         }
 
         string SnowSourceName(ulong source)
@@ -174,12 +200,39 @@ namespace MountainPlanner.App
         {
             var history = Design;
             if (history == null) return;
+            if (action == SnowCards.PathAction)
+            {
+                // BB123: the game's own button, no design change: the way this part's water comes, lit on the map.
+                if (_snowPathFor.Value == id) ClearSnowPath();
+                else { _snowView?.Path(null); _snowPathFor = new SnowId(id); }
+                ShowWaterCardFor(key);
+                return;
+            }
             var cmd = SnowCards.Action(history.Document.Snow, history.Revision, new SnowId(id), action, out string done);
-            if (cmd == null) return;
-            var r = history.Submit(cmd);
+            if (cmd == null) { if (done != null) Hud.Toast(done); return; }
+            bool remove = cmd is RemoveSnow;
+            // BB105: a removal that takes a pad with it (a pump house, an inline pump) puts its ground back in the same step.
+            DesignEarthwork.Result pads = null;
+            DesignDocument triedOn = null;
+            CommandResult tried = null;
+            var terrain = remove ? ToolHost.PadsFor(Ground, history, cmd, null, out pads, out triedOn, out tried) : null;
+            var r = history.Submit(cmd, terrain, triedOn, tried);
+            if (pads != null && r.Accepted && ReferenceEquals(history.Terrain, pads.Edits)) Ground?.Earthwork?.Accept(pads);
             if (!r.Accepted) Hud.Toast(r.Reason);
-            else if (done != null) Hud.Toast(done);
-            ShowWaterCardFor(key);
+            else if (done != null) Hud.Toast(remove ? done + " · Ctrl+Z puts it back" : done);
+            if (remove && r.Accepted) Hud.CloseWaterCardIfOpen();
+            else ShowWaterCardFor(key);
+        }
+
+        /// <summary>BB105: Delete takes out the part whose card is open (no tool in hand), its guns staying as the card's
+        /// first Remove button does.</summary>
+        void SnowCardDeleteKey(UnityEngine.InputSystem.Keyboard keys)
+        {
+            if (keys == null || Hud == null || (_tools != null && _tools.Armed) || UiHasKeyboard()) return;
+            if (!MountainPlanner.Presentation.KeyBindings.Pressed(keys, MountainPlanner.Presentation.GameAction.DeleteSelected)) return;
+            string key = Hud.WaterCardKey;
+            if (!SnowCards.TryParse(key, out var id)) return;
+            SnowCardAction(key, id.Value, SnowCards.RemoveAction);
         }
     }
 }

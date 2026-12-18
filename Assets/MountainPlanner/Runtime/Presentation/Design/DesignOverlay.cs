@@ -27,7 +27,28 @@ namespace MountainPlanner.Presentation.Design
             Draw(history.Document);
         }
 
-        void OnChanged(DesignSnapshot snapshot) => Draw(snapshot.Document);
+        // BB104: the overlay draws lifts and trails only, so a change that left both lists the very same draws nothing new.
+        void OnChanged(DesignSnapshot snapshot)
+        {
+            var doc = snapshot.Document;
+            if (doc != null && ReferenceEquals(doc.Lifts, _drawnLifts) && ReferenceEquals(doc.Trails, _drawnTrails)) return;
+            // BB109: nor does a trail's grooming or snowmaking setting chosen (every trail the same but for those).
+            if (doc != null && ReferenceEquals(doc.Lifts, _drawnLifts) && _drawnTrails is System.Collections.Generic.IReadOnlyList<Trail> drawn && SameButUpkeep(doc.Trails, drawn))
+            {
+                _drawnTrails = doc.Trails;
+                return;
+            }
+            Draw(doc);
+        }
+
+        object _drawnLifts, _drawnTrails;
+
+        static bool SameButUpkeep(System.Collections.Generic.IReadOnlyList<Trail> a, System.Collections.Generic.IReadOnlyList<Trail> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++) if (!a[i].SameButUpkeep(b[i])) return false;
+            return true;
+        }
 
         public bool Visible
         {
@@ -54,6 +75,8 @@ namespace MountainPlanner.Presentation.Design
 
         void Draw(DesignDocument doc)
         {
+            _drawnLifts = doc.Lifts;
+            _drawnTrails = doc.Trails;
             int slot = 0;
             foreach (var lift in doc.Lifts)
             {

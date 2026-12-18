@@ -172,19 +172,33 @@ namespace MountainPlanner.UI.Tools
     /// Task 4.14's Remove (the Water group, X; PD-08): click a pond or dam to select it ("Click again to remove"), a second
     /// click or Enter takes it out in one undoable command. Its berm or embankment and clearing go with it when built since
     /// the last save (the ground back byte for byte); built ground the game has saved stays (BB36). Esc keeps it. MapLibre removed a dam without asking and left the berm in the ground.
+    /// <para>
+    /// Bug Bash 2 BB105 (owner: "I just need a delete option", as Cities: Skylines' bulldozer): the same tool takes out any
+    /// snowmaking part under the pointer, which lights red. A gun, a hydrant or an inline pump goes on the click. A water
+    /// line or a pump house is selected first, with what goes with it lit and said, and a second click or Enter removes it.
+    /// "Guns too" (on by default) takes the guns on a line's or a hydrant's hydrants with it; off, they stay, unhooked.
+    /// Each removal is one undo step (<see cref="SnowRemoval"/>).
+    /// </para>
     /// </summary>
     public sealed class RemoveWaterTool : IDesignTool
     {
         public const string ToolId = "remove-water";
+        const int WaterSlot = 0, SnowSlot = 1;
         ToolContext _ctx;
         ulong _armed;
         string _armedName;
         DesignEarthwork.Result _rebuild;
         bool _working, _removeWhenReady;
         Vector2[] _xz = new Vector2[16];
+        // The snowmaking part under the pointer, and the water line or pump house selected for a second click.
+        SnowId _snowHover, _snowArmed, _snowLit;
+        SnowRemoval _snowTakes;
+        bool _withGuns = true;
+        Action<bool> _setGuns;
+        Vector2[] _snowXz = new Vector2[64];
 
         public string Id => ToolId;
-        public string Name => "Remove pond or dam";
+        public string Name => "Remove";
         public bool HasWork => false;
 
         public void Arm(ToolContext context)
@@ -192,7 +206,18 @@ namespace MountainPlanner.UI.Tools
             _ctx = context;
             _ctx.Earthwork?.Start();
             _ctx.Window.SetName(null);
+            _ctx.Window.RemoveOption("guns");
+            _setGuns = _ctx.Window.AddCheck("guns", "Guns too", "Take a line's or a hydrant's guns with it", _withGuns, SetWithGuns,
+                "On: the guns on the hydrants that go are removed too. Off: they stay where they stand, unhooked.").Set;
+            _snowHover = _snowArmed = _snowLit = SnowId.None;
             Idle();
+        }
+
+        void SetWithGuns(bool on)
+        {
+            _withGuns = on;
+            _setGuns?.Invoke(on);
+            if (!_snowArmed.IsNone) ArmSnow(_snowArmed);   // the selected line's words follow the box
         }
 
         void Idle()
@@ -203,7 +228,10 @@ namespace MountainPlanner.UI.Tools
             _working = _removeWhenReady = false;
             _ctx.Preview.HideFrom(0);
             var w = _ctx.Window;
-            w.SetHint("Click a pond or a dam. Built ground and clearing stay once saved; work since your last save goes back. Ctrl+Z puts it back.");
+            _snowArmed = SnowId.None;
+            _snowTakes = default;
+            w.SetHint("Click what goes: a gun, hydrant or inline pump at once; a water line, pump house, pond or dam asks for a second click. "
+                      + "A pond's or dam's built ground stays once saved. Ctrl+Z puts each back once the tool is closed.");
             w.SetMessage(null);
             w.SetKeys();
             w.SetNext(false, false);
@@ -215,13 +243,103 @@ namespace MountainPlanner.UI.Tools
         {
             var doc = _ctx.History.Document;
             if (_armed != 0 && WaterPick.NameOf(doc, _armed) == null) Idle();
-            ulong under = input.HasGround && !input.OverPanel ? WaterPick.Under(doc, _ctx.Earthwork, input.Point) : 0;
-            WaterPick.Draw(_ctx.Preview, doc, _armed != 0 ? _armed : under, 0, _armed != 0 ? PreviewInk.Bad : PreviewInk.Line, ref _xz);
-            if (_armed != 0 && input.Pressed(ToolKeys.Next)) { Remove(); return; }
+            if (!_snowArmed.IsNone && !doc.Snow.Contains(_snowArmed.Value)) Idle();
+            bool pointing = input.HasGround && !input.OverPanel;
+            // A snowmaking part first: they are small, and a pump house stands at a pond's edge.
+            _snowHover = pointing && _ctx.SnowUnderPointer != null ? _ctx.SnowUnderPointer() : SnowId.None;
+            ulong under = pointing && _snowHover.IsNone ? WaterPick.Under(doc, _ctx.Earthwork, input.Point) : 0;
+            WaterPick.Draw(_ctx.Preview, doc, _armed != 0 ? _armed : under, WaterSlot, _armed != 0 ? PreviewInk.Bad : PreviewInk.Line, ref _xz);
+            DrawSnow(doc.Snow, !_snowArmed.IsNone ? _snowArmed : _snowHover);
+            if (input.Pressed(ToolKeys.Next) || input.Pressed(ToolKeys.Delete))
+            {
+                if (_armed != 0) { Remove(); return; }
+                if (!_snowArmed.IsNone) { RemoveSnowArmed(); return; }
+            }
             if (!input.Click || input.OverPanel) return;
-            if (under == 0) { if (_armed != 0) Idle(); return; }
+            if (!_snowHover.IsNone) { ClickSnow(_snowHover); return; }
+            if (under == 0) { if (_armed != 0 || !_snowArmed.IsNone) { _ctx.Window.SetName(null); Idle(); } return; }
             if (under == _armed) { Remove(); return; }
             Choose(under);
+        }
+
+        // ---------- snowmaking parts (BB105) ----------
+
+        /// <summary>The part lit red: its ring, line or footprint on the ground, and the map's own light on it and what goes with it.</summary>
+        void DrawSnow(SnowNetwork net, SnowId id)
+        {
+            var p = _ctx.Preview;
+            if (id.IsNone) { p.Hide(SnowSlot); Light(SnowId.None, default); return; }
+            if (net.FindGun(id) is SnowGun gun) p.Ring(SnowSlot, SnowSnap.Xz(gun.At), 3.5f, PreviewInk.Bad);
+            else if (net.FindPipe(id) is SnowPipe pipe)
+            {
+                int n = pipe.Route.Count;
+                if (_snowXz.Length < n) _snowXz = new Vector2[n * 2];
+                for (int i = 0; i < n; i++) _snowXz[i] = SnowSnap.Xz(pipe.Route[i]);
+                p.Line(SnowSlot, _snowXz, n, PreviewInk.Bad);
+            }
+            else if (HouseOf(net, id) is PumpHouse house) p.Line(SnowSlot, _snowXz, SnowSnap.Footprint(house.Centre, house.BearingCentideg, _snowXz), PreviewInk.Bad, true);
+            else if (net.FindNode(id) is SnowNode node) p.Ring(SnowSlot, SnowSnap.Xz(node.At), 3f, PreviewInk.Bad);
+            else { p.Hide(SnowSlot); Light(SnowId.None, default); return; }
+            if (id != _snowLit) Light(id, id == _snowArmed ? _snowTakes : SnowRemoval.Of(net, id));
+        }
+
+        void Light(SnowId id, SnowRemoval takes)
+        {
+            if (id == _snowLit) return;
+            _snowLit = id;
+            _ctx.ShowSnowGoing?.Invoke(id.IsNone || !takes.Any ? Array.Empty<SnowId>() : takes.Lit);
+        }
+
+        static PumpHouse HouseOf(SnowNetwork net, SnowId id) =>
+            net.FindHouse(id) ?? (net.FindNode(id) is SnowNode n && n.Kind == SnowNodeKind.House ? net.FindHouse(n.House) : null);
+
+        void ClickSnow(SnowId id)
+        {
+            var net = _ctx.History.Document.Snow;
+            var takes = SnowRemoval.Of(net, id);
+            if (!takes.Any) return;
+            if (!takes.Allowed) { _ctx.Window.SetMessage(takes.Problem, true); return; }
+            if (takes.Big && takes.Part != _snowArmed) { ArmSnow(takes.Part); return; }
+            if (_armed != 0) { _ctx.Window.SetName(null); Idle(); }
+            _snowTakes = takes;
+            SubmitSnow();
+        }
+
+        /// <summary>Selects a water line or a pump house as a first click on it does: what goes with it lit and said.</summary>
+        public void ArmSnow(SnowId id)
+        {
+            var takes = SnowRemoval.Of(_ctx.History.Document.Snow, id);
+            if (!takes.Allowed) return;
+            Idle();
+            _snowArmed = takes.Part;
+            _snowTakes = takes;
+            _snowLit = SnowId.None;   // lit again, with what goes with it
+            var w = _ctx.Window;
+            w.SetName(takes.Name);
+            string with = takes.Takes(_withGuns);
+            w.SetHint($"Click {takes.Name} again to remove it" + (with.Length > 0 ? $": it {with}" : "")
+                      + (takes.Kind == "Pump house" ? ". Its lines stay, joined where it stood" : "") + ". Esc keeps it.");
+            w.SetKeys((GameAction.ToolNext, "remove"));
+        }
+
+        void RemoveSnowArmed()
+        {
+            if (_snowArmed.IsNone) return;
+            _snowTakes = SnowRemoval.Of(_ctx.History.Document.Snow, _snowArmed);   // as the network is now
+            SubmitSnow();
+        }
+
+        void SubmitSnow()
+        {
+            var cmd = _snowTakes.Command(_ctx.History.Revision, _withGuns);
+            if (cmd == null) return;
+            string done = _snowTakes.Done(_withGuns);
+            var result = _ctx.Submit?.Invoke(cmd, null);   // the host grades a pump's pad away in the same step
+            if (result == null) return;
+            if (!result.Accepted) { _ctx.Window.SetMessage(result.Reason, true); return; }
+            _ctx.Notice?.Invoke(done);
+            _ctx.Window.SetName(null);
+            Idle();
         }
 
         /// <summary>Selects a pond or dam as a first click on it would (its card).</summary>
@@ -266,7 +384,7 @@ namespace MountainPlanner.UI.Tools
 
         public ToolBackOut Escape()
         {
-            if (_armed == 0) return ToolBackOut.Close;
+            if (_armed == 0 && _snowArmed.IsNone) return ToolBackOut.Close;
             _ctx.Window.SetName(null);
             Idle();
             return ToolBackOut.Stepped;
@@ -274,10 +392,19 @@ namespace MountainPlanner.UI.Tools
 
         public DesignCommand Commit(WorkStage stage, long baseRevision) => null;   // the second click removes
         public void Committed(CommandResult result) { }
-        public void Disarm() { _ctx = null; }
+
+        public void Disarm()
+        {
+            if (_ctx == null) return;
+            _ctx.ShowSnow?.Invoke(Array.Empty<SnowId>(), null);
+            _ctx.Preview.Clear();
+            _ctx = null;
+        }
 
         // For tests.
         public ulong Armed => _armed;
         public bool Working => _working;
+        public SnowId SnowArmed => _snowArmed;
+        public bool WithGuns { get => _withGuns; set => SetWithGuns(value); }
     }
 }

@@ -310,7 +310,7 @@ namespace MountainPlanner.Simulation
         {
             var net = _guestsNetwork;
             var L = _trailLayout;
-            if (net == null || L.NetworkHash != net.ShapeHash) return;
+            if (net == null || L.NetworkHash != net.TrailHash) return;
             int lanes = Pacing.WearBands;
             int need = net.EdgeFrom.Length * lanes;
             if (_trailPasses.Length < need) _trailPasses = new int[need];

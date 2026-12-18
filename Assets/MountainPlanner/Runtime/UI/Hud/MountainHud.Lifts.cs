@@ -45,12 +45,7 @@ namespace MountainPlanner.UI
     public sealed partial class MountainHud
     {
         AnalysisList _liftsList;
-        VisualElement _liftCard;
-        Label _liftCardName, _liftCardKind, _liftCardPlate;
-        string _liftCardPlateValue = "";
-        VisualElement _liftCardKv, _liftCardSched;
-        Button _liftCardRide;
-        ulong _liftCardId;
+        // The card's own parts live in its slot (MountainHud.CardPins.cs, BB111): there can be several lift cards.
         readonly Dictionary<ulong, LiftRow> _liftRows = new Dictionary<ulong, LiftRow>();
 
         /// <summary>A lift row under the pointer (0 for none), or its card open: the app lights it on the map.</summary>
@@ -65,7 +60,6 @@ namespace MountainPlanner.UI
         public Func<ulong, bool, Domain.Design.DayHours?, string> LiftScheduleChanged;
         /// <summary>Task 4.11 PR B: the card's Ride: ride that lift from the bottom.</summary>
         public event Action<ulong> LiftRideChosen;
-        TextField _liftCardField, _liftCardPlateField;
 
         static readonly double[] LiftLengthBinsFt = { 3000, 6000 }, LiftVerticalBinsFt = { 1000, 2000 };
 
@@ -92,6 +86,12 @@ namespace MountainPlanner.UI
             _liftsList.Hovered += id => LiftFocused?.Invoke(id != 0 ? id : _liftCardId);
             _liftsList.Chosen += OpenLiftCard;
 
+            NewLiftSlot();
+        }
+
+        /// <summary>The lift's focus card, built into the slot in hand (BB111).</summary>
+        void BuildLiftCard()
+        {
             _liftCard = new VisualElement { name = "lift-card" };
             _liftCard.AddToClassList("mp-win");
             _liftCard.AddToClassList("an-card");
@@ -123,6 +123,7 @@ namespace MountainPlanner.UI
             var gap = new VisualElement();
             gap.style.flexGrow = 1;
             head.Add(gap);
+            head.Add(PinButton(_lc, "lift-card-pin"));
             // Task 4.11 PR B: Ride this lift, the video camera in the camera's style; greyed for a plan.
             _liftCardRide = new Button(RideLiftCard) { name = "lift-card-ride", tooltip = "Ride this lift" };
             _liftCardRide.AddToClassList("mp-x");
@@ -135,6 +136,7 @@ namespace MountainPlanner.UI
             _liftCard.Add(head);
             _liftCardKv = new VisualElement();
             _liftCardKv.AddToClassList("tw-kv");
+            _liftCardRows = new KvRows(_liftCardKv);
             _liftCard.Add(_liftCardKv);
             _liftCardSched = new VisualElement { name = "lift-card-schedule" };
             _liftCardSched.AddToClassList("lift-sched");
@@ -149,7 +151,6 @@ namespace MountainPlanner.UI
             acts.Add(edit);
             acts.Add(remove);
             _liftCard.Add(acts);
-            _root.Q("hud").Add(_liftCard);
         }
 
         /// <summary>A lift as the simulation runs it now (task 4.11): its Status, the line and the wait in real seconds.</summary>
@@ -178,7 +179,9 @@ namespace MountainPlanner.UI
         }
 
         readonly Dictionary<ulong, LiftLive> _liftLive = new Dictionary<ulong, LiftLive>();
-        bool _liveDirty;
+        // Bug Bash 2 BB110: what moved, apart. One flag for everything meant a lift's wait changing by a second redrew the
+        // open trail card, and its open menu went with it.
+        bool _liftListLive, _trailListLive, _liftCardLive;
 
         OperatingStatus LiftStatus(LiftRow r) => _liftLive.TryGetValue(r.Id, out var v) ? v.Status : r.Status;
 
@@ -195,18 +198,32 @@ namespace MountainPlanner.UI
         {
             if (_liftLive.TryGetValue(id, out var was) && was.Same(live)) return;
             _liftLive[id] = live;
-            _liveDirty = true;
+            _liftListLive = true;
+            if (LiftSlotShowing(id) != null) _liftCardLive = true;
         }
 
         /// <summary>The lists and open cards redraw once after a batch of <see cref="SetLiftLive"/> and <see cref="SetTrailLive"/>.</summary>
         public void FlushLive()
         {
-            if (!_liveDirty) return;
-            _liveDirty = false;
-            if (_liftsList != null && _analysisTab == "lifts") _liftsList.Refresh();
-            if (_trailsList != null && _analysisTab == "trails") _trailsList.Refresh();
-            if (_liftCardId != 0) FillLiftCard();
-            if (_trailCardId != 0) FillTrailCard();
+            if (_liftListLive)
+            {
+                _liftListLive = false;
+                if (_liftsList != null && _analysisTab == "lifts") _liftsList.Refresh();
+            }
+            if (_trailListLive)
+            {
+                _trailListLive = false;
+                if (_trailsList != null && _analysisTab == "trails") _trailsList.Refresh();
+            }
+            if (_liftCardLive)
+            {
+                _liftCardLive = false;
+                if (_liftCardId != 0) FillLiftCard();
+            }
+            // The trail card's lines come from several places (its snow, tonight's grooming, the guns' last hour): it is
+            // looked over every time. That sets text; a control is built again only when what it offers has changed, and
+            // not while one of the card's menus is open (BB110).
+            if (_trailCardId != 0) FillTrailCard(false);
         }
 
         /// <summary>The lifts Analysis › Lifts lists (rebuilt when the design changes, never per tick).</summary>
@@ -220,11 +237,9 @@ namespace MountainPlanner.UI
                 rows.Add(new AnalysisList.Row { Id = l.Id, Data = l });
             }
             _liftsList.SetRows(rows, "");
-            if (_liftCardId != 0)
-            {
-                if (_liftRows.ContainsKey(_liftCardId)) FillLiftCard();
-                else CloseLiftCard();
-            }
+            foreach (var s in _liftCards.ToArray())
+                if (s.Open && !_liftRows.ContainsKey(s.Id)) CloseSlot(s);   // its lift is gone: pinned or not
+            FillLiftCard();
             ShowLiftsTab();
         }
 
@@ -241,18 +256,19 @@ namespace MountainPlanner.UI
 
         void OpenLiftCard(ulong id)
         {
-            CloseSkierCardIfOpen();   // one card at a time (task 4.13)
-            CloseWaterCardIfOpen();   // and the water card (task 4.14)
-            CloseGroomCardIfOpen();   // and the groomer cards (task 4.25 PR B)
+            // One card at a time (task 4.13, 4.14, 4.25 PR B; BB111: the trail card too), unless a card is pinned.
+            CloseUnpinnedCards("lift");
+            _lc = LiftSlotShowing(id) ?? FreeLiftSlot();
             _liftCardId = id;
             _liftsList.SetFocused(id);
-            FillLiftCard();
+            FillOneLiftCard();
             _liftCard.RemoveFromClassList("hidden");
             LiftFocused?.Invoke(id);
             CardsChanged(false);   // task P3-10, NT12
         }
 
-        void FillLiftCard()
+        /// <summary>The card in hand from its lift (<see cref="FillLiftCard"/> does every open card).</summary>
+        void FillOneLiftCard()
         {
             if (!_liftRows.TryGetValue(_liftCardId, out var l)) return;
             _liftCardName.text = l.Name;
@@ -260,21 +276,9 @@ namespace MountainPlanner.UI
             _liftCardKind.text = l.Kind ?? "Lift";   // F5
             _liftCardRide.SetEnabled(l.Built);
             _liftCardRide.tooltip = l.Built ? "Ride this lift" : "Build it to ride it";   // BB5: no key named (R was never bound)
-            _liftCardKv.Clear();
-            void Kv(string k, string v, bool warn = false)
-            {
-                var row = new VisualElement();
-                row.AddToClassList("tw-kv__row");
-                var kl = new Label(k);
-                kl.AddToClassList("tw-kv__k");
-                var vl = new Label(v);
-                vl.AddToClassList("tw-kv__v");
-                vl.AddToClassList("mono");
-                if (warn) vl.AddToClassList("tw-kv__v--warn");
-                row.Add(kl);
-                row.Add(vl);
-                _liftCardKv.Add(row);
-            }
+            var rows = _liftCardRows;
+            rows.Begin();
+            void Kv(string k, string v, bool warn = false) => rows.Row(k, v, warn);
             Kv("Model", l.Model);
             Kv("Length", ToolFormat.Length(l.LengthMetres));
             Kv("Vertical", ToolFormat.Length(l.VerticalMetres));
@@ -298,6 +302,7 @@ namespace MountainPlanner.UI
                 bool likely = _liftLive.TryGetValue(l.Id, out var live) && live.HoldsLikely;
                 Kv("Today", held ? "On hold now" : likely ? "Holds likely" : "No holds expected", held || likely);
             }
+            rows.End();
             FillLiftSchedule(l);
         }
 
@@ -307,11 +312,16 @@ namespace MountainPlanner.UI
 
         void FillLiftSchedule(LiftRow l)
         {
-            _liftCardSched.Clear();
             bool can = LiftScheduleChanged != null;
             _liftCardSched.EnableInClassList("hidden", !can);
-            if (!can) return;
+            // BB110: the buttons and steppers are built again only when what they show has changed (a live update used to
+            // replace them under the pointer twice a second).
             var resort = l.ResortHours;
+            string sig = !can ? "" : $"{l.Id}|{l.PeakDays}|{Hours(l.OwnHours)}|{Hours(resort)}";
+            if (sig == _liftCardSchedSig) return;
+            _liftCardSchedSig = sig;
+            _liftCardSched.Clear();
+            if (!can) return;
             SchedRow("Runs", Seg("lift-card-runs",
                 ("Daily", !l.PeakDays, null, () => SetSchedule(l, false, l.OwnHours)),
                 ("Peak days", l.PeakDays, "Weekends (and holidays, later): a lift for the busy days", () => SetSchedule(l, true, l.OwnHours))));
@@ -333,6 +343,8 @@ namespace MountainPlanner.UI
             hint.AddToClassList("lift-sched__hint");
             _liftCardSched.Add(hint);
         }
+
+        static string Hours(Domain.Design.DayHours? h) => h is Domain.Design.DayHours d ? $"{d.OpenSecond},{d.LastChairSecond},{d.StopSecond}" : "-";
 
         void SchedRow(string label, VisualElement control)
         {
@@ -436,7 +448,8 @@ namespace MountainPlanner.UI
             if (_liftCardPlateField.parent != null) return;
             _liftCardPlateField.SetValueWithoutNotify(_liftCardPlateValue);
             InlineName.Open(_liftCardPlate, _liftCardPlateField);
-            _liftCardPlateField.schedule.Execute(() => { _liftCardPlateField.Focus(); _liftCardPlateField.SelectAll(); });
+            var plateField = _liftCardPlateField;   // this card's, whichever card is in hand a frame on
+            plateField.schedule.Execute(() => { plateField.Focus(); plateField.SelectAll(); });
         }
 
         void EndLiftCardPlate(bool keep)
@@ -476,7 +489,8 @@ namespace MountainPlanner.UI
             if (_liftCardField.parent != null) return;
             _liftCardField.SetValueWithoutNotify(_liftCardName.text);
             InlineName.Open(_liftCardName, _liftCardField);
-            _liftCardField.schedule.Execute(() => { _liftCardField.Focus(); _liftCardField.SelectAll(); });
+            var field = _liftCardField;
+            field.schedule.Execute(() => { field.Focus(); field.SelectAll(); });
         }
 
         void EndRenameLiftCard(bool keep)
@@ -499,23 +513,33 @@ namespace MountainPlanner.UI
             EndRenameLiftCard(true);
         }
 
+        /// <summary>Closes the card in hand (its ✕, Edit, Remove, Ride; its lift gone). Another open lift card is in hand after it.</summary>
         void CloseLiftCard()
         {
+            var slot = _lc;
+            ulong id = slot.Id;
             EndRenameLiftCard(false);
             EndLiftCardPlate(false);
             _liftCardId = 0;
-            _liftsList?.SetFocused(0);
             _liftCard?.AddToClassList("hidden");
-            LiftFocused?.Invoke(0);
+            if (slot.Pinned) SetPinned(slot, false);   // closed, it is a free card again
+            KeepLiftCardInHandOpen();
+            _liftsList?.SetFocused(_liftCardId);
+            LiftFocused?.Invoke(_liftCardId);
+            ClosedCardKind = "lift";
+            ClosedCardId = id;
             CardsChanged(true);   // task P3-10, NT11/NT12
         }
 
-        /// <summary>Esc: closes the card (true when it did).</summary>
+        /// <summary>
+        /// Esc, another card opening, the app's pick moving: closes the lift card that isn't pinned (true when it did).
+        /// A pinned card stays (BB111).
+        /// </summary>
         public bool CloseLiftCardIfOpen()
         {
-            if (_liftCardId == 0) return false;
-            CloseLiftCard();
-            return true;
+            foreach (var s in _liftCards)
+                if (s.Open && !s.Pinned) { CloseSlot(s); return true; }
+            return false;
         }
 
         /// <summary>The list (tests and captures).</summary>

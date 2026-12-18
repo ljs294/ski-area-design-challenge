@@ -39,6 +39,71 @@ namespace MountainPlanner.Domain.Design
             return doc.WithLines(lines).WithCuts(cuts);
         }
 
+        /// <summary>
+        /// Bug Bash 2, BB126 (links refreshed by every edit, not only Edit sections): every saved trail's spans read again
+        /// against <paramref name="sections"/> (worked out for <paramref name="doc"/>): each names the nodes it holds from
+        /// and to as they are now (<see cref="TrailSections.Relinked"/>), a span that holds nothing goes, and a trail left
+        /// with none goes (its settings are handed down by <see cref="HandDown"/>). What the player sees doesn't change.
+        /// The same document when nothing needs doing.
+        /// </summary>
+        public static DesignDocument Relink(DesignDocument doc, TrailSections sections)
+        {
+            if (doc == null || sections == null || doc.Lines.Count == 0) return doc;
+            List<TrailLine> lines = null;
+            for (int li = 0; li < doc.Lines.Count; li++)
+            {
+                var line = doc.Lines[li];
+                List<Span> spans = null;
+                for (int i = 0; i < line.Spans.Count; i++)
+                {
+                    var sp = line.Spans[i];
+                    bool holds = sections.Relinked(sp, out var now);
+                    if (holds && now.Equals(sp) && spans == null) continue;
+                    if (spans == null) { spans = new List<Span>(line.Spans.Count); for (int k = 0; k < i; k++) spans.Add(line.Spans[k]); }
+                    if (holds) spans.Add(now);
+                }
+                if (spans == null && lines == null) continue;
+                if (lines == null) { lines = new List<TrailLine>(doc.Lines.Count); for (int k = 0; k < li; k++) lines.Add(doc.Lines[k]); }
+                if (spans == null) lines.Add(line);
+                else if (spans.Count > 0) lines.Add(line.WithSpans(spans));
+            }
+            return lines == null ? doc : doc.WithLines(lines);
+        }
+
+        /// <summary>
+        /// Bug Bash 2, BB126 (owner 2026-12-16): a shaped trail's settings are the player's; its runs' own copies went stale
+        /// under it and came back when the trail went away (two runs of one trail with different grooming). When a command
+        /// takes a shaped trail out of the design, each run it held that no shaped trail holds any more takes the trail's
+        /// switch, grooming, mowing, snowmaking and sign. The same document when nothing needs doing.
+        /// </summary>
+        public static DesignDocument HandDown(DesignDocument before, DesignDocument after)
+        {
+            if (before == null || after == null || ReferenceEquals(before.Lines, after.Lines) || before.Lines.Count == 0) return after;
+            HashSet<ulong> held = null;
+            var next = after;
+            foreach (var line in before.Lines)   // id order
+            {
+                if (after.FindLine(line.Id) != null) continue;
+                if (held == null)
+                {
+                    held = new HashSet<ulong>();
+                    foreach (var l in after.Lines) foreach (var sp in l.Spans) held.Add(sp.Piece.Value);
+                }
+                foreach (var sp in line.Spans)
+                {
+                    if (held.Contains(sp.Piece.Value)) continue;
+                    var run = next.FindTrail(sp.Piece);
+                    if (run == null) continue;
+                    var handed = run.WithSwitch(line.Switch).WithGrooming(line.Grooming).WithMowing(line.Mowing).WithSnowmaking(line.Snowmaking);
+                    if (line.Posted.HasValue) handed = handed.WithPosted(line.Posted);
+                    if (run.Switch == handed.Switch && run.Grooming.Equals(handed.Grooming) && run.Mowing == handed.Mowing
+                        && run.Snowmaking.Equals(handed.Snowmaking) && run.Posted == handed.Posted) continue;
+                    next = next.PutTrail(handed);
+                }
+            }
+            return next;
+        }
+
         /// <summary>A run and every run of the shaped trails it's in (NT32: built together).</summary>
         public static List<TrailId> PiecesWith(DesignDocument doc, TrailId piece)
         {

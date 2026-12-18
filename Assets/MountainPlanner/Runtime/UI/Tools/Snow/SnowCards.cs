@@ -59,6 +59,177 @@ namespace MountainPlanner.UI.Tools
             return null;
         }
 
+        // ---------------- why this pressure (Bug Bash 2 BB123) ----------------
+
+        /// <summary>The card button that lights the way a part's water comes on the map (the game's, not a design command).</summary>
+        public const string PathAction = "showpath";
+        /// <summary>The first of the rows <see cref="Why"/> adds.</summary>
+        public const string WhyRow = "Why this pressure";
+
+        /// <summary>
+        /// The rows that add a place's pressure up from its pump house (<see cref="SnowTrace"/>): what the house holds, what
+        /// each booster on the way adds, what the climb takes and what friction takes (and on which line most of it), so
+        /// the "Pressure" row above them is their sum. With them, the Show path button.
+        /// </summary>
+        static void Why(SnowNetwork net, SnowSolution sol, int node, List<(string, string)> rows, List<(string, string, bool)> acts)
+        {
+            if (sol == null || node < 0) return;
+            var t = SnowTrace.To(sol, node);
+            if (!t.Reached) return;
+            rows.Add((WhyRow, "from " + PartName(net, t.Source) + " to here"));
+            rows.Add((PartName(net, t.Source), "+" + SnowSnap.Psi(t.SourcePsi)));
+            // A booster that adds nothing (off, or its water runs round a loop) reads "+0 psi", never "−0".
+            foreach (var p in t.Pumps) rows.Add((PartName(net, p.Pump), (Math.Round(p.Psi) < 0 ? "−" : "+") + SnowSnap.Psi(Math.Abs(p.Psi))));
+            if (Math.Abs(t.ClimbFt) >= 1)
+                rows.Add((t.ClimbFt >= 0 ? "Climb" : "Drop", $"{ToolFormat.Length(Math.Abs(t.ClimbFt) * 0.3048)} · {(t.ClimbFt >= 0 ? "−" : "+")}{SnowSnap.Psi(Math.Abs(t.ClimbPsi))}"));
+            if (t.FrictionPsi < 0.005) rows.Add(("Friction to here", "none: no water is moving on the way"));
+            else if (t.FrictionPsi < 0.5) rows.Add(("Friction to here", "under 1 psi"));
+            else
+            {
+                var most = t.Friction[0];
+                foreach (var f in t.Friction) if (f.Psi > most.Psi) most = f;
+                var line = net.FindPipe(most.Pipe);
+                rows.Add(("Friction to here", "−" + SnowSnap.Psi(t.FrictionPsi)
+                    + (t.Friction.Count > 1 && line != null ? $" · most on {SnowSnap.Name(line)} ({SnowSnap.Inches(line.DiameterIn)}) −{SnowSnap.Psi(most.Psi)}" : "")));
+            }
+            acts.Add((PathAction, "Show path", false));
+        }
+
+        /// <summary>The lines water takes to a part (a hydrant, a gun, a junction, or the spot of a line a card is for), source first; empty when none.</summary>
+        public static List<SnowId> Path(SnowNetwork net, SnowSolution sol, SnowId id, double atMm)
+        {
+            var none = new List<SnowId>();
+            if (net == null || sol == null || !sol.Solved) return none;
+            int node = WhyNode(net, sol, id, atMm);
+            if (node < 0) return none;
+            var t = SnowTrace.To(sol, node);
+            if (!t.Reached) return none;
+            // A line's card: the line itself is on the way too.
+            if (net.FindPipe(id) != null && !t.Pipes.Contains(id)) t.Pipes.Add(id);
+            return t.Pipes;
+        }
+
+        /// <summary>The graph node a part's "Why" rows are for: its own, a gun's hydrant's, or the upstream end of a line's stretch at <paramref name="atMm"/>.</summary>
+        static int WhyNode(SnowNetwork net, SnowSolution sol, SnowId id, double atMm)
+        {
+            var g = sol.Graph;
+            if (net.FindGun(id) is SnowGun gun) { int gi = sol.GunIndex(gun.Id); return gi >= 0 ? g.GunNode[gi] : -1; }
+            if (net.FindPipe(id) is SnowPipe p)
+            {
+                var stretches = SnowProfile.Stretches(sol, p);
+                if (stretches.Count == 0) return -1;
+                var here = atMm > stretches[stretches.Count - 1].ToMm ? stretches[stretches.Count - 1] : stretches[0];
+                foreach (var s in stretches) if (atMm >= s.FromMm && atMm <= s.ToMm) { here = s; break; }
+                int a = g.A[here.Link], b = g.B[here.Link];
+                if (!sol.Known[a] || !sol.Known[b]) return sol.Known[a] ? a : sol.Known[b] ? b : -1;
+                // The end the water comes from stands at the higher head.
+                double ha = g.GradeFt[a] + sol.GradePsi[a] * HydraulicGraph.FtPerPsi, hb = g.GradeFt[b] + sol.GradePsi[b] * HydraulicGraph.FtPerPsi;
+                return ha >= hb ? a : b;
+            }
+            return g.NodeOf(id);
+        }
+
+        /// <summary>A pump house's or a node's name for a row.</summary>
+        static string PartName(SnowNetwork net, SnowId id)
+        {
+            if (net.FindHouse(id) is PumpHouse h) return string.IsNullOrEmpty(h.Name) ? "Pump house" : h.Name;
+            if (net.FindNode(id) is SnowNode n)
+            {
+                if (n.Kind == SnowNodeKind.House && net.FindHouse(n.House) is PumpHouse of) return string.IsNullOrEmpty(of.Name) ? "Pump house" : of.Name;
+                return SnowSnap.Label(net, n);
+            }
+            return "Source";
+        }
+
+        // ---------------- the readout under the pointer (Bug Bash 2 BB123) ----------------
+
+        static readonly double[] ReadAt = new double[1];
+        static readonly float[] ReadPsi = new float[1];
+        /// <summary>The rows of a part's card that its readout line gives, in this order.</summary>
+        static readonly string[] ReadRows = { "Now", "Status", "Flow", "Pressure", "In · out", "Adds", "Rate" };
+
+        /// <summary>
+        /// Bug Bash 2 BB123 (owner 2026-12-16: "hover on the pipe map and it tells the user in the display readout the water
+        /// flow and pressure in any pipe at any location"): one line for the part under the pointer, no click. Part 2 (owner:
+        /// "trim the language. Need conciseness and clarity for laymen everywhere"): short facts in the maps' own words.
+        /// - A water line: its name and size, then the pressure at that spot itself and its band ("421 psi · Optimal": the head
+        ///   there over the ground there, <see cref="SnowProfile.PressureAlong"/>, not the stretch's ends), the flow past it
+        ///   ("406 gpm uphill") and the friction ("12 psi lost per 1,000 ft · Medium", per 100 m in metric).
+        /// - Anything else (hydrant, gun, pump, pump house, intake): the figures its card leads with, in the card's words.
+        /// <paramref name="psi"/> is the pressure there, <paramref name="gpm"/> the flow along the line and
+        /// <paramref name="loss"/> the friction loss per 1,000 ft as the map counts it (NaN when none), for the map's colour.
+        /// False when the design has no such part. Made only when the caller's key changes (it allocates).
+        /// </summary>
+        public static bool Readout(SnowNetwork net, SnowSolution sol, SnowId id, double atMm, IGroundHeights ground, bool pending,
+                                   out string name, out string figures, out float psi) =>
+            Readout(net, sol, id, atMm, ground, pending, out name, out figures, out psi, out _, out _);
+
+        public static bool Readout(SnowNetwork net, SnowSolution sol, SnowId id, double atMm, IGroundHeights ground, bool pending,
+                                   out string name, out string figures, out float psi, out float gpm, out float loss)
+        {
+            name = figures = null;
+            psi = gpm = loss = float.NaN;
+            if (net == null) return false;
+            if (sol != null && !sol.Solved) sol = null;
+            string tail = pending && sol != null ? " · updating" : "";
+            if (net.FindPipe(id) is SnowPipe p)
+            {
+                name = SnowSnap.Name(p) + " · " + SnowSnap.Inches(p.DiameterIn);
+                if (sol == null) { figures = "solving…"; return true; }
+                var stretches = SnowProfile.Stretches(sol, p);
+                if (stretches.Count == 0) { figures = "No water reaches this line"; return true; }
+                var here = atMm > stretches[stretches.Count - 1].ToMm ? stretches[stretches.Count - 1] : stretches[0];
+                foreach (var s in stretches) if (atMm >= s.FromMm && atMm <= s.ToMm) { here = s; break; }
+                if (ground != null)
+                {
+                    ReadAt[0] = atMm;
+                    SnowProfile.PressureAlong(sol, p, ground, ReadAt, ReadPsi);
+                    psi = ReadPsi[0];
+                }
+                if (float.IsNaN(psi))
+                {
+                    // No ground to read (or off its edge): between the stretch's ends, by how far along.
+                    if (double.IsNaN(here.FromPsi) || double.IsNaN(here.ToPsi)) { figures = "No water reaches here"; return true; }
+                    double t = here.ToMm > here.FromMm ? Math.Min(1, Math.Max(0, (atMm - here.FromMm) / (here.ToMm - here.FromMm))) : 0;
+                    psi = (float)(here.FromPsi + (here.ToPsi - here.FromPsi) * t);
+                }
+                double q = Math.Abs(here.Gpm);
+                string at = SnowSnap.Psi(psi) + " · " + Presentation.Snowmaking.SnowMapColours.PressureWord(psi);
+                gpm = (float)here.Gpm;
+                if (q < 0.5) { loss = 0; figures = at + " · No water flow" + tail; return true; }
+                // Which way: the stretch's end the water runs to against the end it comes from, by their ground.
+                var g = sol.Graph;
+                int la = g.A[here.Link], lb = g.B[here.Link];
+                double ca = SnowGeometry.Project(p.Route, g.At[la]).ChainageMm, cb = SnowGeometry.Project(p.Route, g.At[lb]).ChainageMm;
+                int first = ca <= cb ? la : lb, last = ca <= cb ? lb : la;
+                int from = here.Gpm >= 0 ? first : last, to = here.Gpm >= 0 ? last : first;
+                string way = g.GradeFt[to] > g.GradeFt[from] + 1 ? " uphill" : g.GradeFt[to] < g.GradeFt[from] - 1 ? " downhill" : "";
+                bool imperial = Presentation.DisplayUnits.Current == Domain.Measure.UnitSystem.Imperial;
+                double per = here.LengthFt > 0 ? here.FrictionPsi / here.LengthFt * 1000 : 0;
+                loss = Presentation.Snowmaking.SnowMapColours.Loss((float)per, (float)here.VelocityFtS);
+                string step = Presentation.Snowmaking.SnowMapColours.LossWords[Presentation.Snowmaking.SnowMapColours.LossStep(loss)];
+                string friction = (imperial ? $"{SnowSnap.Psi(per)} lost per 1,000 ft" : $"{SnowSnap.Psi(per / 3.048)} lost per 100 m") + " · " + step
+                                  + (here.VelocityFtS > FastFtS ? " (fast water)" : "");
+                figures = at + " · " + ToolFormat.Gpm(q) + way + " · " + friction + tail;
+                return true;
+            }
+            var card = For(net, sol, id, atMm, _ => null, pending);
+            if (card == null) return false;
+            var m = card.Value;
+            name = string.IsNullOrEmpty(m.Name) ? m.Kind : m.Name;
+            var parts = new List<string>(4);
+            foreach (string want in ReadRows)
+                foreach (var row in m.Rows)
+                    if (row.K == want && !string.IsNullOrEmpty(row.V)) { parts.Add(want == "Flow" || want == "Pressure" || want == "Now" || want == "Status" ? row.V : want + " " + row.V); break; }
+            figures = string.Join(" · ", parts) + tail;
+            if (sol != null)
+            {
+                if (net.FindGun(id) != null) { int gi = sol.GunIndex(id); if (gi >= 0) psi = sol.GunPsi[gi]; }
+                else { int n = sol.Graph.NodeOf(id); if (n >= 0 && sol.Known[n]) psi = sol.GradePsi[n]; }
+            }
+            return true;
+        }
+
         // ---------------- a water line ----------------
 
         static WaterCardModel Pipe(SnowNetwork net, SnowSolution sol, SnowPipe p, double atMm, string key, List<(string, string)> rows, List<(string, string, bool)> acts, string hint)
@@ -119,9 +290,9 @@ namespace MountainPlanner.UI.Tools
                         if (sol.Known[n] && (double.IsNaN(hi) || sol.PipePsi[n] > hi)) hi = sol.PipePsi[n];
                 }
                 rows.Add(("Friction, whole line", SnowSnap.Psi(friction)));
-                if (!double.IsNaN(hi))
-                    rows.Add(("Class", $"{SnowSnap.Psi(hi)} of {SnowSnap.Psi(PipeClassPsi)} · " + (hi > PipeClassPsi ? "over the class" : $"margin {SnowSnap.Psi(PipeClassPsi - hi)}")));
+                if (!double.IsNaN(hi)) rows.Add(("Pipe limit", Limit(hi)));
             }
+            if (sol != null) Why(net, sol, WhyNode(net, sol, p.Id, atMm), rows, acts);   // BB123: to the stretch under the click
             rows.Add(("Valves", Valves(p)));
             // SG-06 (owner 2026-11-19: one pipe): the air line runs in the same trench; its compressors are the houses this
             // line's water connects to.
@@ -149,12 +320,17 @@ namespace MountainPlanner.UI.Tools
                 rows.Add((house, side == PipeSide.Inlet ? "into its inlet (it pumps this water)" : "from its discharge"));
                 acts.Add((act, side == PipeSide.Inlet ? "Join its discharge" : "Feed its inlet", false));
             }
+            string takes = AddRemove(net, p.Id, rows, acts);
             return new WaterCardModel
             {
                 Key = key, Kind = "Water line", Name = SnowSnap.Name(p), Renamable = true, Rows = rows.ToArray(), Actions = acts.ToArray(),
-                Hint = Join(hint, "Click the name to rename it. Pressure at grade; the class is read at the buried depth."),
+                Hint = Join(Join(hint, "Click the name to rename it. Pressure at ground level; the pipe limit is read where the pipe is buried."), takes),
             };
         }
+
+        /// <summary>BB123 part 2: the pipe limit against the highest pressure in the pipe ("1,000 psi · 103 spare", or "· over by 103").</summary>
+        static string Limit(double hi) =>
+            SnowSnap.Psi(PipeClassPsi) + " · " + (hi > PipeClassPsi ? $"over by {SnowSnap.Psi(hi - PipeClassPsi)}" : $"{SnowSnap.Psi(PipeClassPsi - hi)} spare");
 
         static string Valves(SnowPipe p)
         {
@@ -203,7 +379,15 @@ namespace MountainPlanner.UI.Tools
                 double hose = Math.Sqrt(gun.At.DistanceSquared(hydrant.At)) / 1000.0;
                 rows.Add(("Hydrant", $"{SnowSnap.Label(net, hydrant)} · {ToolFormat.Length(hose)} hose"));
             }
-            if (!float.IsNaN(psi)) rows.Add(("Pressure", $"{SnowSnap.Psi(psi)} · needs {SnowSnap.Psi(spec.MinPsi)}"));
+            if (!float.IsNaN(psi))
+            {
+                // BB123 part 2: in the maps' words, then what the gun needs and what is left over.
+                rows.Add(("Pressure", SnowSnap.Psi(psi) + " · " + Presentation.Snowmaking.SnowMapColours.PressureWord(psi)));
+                double spare = Math.Round(psi) - spec.MinPsi;
+                rows.Add(("Gun needs", SnowSnap.Psi(spec.MinPsi) + " · " + (spare >= 0 ? $"{SnowSnap.Psi(spare)} spare" : $"short by {SnowSnap.Psi(-spare)}")));
+            }
+            if (Presentation.Snowmaking.GunStatus.OverLimit(sol, gun, out double pipePsi)) rows.Add(("Pipe limit", Limit(pipePsi)));
+            if (gi >= 0) Why(net, sol, sol.Graph.GunNode[gi], rows, acts);   // BB123
             rows.Add(("Model", ModelLine(spec)));
             GunFigureRows(spec, figures, gun.Id.Value, rows);
             string advice = null;
@@ -224,8 +408,10 @@ namespace MountainPlanner.UI.Tools
             acts.Insert(0, ("auto", "Auto", gun.Override == GunOverride.Auto));
             acts.Insert(1, ("on", "On", gun.Override == GunOverride.On));
             acts.Insert(2, ("off", "Off", gun.Override == GunOverride.Off));
+            AddRemove(net, gun.Id, rows, acts);
             // Task 4.16 commit 3 (owner 2026-12-06): the gun's type symbol in its status light (the map pin's ring colour).
-            var status = Presentation.Snowmaking.GunStatus.Of(gun.Override, hydrant != null, fi >= 0 && figures.SnowNowFt3[fi] > 0, state);
+            var status = Presentation.Snowmaking.GunStatus.Of(gun.Override, hydrant != null, fi >= 0 && figures.SnowNowFt3[fi] > 0, state,
+                                                              Presentation.Snowmaking.GunStatus.OverLimit(sol, gun, out _));
             return new WaterCardModel
             {
                 Key = key, Kind = "Snow gun", Name = "Gun" + (hydrant != null ? " at " + SnowSnap.Label(net, hydrant) : ""), Renamable = false,
@@ -290,10 +476,19 @@ namespace MountainPlanner.UI.Tools
                 }
             }
             rows.Add(("Setpoint", $"+{SnowSnap.Psi(n.Pump.BoostPsi)} · {n.Pump.Hp:N0} hp at {n.Pump.EfficiencyPermille / 10}%"));
+            // Bug Bash 2 (the boosters' loop): a pump whose water finds a way round to its own inlet says so, with the valve that ends it.
+            if (Loop(sol, n.Id) is SnowDiagnostic loop)
+            {
+                rows.Add(("Loop", LoopText(loop.Text)));
+                var shut = net.FindPipe(loop.Other);
+                if (shut != null) acts.Add((LoopKey(shut.Id, loop.OtherFrom), "Close valve on " + SnowSnap.Name(shut), false));
+                hint = Join(hint, "Its water runs round a loop of lines back to its own inlet, so most of its boost is spent pushing water round: a closed valve on the loop makes it a one-way run.");
+            }
             acts.Add(("flip", "Flip", false));
             acts.Add(("pumpon", n.Pump.On ? "Turn off" : "Turn on", n.Pump.On));
             acts.Add(("boostdown", "−25 psi", false));
             acts.Add(("boostup", "+25 psi", false));
+            AddRemove(net, n.Id, rows, acts);
             return new WaterCardModel
             {
                 Key = key, Kind = "Inline pump", Name = SnowSnap.Label(net, n), Renamable = false, Rows = rows.ToArray(), Actions = acts.ToArray(),
@@ -310,11 +505,29 @@ namespace MountainPlanner.UI.Tools
             switch (s)
             {
                 case PumpState.PowerLimited: return "at its power limit";
-                case PumpState.Throttled: return "throttled to the pipe class";
+                case PumpState.Throttled: return "held to the pipe limit";
                 case PumpState.NoForwardFlow: return "can't push: the water past it stands higher";
                 default: return sol.LinkGpm[k] < 0.5 ? "nothing past it is running" : "holding its setpoint";
             }
         }
+
+        /// <summary>HY-09's diagnostic 24 for this pump, when its water runs round a loop back to its own inlet.</summary>
+        static SnowDiagnostic? Loop(SnowSolution sol, SnowId pump)
+        {
+            if (sol == null) return null;
+            foreach (var d in sol.Graph.Diagnostics) if (d.Code == 24 && d.On == pump) return d;
+            return null;
+        }
+
+        /// <summary>The card's Loop row: the lines the water runs round, from the diagnostic's sentence.</summary>
+        static string LoopText(string text)
+        {
+            int a = text.IndexOf('('), b = text.IndexOf(')');
+            return a >= 0 && b > a ? "water runs back to its inlet " + text.Substring(a + 1, b - a - 1) : "water runs back to its inlet";
+        }
+
+        const string LoopAction = "closeloop-";
+        static string LoopKey(SnowId pipe, bool from) => LoopAction + pipe.Value.ToString("x16") + (from ? "-f" : "-t");
 
         static int PumpLink(SnowSolution sol, SnowId node)
         {
@@ -322,6 +535,92 @@ namespace MountainPlanner.UI.Tools
             var g = sol.Graph;
             for (int k = 0; k < g.LinkCount; k++) if (g.LinkKind[k] == HLinkKind.Pump && g.LinkDesign[k] == node) return k;
             return -1;
+        }
+
+        // ---------------- the numbers on the map (Bug Bash 2 BB123 part 2) ----------------
+
+        /// <summary>
+        /// The figure beside a part's name on the map that is on (null: none): on Water flow a line's most water, a pump
+        /// house's water out and a booster's "+450 psi · 638 gpm"; on Water pressure the psi where a line's water ends, a pump
+        /// house's out and a booster's "208 → 658 psi", and a hydrant's when it is under what every gun needs; on Friction
+        /// loss a line's loss end to end ("−41 psi"). Made only when the map, the network or the answer changes.
+        /// </summary>
+        public static string MapFigure(SnowNetwork net, SnowSolution sol, SnowId id, Presentation.Snowmaking.SnowMap map)
+        {
+            if (net == null || sol == null || !sol.Solved || map == Presentation.Snowmaking.SnowMap.None) return null;
+            var g = sol.Graph;
+            if (net.FindPipe(id) is SnowPipe p)
+            {
+                var stretches = SnowProfile.Stretches(sol, p);
+                if (stretches.Count == 0) return null;
+                double most = 0, friction = 0, net0 = 0;
+                foreach (var s in stretches)
+                {
+                    most = Math.Max(most, Math.Abs(s.Gpm));
+                    friction += s.FrictionPsi;
+                    net0 += s.Gpm;
+                }
+                switch (map)
+                {
+                    case Presentation.Snowmaking.SnowMap.Flow: return most < 0.5 ? null : ToolFormat.Gpm(most);
+                    case Presentation.Snowmaking.SnowMap.Friction: return friction < 0.5 ? null : "−" + SnowSnap.Psi(friction);
+                    default:
+                        // Where the water ends: the far end the way it flows (the route's end with nothing moving).
+                        double end = net0 >= 0 ? stretches[stretches.Count - 1].ToPsi : stretches[0].FromPsi;
+                        return double.IsNaN(end) ? null : "→ " + SnowSnap.Psi(end);
+                }
+            }
+            SnowNode node = net.FindHouse(id) is PumpHouse h ? SnowRules.NodeOfHouse(net, h.Id) : net.FindNode(id);
+            if (node == null) return null;
+            if (node.Kind == SnowNodeKind.Hydrant)
+            {
+                if (map != Presentation.Snowmaking.SnowMap.Pressure) return null;
+                int n = g.NodeOf(node.Id);
+                return n >= 0 && sol.Known[n] && sol.GradePsi[n] < Presentation.Snowmaking.SnowMapColours.OptimalPsi ? SnowSnap.Psi(sol.GradePsi[n]) : null;
+            }
+            if (node.Kind != SnowNodeKind.House && node.Kind != SnowNodeKind.Pump) return null;
+            int k = PumpLink(sol, node.Id);
+            if (k < 0) return null;
+            double q = Math.Max(0, sol.LinkGpm[k]);
+            bool known = sol.Known[g.A[k]] && sol.Known[g.B[k]];
+            double pin = known ? sol.GradePsi[g.A[k]] : double.NaN, pout = sol.Known[g.B[k]] ? sol.GradePsi[g.B[k]] : double.NaN;
+            bool house = node.Kind == SnowNodeKind.House;
+            switch (map)
+            {
+                case Presentation.Snowmaking.SnowMap.Flow:
+                    return house || !known ? ToolFormat.Gpm(q) : "+" + SnowSnap.Psi(Math.Max(0, pout - pin)) + " · " + ToolFormat.Gpm(q);
+                case Presentation.Snowmaking.SnowMap.Pressure:
+                    if (double.IsNaN(pout)) return null;
+                    return house || !known ? "out " + SnowSnap.Psi(pout) : $"{Math.Round(pin):#,0} → {SnowSnap.Psi(pout)}";
+                default: return null;
+            }
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB123 part 2: a trail's figure on the Water flow map, "7 guns · 406 gpm": the guns on its runs and the
+        /// water those running draw in <paramref name="sol"/> ("7 guns" alone when none draws; null: no gun on it, or no
+        /// answer yet).
+        /// </summary>
+        public static string TrailFigure(SnowNetwork net, SnowSolution sol, ICollection<ulong> runs, Func<ulong, ulong> trailOf)
+        {
+            if (net == null || sol == null || runs == null || runs.Count == 0 || trailOf == null) return null;
+            int guns = 0;
+            long gpm = 0;
+            foreach (var gun in net.Guns)
+            {
+                if (!runs.Contains(trailOf(gun.Id.Value))) continue;
+                guns++;
+                int gi = sol.GunIndex(gun.Id);
+                if (gi < 0) continue;
+                var state = sol.GunStates[gi];
+                int stage = sol.GunStage[gi];
+                if ((state != GunState.Running && state != GunState.RunningWarm) || stage <= 0) continue;
+                var spec = GunCatalog.Spec(gun.Model);
+                gpm += spec.Steps[Math.Min(stage, spec.StepCount) - 1].WaterGpm;
+            }
+            if (guns == 0) return null;
+            string count = guns == 1 ? "1 gun" : $"{guns:N0} guns";
+            return gpm > 0 ? count + " · " + ToolFormat.Gpm(gpm) : count;   // owner 2026-12-16: no "0 gpm" on an idle trail
         }
 
         // ---------------- a pump house ----------------
@@ -391,10 +690,11 @@ namespace MountainPlanner.UI.Tools
             acts.Add(("setup", "+25 psi", false));
             acts.Add(("airdown", "−500 cfm", false));
             acts.Add(("airup", "+500 cfm", false));
+            AddRemove(net, h.Id, rows, acts);
             return new WaterCardModel
             {
                 Key = key, Kind = "Pump house", Name = h.Name, Renamable = true, Rows = rows.ToArray(), Actions = acts.ToArray(),
-                Hint = Join(hint, "Click the name to rename it. The pump holds its setpoint while its power lasts."),
+                Hint = Join(hint, "Click the name to rename it. The pump holds its setpoint while its power lasts. Remove leaves a junction where its lines met."),
             };
         }
 
@@ -431,6 +731,7 @@ namespace MountainPlanner.UI.Tools
             else if (i >= 0 && sol.Known[i]) rows.Add(("Pressure", SnowSnap.Psi(sol.GradePsi[i]) + (n.Kind == SnowNodeKind.Hydrant && sol.GradePsi[i] < GunCatalog.LeastMinPsi ? $" · under a gun's {GunCatalog.LeastMinPsi}" : "")));
             else rows.Add(("Pressure", "no water reaches it"));
             if (i >= 0) rows.Add(("Elevation", ToolFormat.Elevation(g.GradeFt[i] * 0.3048)));
+            if (i >= 0 && n.Kind != SnowNodeKind.Intake && n.Kind != SnowNodeKind.Outlet) Why(net, sol, i, rows, acts);   // BB123
             string kind = "Junction";
             switch (n.Kind)
             {
@@ -462,9 +763,10 @@ namespace MountainPlanner.UI.Tools
                     break;
                 }
             }
+            string takes = AddRemove(net, n.Id, rows, acts);
             return new WaterCardModel
             {
-                Key = key, Kind = kind, Name = SnowSnap.Label(net, n), Renamable = false, Rows = rows.ToArray(), Actions = acts.ToArray(), Hint = hint,
+                Key = key, Kind = kind, Name = SnowSnap.Label(net, n), Renamable = false, Rows = rows.ToArray(), Actions = acts.ToArray(), Hint = Join(hint, takes),
             };
         }
 
@@ -482,11 +784,40 @@ namespace MountainPlanner.UI.Tools
 
         // ---------------- the buttons ----------------
 
+        /// <summary>The Remove button's actions: the part alone, and the part with the guns on what goes with it.</summary>
+        public const string RemoveAction = "remove", RemoveWithGunsAction = "removeguns";
+
+        /// <summary>
+        /// Bug Bash 2 BB105: every snowmaking card's Remove (one undo step, as the building card's). A part whose hydrants
+        /// carry guns gets two buttons: the guns stay, unhooked, or go with it. A part that can't go alone (a line's end, a
+        /// junction lines end on) gets none; the sentence handed back says why, or what goes with it, for the card's hint.
+        /// </summary>
+        static string AddRemove(SnowNetwork net, SnowId id, List<(string, string)> rows, List<(string, string, bool)> acts)
+        {
+            var r = SnowRemoval.Of(net, id);
+            if (!r.Any) return null;
+            if (!r.Allowed) return r.Problem;
+            int guns = r.Guns.Count;
+            if (guns == 0) { acts.Add((RemoveAction, "Remove", false)); return r.Hydrants + r.Pumps > 0 ? "Remove " + r.Takes(false) + "." : null; }
+            bool line = r.Kind == "Water line";
+            acts.Add((RemoveAction, line ? "Remove, keep guns" : "Remove, keep gun", false));
+            acts.Add((RemoveWithGunsAction, guns == 1 ? "Remove with its gun" : $"Remove with {guns:N0} guns", false));
+            return line ? "Remove " + r.Takes(false) + ", or go with it." : "Its gun stays, unhooked, or goes with it.";
+        }
+
         /// <summary>The command a card button makes, or null (nothing to do); <paramref name="done"/> is its toast.</summary>
         public static DesignCommand Action(SnowNetwork net, long revision, SnowId id, string action, out string done)
         {
             done = null;
             if (net == null) return null;
+            if (action == RemoveAction || action == RemoveWithGunsAction)
+            {
+                var r = SnowRemoval.Of(net, id);
+                bool withGuns = action == RemoveWithGunsAction;
+                var cmd = r.Command(revision, withGuns);
+                done = cmd != null ? r.Done(withGuns) : r.Problem;
+                return cmd;
+            }
             if (net.FindPipe(id) is SnowPipe p)
             {
                 int i = Array.IndexOf(SnowRules.Diameters, p.DiameterIn);
@@ -527,6 +858,18 @@ namespace MountainPlanner.UI.Tools
             var node = house != null ? SnowRules.NodeOfHouse(net, house.Id) : net.FindNode(id);
             if (node == null || !node.IsPump) return null;
             var s = node.Pump;
+            if (action.StartsWith(LoopAction, StringComparison.Ordinal))
+            {
+                // The valve the card named (the pump's loop, diagnostic 24): closed, never opened, so a second press changes nothing.
+                string[] part = action.Split('-');
+                if (part.Length != 3 || !ulong.TryParse(part[1], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out ulong raw)) return null;
+                var shut = net.FindPipe(new SnowId(raw));
+                if (shut == null) return null;
+                bool from = part[2] == "f";
+                if (from ? shut.FromClosed : shut.ToClosed) return null;
+                done = $"{(from ? "Start" : "End")} valve closed on {SnowSnap.Name(shut)}";
+                return new EditSnowPipe(revision, shut.Id, shut.Name, shut.DiameterIn, shut.FromClosed || from, shut.ToClosed || !from);
+            }
             switch (action)
             {
                 case "flip": done = SnowSnap.Label(net, node) + " flipped"; return new EditSnowPump(revision, node.Id, s, !node.Forward);

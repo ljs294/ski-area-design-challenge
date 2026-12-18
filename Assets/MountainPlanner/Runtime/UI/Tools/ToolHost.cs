@@ -169,8 +169,8 @@ namespace MountainPlanner.UI.Tools
         {
             if (Active == null || command == null || _confirmedTick == _tick) return null;
             _confirmedTick = _tick;
-            terrain = WithPads(command, terrain, out var pads);
-            var result = _ctx.History.Submit(command, terrain);
+            terrain = WithPads(command, terrain, out var pads, out var triedOn, out var tried);
+            var result = _ctx.History.Submit(command, terrain, triedOn, tried);   // BB104: the trial run isn't run again
             KeepPads(result, pads);
             Submitted?.Invoke(result);
             if (!result.Accepted) _ctx.Window?.SetMessage(result.Reason);
@@ -183,14 +183,32 @@ namespace MountainPlanner.UI.Tools
         /// graded here, so they go in with it as one undo step. A tool that brings its own ground keeps it.
         /// </summary>
         Domain.Edits.TerrainEdits WithPads(DesignCommand command, Domain.Edits.TerrainEdits terrain, out DesignEarthwork.Result rebuilt)
+            => WithPads(command, terrain, out rebuilt, out _, out _);
+
+        /// <summary>The same, handing back the trial run (the document it ran on and what it gave) for the submit to take.</summary>
+        Domain.Edits.TerrainEdits WithPads(DesignCommand command, Domain.Edits.TerrainEdits terrain, out DesignEarthwork.Result rebuilt,
+                                           out DesignDocument triedOn, out CommandResult tried)
+        {
+            return PadsFor(_ctx.Earthwork, _ctx.History, command, terrain, out rebuilt, out triedOn, out tried);
+        }
+
+        /// <summary>
+        /// The same for anyone who submits a command (a card's button, BB105): <paramref name="terrain"/> when the command
+        /// brings its own or moves no pad, else the design's ground with its pads graded for the document the command gives.
+        /// </summary>
+        public static Domain.Edits.TerrainEdits PadsFor(IEarthworkHost host, DesignHistory history, DesignCommand command, Domain.Edits.TerrainEdits terrain,
+                                                        out DesignEarthwork.Result rebuilt, out DesignDocument triedOn, out CommandResult tried)
         {
             rebuilt = null;
-            var host = _ctx.Earthwork;
+            triedOn = null;
+            tried = null;
             if (terrain != null || host == null || !host.Ready || host.Earthwork == null) return terrain;
-            var doc = _ctx.History.Document;
+            var doc = history.Document;
             var after = command.Apply(doc);
+            triedOn = doc;
+            tried = after;
             if (!after.Accepted || !BuildingEarthwork.PadsDiffer(doc, after.Document)) return terrain;
-            rebuilt = host.Earthwork.Rebuild(after.Document, _ctx.History.Terrain);
+            rebuilt = host.Earthwork.Rebuild(after.Document, history.Terrain);
             return rebuilt.Edits;
         }
 

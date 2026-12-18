@@ -200,7 +200,8 @@ namespace MountainPlanner.Tests
             Assert.That(fresh.SnowPipesOn, Is.False, "the buried network is hidden by default");
             Assert.That(fresh.Set(MapLayers.SnowPipes, true) && fresh.SnowPipesOn && fresh.SnowGunsOn, Is.True, "each its own switch");
             Assert.That(fresh.Set(MapLayers.SnowGuns, false) && !fresh.SnowGunsOn && fresh.SnowPipesOn, Is.True);
-            Assert.That(MapLayers.InfoIds, Is.EqualTo(new[] { MapLayers.SlopeAngle, MapLayers.Exposure, MapLayers.SnowDepth, MapLayers.SnowConditions, MapLayers.Traffic, MapLayers.Pressure, MapLayers.Contours }), "4.15 adds Pipe pressure");
+            Assert.That(MapLayers.InfoIds, Is.EqualTo(new[] { MapLayers.SlopeAngle, MapLayers.Exposure, MapLayers.SnowDepth, MapLayers.SnowConditions, MapLayers.Traffic, MapLayers.Contours }),
+                        "Bug Bash 2 BB123 part 2: Pipe pressure left for Analysis › Snowmaking's maps");
         }
 
         [Test]

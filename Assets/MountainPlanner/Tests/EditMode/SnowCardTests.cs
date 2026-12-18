@@ -43,6 +43,39 @@ namespace MountainPlanner.Tests
         static bool Has(WaterCardModel m, string id) => m.Actions.Any(a => a.Id == id);
 
         [Test]
+        public void BB105_EveryCardHasRemoveAndALineOffersItsGuns()
+        {
+            var net = _n.Network();
+            var line = SnowCards.For(net, _sol, _line.Id, 0, null, false).Value;
+            Assert.That(Has(line, SnowCards.RemoveAction), Is.True);
+            Assert.That(Has(line, SnowCards.RemoveWithGunsAction), Is.True, "its hydrants carry guns");
+            StringAssert.Contains("6 hydrants", line.Hint);
+            var keep = SnowCards.Action(net, 0, _line.Id, SnowCards.RemoveAction, out string kept) as RemoveSnow;
+            Assert.That(keep.Ids.Single(), Is.EqualTo(_line.Id));
+            StringAssert.Contains("6 guns are unhooked", kept);
+            var all = SnowCards.Action(net, 0, _line.Id, SnowCards.RemoveWithGunsAction, out string took) as RemoveSnow;
+            Assert.That(all.Ids.Count, Is.EqualTo(7), "the six guns, then the line");
+            Assert.That(all.Ids.Last(), Is.EqualTo(_line.Id));
+            StringAssert.Contains("with 6 hydrants and 6 guns", took);
+
+            var gun = net.Guns.First();
+            var gunCard = SnowCards.For(net, _sol, gun.Id, 0, null, false).Value;
+            Assert.That(Has(gunCard, SnowCards.RemoveAction), Is.True);
+            Assert.That(Has(gunCard, SnowCards.RemoveWithGunsAction), Is.False);
+
+            var hydrant = SnowCards.For(net, _sol, _top.Id, 0, null, false).Value;
+            Assert.That(Has(hydrant, SnowCards.RemoveAction) && Has(hydrant, SnowCards.RemoveWithGunsAction), Is.True, "a hydrant with a gun on it");
+
+            var house = SnowCards.For(net, _sol, net.Houses.Single().Id, 0, s => "Pond 1", false).Value;
+            Assert.That(Has(house, SnowCards.RemoveAction), Is.True);
+
+            var end = SnowCards.For(net, _sol, _line.To, 0, null, false).Value;
+            Assert.That(Has(end, SnowCards.RemoveAction), Is.False, "a line's end goes with its line");
+            StringAssert.Contains("remove the line", end.Hint);
+            Assert.That(SnowCards.Action(net, 0, _line.To, SnowCards.RemoveAction, out _), Is.Null);
+        }
+
+        [Test]
         public void TheKeyRoundTrips()
         {
             Assert.That(SnowCards.TryParse(SnowCards.Key(_line.Id), out var id), Is.True);
@@ -62,7 +95,8 @@ namespace MountainPlanner.Tests
             Assert.That(Row(m, "Here"), Is.EqualTo($"H{hydrants[0].Label}–H{hydrants[1].Label}"), "750 ft up: between the first two hydrants");
             StringAssert.Contains("uphill", Row(m, "Flow"));
             StringAssert.Contains("→", Row(m, "Pressure"));
-            StringAssert.Contains("of 1,000 psi", Row(m, "Class"));
+            StringAssert.StartsWith("1,000 psi · ", Row(m, "Pipe limit"));
+            StringAssert.EndsWith(" spare", Row(m, "Pipe limit"));
             Assert.That(Row(m, "Air"), Is.EqualTo("laid alongside · from House"), "one pipe: the air runs beside the water");
             Assert.That(Has(m, "upsize") && Has(m, "downsize"), Is.True);
             var cmd = SnowCards.Action(_n.Network(), 0, _line.Id, "upsize", out string done) as EditSnowPipe;
@@ -147,6 +181,176 @@ namespace MountainPlanner.Tests
             var card = SnowCards.For(n.Network(), sol, pump.Id, 0, null, false).Value;
             Assert.That(Row(card, "Status"), Is.EqualTo("faces away from the water: flip it"));
             Assert.That(Row(SnowCards.For(n.Network(), sol, above.Id, 0, null, false).Value, "Pressure"), Is.EqualTo("no water reaches it"));
+        }
+
+        /// <summary>
+        /// BB118 (the boosters' loop, 2026-12-15): a booster whose water runs round a loop back to its own inlet says so on
+        /// its card, and its button closes the one valve that ends the loop; after that the row and the button are gone.
+        /// </summary>
+        [Test]
+        public void BB118_APumpOnALoopSaysSoAndItsButtonClosesTheValve()
+        {
+            var n = new SnowNet().Water(Pond, 0);
+            var house = n.House(0, 0, Pond, PumpSpec.House);
+            var j1 = n.Node(SnowNodeKind.Junction, 1000, 0);
+            var j2 = n.Node(SnowNodeKind.Junction, 2000, 0);
+            n.Pipe(house, j1, 12);
+            var direct = n.Pipe(j1, j2, 8);
+            var round = n.Pipe(j1, j2, 8, (1500, 500));
+            var booster = n.Tap(SnowNodeKind.Pump, direct, 1500, 0, forward: true, pump: PumpSpec.Booster);
+
+            SnowSolution Solve()
+            {
+                var g = n.Compile();
+                var s = new SnowSolve(g);
+                s.Run(SnowNet.Asks(g, 200), n.Level, cold: true);
+                return new SnowSolution(s, -1, false);
+            }
+
+            var net = n.Network();
+            var card = SnowCards.For(net, Solve(), booster.Id, 0, null, false).Value;
+            StringAssert.Contains("back to its inlet", Row(card, "Loop"));
+            Assert.That(Row(card, "Status"), Is.EqualTo("at its power limit"));
+            var close = card.Actions.Single(a => a.Id.StartsWith("closeloop-"));
+            StringAssert.StartsWith("Close valve on", close.Label);
+            var cmd = SnowCards.Action(net, 0, booster.Id, close.Id, out string done) as EditSnowPipe;
+            Assert.That(cmd, Is.Not.Null);
+            Assert.That(cmd.Id, Is.EqualTo(round.Id), "the line beside the pump's own: closing the pump's line would leave it no inlet");
+            Assert.That(cmd.FromClosed ^ cmd.ToClosed, Is.True, "one valve");
+            StringAssert.Contains("valve closed on", done);
+
+            n.Pipes[n.Pipes.IndexOf(round)] = round.WithValves(cmd.FromClosed, cmd.ToClosed);
+            net = n.Network();
+            card = SnowCards.For(net, Solve(), booster.Id, 0, null, false).Value;
+            Assert.That(card.Rows.Any(r => r.K == "Loop"), Is.False);
+            Assert.That(card.Actions.Any(a => a.Id.StartsWith("closeloop-")), Is.False);
+            Assert.That(Row(card, "Adds"), Is.EqualTo("+" + SnowSnap.Psi(PumpSpec.Booster.BoostPsi)));
+            Assert.That(SnowCards.Action(net, 0, booster.Id, close.Id, out _), Is.Null, "already closed: a second press changes nothing");
+            Assert.That(CheckNetworkTool.Title(24), Is.EqualTo("Pump on a loop"));
+        }
+
+        /// <summary>The test hill for the readout: the same 50% slope the network was compiled on.</summary>
+        sealed class Slope : IGroundHeights
+        {
+            public bool TryHeightMm(PointMm p, out int heightMm) { heightMm = (int)System.Math.Round(0.5 * p.X); return true; }
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB123 (owner 2026-12-16: "hover on the pipe map and it tells the user in the display readout the water
+        /// flow and pressure in any pipe at any location"): the readout's line for a spot on a water line gives the flow past
+        /// that spot and the pressure of that spot itself, which falls as the pointer climbs; where nothing moves it says so;
+        /// a hydrant reads its card's pressure; with no solve it says solving.
+        /// </summary>
+        [Test]
+        public void BB123_TheReadoutGivesFlowAndPressureAtTheSpotUnderThePointer()
+        {
+            var net = _n.Network();
+            var hill = new Slope();
+            double at = 1250 * 304.8;   // halfway between the hydrants at 1,000 and 1,500 ft
+            Assert.That(SnowCards.Readout(net, _sol, _line.Id, at, hill, false, out string name, out string figures, out float psi), Is.True);
+            StringAssert.StartsWith(SnowSnap.Name(_line), name);
+            StringAssert.EndsWith("8 in", name);
+            var st = SnowProfile.Stretches(_sol, _line).First(s => at >= s.FromMm && at <= s.ToMm);
+            Assert.That(psi, Is.LessThan(st.FromPsi).And.GreaterThan(st.ToPsi), "the spot's own pressure, between its stretch's ends");
+            Assert.That(psi, Is.EqualTo((st.FromPsi + st.ToPsi) / 2).Within(1.0), "halfway up an even climb");
+            // BB123 part 2: short facts in the maps' words: "421 psi · Optimal · 406 gpm uphill · 12 psi lost per 1,000 ft · Low".
+            StringAssert.StartsWith(SnowSnap.Psi(psi) + " · " + Presentation.Snowmaking.SnowMapColours.PressureWord(psi) + " · ", figures);
+            StringAssert.Contains(ToolFormat.Gpm(System.Math.Abs(st.Gpm)) + " uphill", figures);
+            StringAssert.Contains("lost per 1,000 ft · ", figures);
+            Assert.That(SnowCards.Readout(net, _sol, _line.Id, at, hill, false, out _, out _, out _, out float gpm, out float loss), Is.True);
+            Assert.That(gpm, Is.EqualTo((float)st.Gpm), "the flow along the line, for the Water flow map's chip");
+            Assert.That(loss, Is.EqualTo(Presentation.Snowmaking.SnowMapColours.Loss((float)(st.FrictionPsi / st.LengthFt * 1000), (float)st.VelocityFtS)).Within(1e-3));
+
+            Assert.That(SnowCards.Readout(net, _sol, _line.Id, at + 100 * 304.8, hill, false, out _, out string further, out float higher), Is.True);
+            Assert.That(higher, Is.LessThan(psi - 15), "100 ft further along climbs 50 ft: about 22 psi less");
+            Assert.That(further, Is.Not.EqualTo(figures));
+
+            // Past the top hydrant (its gun is short and off) nothing moves, and the pressure still reads.
+            Assert.That(SnowCards.Readout(net, _sol, _line.Id, 2950 * 304.8, hill, false, out _, out string still, out float top), Is.True);
+            StringAssert.EndsWith(" · No water flow", still);
+            Assert.That(float.IsNaN(top), Is.False);
+
+            // With no ground to read, between the stretch's ends by how far along.
+            Assert.That(SnowCards.Readout(net, _sol, _line.Id, at, null, false, out _, out _, out float flat), Is.True);
+            Assert.That(flat, Is.EqualTo(psi).Within(1.0));
+
+            // A hydrant: its card's pressure. A solve on its way: the last figures, marked.
+            int node = _sol.Graph.NodeOf(_top.Id);
+            Assert.That(SnowCards.Readout(net, _sol, _top.Id, 0, hill, true, out string hydrant, out string reads, out float hp), Is.True);
+            Assert.That(hp, Is.EqualTo(_sol.GradePsi[node]));
+            StringAssert.Contains(SnowSnap.Psi(_sol.GradePsi[node]), reads);
+            StringAssert.EndsWith("updating", reads);
+            Assert.That(string.IsNullOrEmpty(hydrant), Is.False);
+
+            Assert.That(SnowCards.Readout(net, null, _line.Id, at, hill, true, out _, out string none, out float unknown), Is.True);
+            Assert.That(none, Is.EqualTo("solving…"));
+            Assert.That(float.IsNaN(unknown), Is.True);
+            Assert.That(SnowCards.Readout(net, _sol, new SnowId(0xdead), 0, hill, false, out _, out _, out _), Is.False, "no such part: no line");
+        }
+
+        /// <summary>Bug Bash 2 BB123 part 2: each map's figure beside the names: a line's water, loss and where its pressure
+        /// ends, a pump house's water out and pressure, a hydrant's pressure when it is under what every gun needs.</summary>
+        [Test]
+        public void BB123_TheMapsPutTheirFiguresBesideTheNames()
+        {
+            var net = _n.Network();
+            StringAssert.EndsWith("gpm", SnowCards.MapFigure(net, _sol, _line.Id, Presentation.Snowmaking.SnowMap.Flow));
+            double lost = SnowProfile.Stretches(_sol, _line).Sum(st => st.FrictionPsi);
+            string friction = SnowCards.MapFigure(net, _sol, _line.Id, Presentation.Snowmaking.SnowMap.Friction);
+            if (lost >= 0.5) Assert.That(friction, Is.EqualTo("−" + SnowSnap.Psi(lost)), "the line's loss end to end");
+            else Assert.That(friction, Is.Null, "under half a psi lost: no figure");
+            StringAssert.StartsWith("→ ", SnowCards.MapFigure(net, _sol, _line.Id, Presentation.Snowmaking.SnowMap.Pressure));
+            var house = _n.Houses.Single();
+            StringAssert.EndsWith("gpm", SnowCards.MapFigure(net, _sol, house.Id, Presentation.Snowmaking.SnowMap.Flow));
+            StringAssert.StartsWith("out ", SnowCards.MapFigure(net, _sol, house.Id, Presentation.Snowmaking.SnowMap.Pressure));
+            Assert.That(SnowCards.MapFigure(net, _sol, _top.Id, Presentation.Snowmaking.SnowMap.Pressure), Is.Not.Null, "the top hydrant is under 200 psi");
+            Assert.That(SnowCards.MapFigure(net, _sol, _top.Id, Presentation.Snowmaking.SnowMap.Flow), Is.Null);
+            Assert.That(SnowCards.MapFigure(net, _sol, _line.Id, Presentation.Snowmaking.SnowMap.None), Is.Null, "no map, no figures");
+            Assert.That(SnowCards.MapFigure(net, null, _line.Id, Presentation.Snowmaking.SnowMap.Flow), Is.Null, "no answer yet");
+            // A trail's figure: its guns (here every gun on one run) and the water the running ones draw.
+            var runs = new System.Collections.Generic.HashSet<ulong> { 77 };
+            string trail = SnowCards.TrailFigure(net, _sol, runs, gun => 77);
+            StringAssert.StartsWith($"{net.Guns.Count} gun", trail);
+            if (trail.Contains("·")) StringAssert.EndsWith("gpm", trail);   // the water only when its guns draw some
+            else Assert.That(trail, Does.Not.Contain("gpm"), "an idle trail shows its guns alone");
+            Assert.That(SnowCards.TrailFigure(net, _sol, runs, gun => 0), Is.Null, "no gun on the trail");
+            Assert.That(SnowCards.TrailFigure(net, null, runs, gun => 77), Is.Null, "no answer yet");
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB123: a hydrant's and a gun's card add their pressure up from the pump house (what it holds, the
+        /// climb, the friction), offer Show path, and the path is the line; a card with no solve has neither.
+        /// </summary>
+        [Test]
+        public void BB123_ACardSaysWhyItsPressureIsWhatItIsAndOffersThePath()
+        {
+            var net = _n.Network();
+            var hydrant = SnowCards.For(net, _sol, _top.Id, 0, null, false).Value;
+            StringAssert.StartsWith("from ", Row(hydrant, SnowCards.WhyRow));
+            StringAssert.StartsWith("+", hydrant.Rows.SkipWhile(r => r.K != SnowCards.WhyRow).ElementAt(1).V, "the pump house's own row comes first");
+            StringAssert.Contains("−", Row(hydrant, "Climb"));
+            var way = SnowTrace.To(_sol, _sol.Graph.NodeOf(_top.Id));
+            Assert.That(way.FrictionPsi, Is.GreaterThan(0.005), "five guns are drawing through the line");
+            StringAssert.StartsWith(way.FrictionPsi < 0.5 ? "under 1 psi" : "−" + SnowSnap.Psi(way.FrictionPsi), Row(hydrant, "Friction to here"));
+            Assert.That(Has(hydrant, SnowCards.PathAction), Is.True);
+            Assert.That(SnowCards.Path(net, _sol, _top.Id, 0), Is.EqualTo(new[] { _line.Id }));
+
+            var gun = net.Guns.First(x => x.Hydrant == _top.Id);
+            var gunCard = SnowCards.For(net, _sol, gun.Id, 0, null, false).Value;
+            Assert.That(Row(gunCard, "Climb"), Is.EqualTo(Row(hydrant, "Climb")), "a gun reads its hydrant's way");
+            Assert.That(Has(gunCard, SnowCards.PathAction), Is.True);
+            Assert.That(SnowCards.Path(net, _sol, gun.Id, 0), Is.EqualTo(new[] { _line.Id }));
+
+            var line = SnowCards.For(net, _sol, _line.Id, 1250 * 304.8, null, false).Value;
+            Assert.That(Has(line, SnowCards.PathAction), Is.True);
+            Assert.That(SnowCards.Path(net, _sol, _line.Id, 1250 * 304.8), Is.EqualTo(new[] { _line.Id }));
+            // Show path is the game's own button: no design command stands behind it.
+            Assert.That(SnowCards.Action(net, 0, _top.Id, SnowCards.PathAction, out _), Is.Null);
+
+            var none = SnowCards.For(net, null, _top.Id, 0, null, true).Value;
+            Assert.That(none.Rows.Any(r => r.K == SnowCards.WhyRow), Is.False);
+            Assert.That(Has(none, SnowCards.PathAction), Is.False);
+            Assert.That(SnowCards.Path(net, null, _top.Id, 0), Is.Empty);
         }
 
         [Test]

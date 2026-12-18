@@ -21,7 +21,8 @@ namespace MountainPlanner.App
         void UpdateWeather()
         {
             _weatherView.Enabled = !_wxOffSwitch && WeatherOptions.OnScreen   // Settings › Weather › Weather on screen
-                                   && !Headless && !_ffFrozen;   // task 4.34: nothing to draw with no device or under the skip's dialog
+                                   && !Headless && !_ffFrozen   // task 4.34: nothing to draw with no device or under the skip's dialog
+                                   && !_snowTabOn;   // Bug Bash 2 BB123 part 2 (owner 2026-12-16): off under Analysis › Snowmaking (the setting is left alone)
             UpdateWeatherDemoKeys();   // demo 108 only (-wxdemo)
             if (TitleMode || _resort == null || Camera == null)
             {

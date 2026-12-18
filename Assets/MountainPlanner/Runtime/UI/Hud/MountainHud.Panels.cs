@@ -34,7 +34,7 @@ namespace MountainPlanner.UI
             ("snow", DamTool.ToolId, "Dam", "Dam", "B", "s-dam", null),
             ("snow", WaterSourceTool.ToolId, "Lake", "Lake as a source", "L", "s-source", null),
             ("snow", EditWaterTool.ToolId, "Edit", "Edit water", "M", "s-pond", "edit"),
-            ("snow", RemoveWaterTool.ToolId, "Remove", "Remove water", "X", "s-pond", "remove"),
+            ("snow", RemoveWaterTool.ToolId, "Remove", "Remove water or snowmaking", "X", "s-pond", "remove"),
             // Task 4.15: the Snowmaking group, in building order (the approved mockup's snowtray).
             ("snow", PumpHouseTool.ToolId, "Pump house", "Pump house", "P", "s-pump", null),
             ("snow", WaterLineTool.ToolId, "Water line", "Water line", "N", "s-pipe", null),

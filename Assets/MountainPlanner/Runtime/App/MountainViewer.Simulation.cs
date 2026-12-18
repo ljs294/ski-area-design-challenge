@@ -126,7 +126,7 @@ namespace MountainPlanner.App
                 : SimDesign.Empty(0);
             if (history != null) { _simSent = history.Current; NoteSkierDesign(design, history.Current.Document); NoteTrailSnow(design, history.Current.Document); }
             ResetSettle();   // task 4.34
-            _simSentRevisionHash = design.RevisionHash;   // task 4.34: the shelf's key
+            _simSentDesign = design;   // task 4.34: the shelf's key
             _simResortSeed = design.ResortSeed;
             _simSnowTerrainHash = 0;
             _shelfChecked = false;
@@ -507,29 +507,65 @@ namespace MountainPlanner.App
             {
                 ring.Read(n, out int listed, out int size, out ulong layout, out int offset, out ushort[] depth, out byte[] state);
                 if (atlas == null) continue;
-                if (atlas.LayoutHash != layout && _trailSnowSent != null && _trailSnowSent.Hash() == layout) atlas.Bind(_trailSnowSent);
+                if (atlas.LayoutHash != layout && _trailSnowSent != null && _trailSnowSent.Hash() == layout)
+                {
+                    long slow = SlowLog.Now;
+                    atlas.Bind(_trailSnowSent);
+                    SlowLog.Lap(ref slow, "the trail snow atlas laid out again");
+                }
                 atlas.Take(listed, size, layout, depth, state, offset);
             }
             ring.Release(to);
         }
 
+        /// <summary>BB104: the inputs last made for the worker, the count of designs they belong to and what they were made from.</summary>
+        SimDesign _simMade;
+        long _simMadeEpoch = -1;
+        NetworkGraph _simMadeGraph;
+        INetworkFacts _simMadeFacts;
+
         void SendDesign(DesignSnapshot snapshot)
         {
             if (_sim == null || snapshot.Document == null) return;
+            long slow = SlowLog.Now;
+            SnowOnlyChange(snapshot);   // BB104: counts this change (the built work's follower asks the same)
+            var before = _simSent.Document;
             _simSent = snapshot;
             var doc = snapshot.Document;
+            // Bug Bash 2 BB104: a snowmaking-only edit on the same ground (a gun, a hydrant, a water line; their undo) goes at
+            // once with the network already built for the design before it: the ski network reads no snowmaking, so it is
+            // this design's too. One design goes to the worker, not one without its network and a second with it.
+            if (SimGraphFor(doc) == null && _simGraph != null && _simGraphEpoch >= 0 && _simGraphEpoch == EpochOf(doc))
+                _simGraphDoc = doc;
             // SN-20 v4 (4.07 B1 part 2c): an edit that only switches trails Open, Closed or Auto goes at once on the network
             // already built for the document before it (the same graph, its pieces' switches again), not after the rebuild.
-            if (SimGraphFor(doc) == null && _simGraph != null && _simFacts is TrailFacts built
+            else if (SimGraphFor(doc) == null && _simGraph != null && _simFacts is TrailFacts built
                 && SetTrailSwitch.OnlySwitchesDiffer(_simGraphDoc, doc))
             {
                 _simGraphDoc = doc;
                 _simFacts = built.WithSwitchesOf(doc);
                 Debug.Log($"[Simulation] trail switches go to the worker at once (revision {snapshot.Revision})");
             }
-            var design = SimDesign.From(snapshot, SimGraphFor(doc), SimFactsFor(doc));
+            // BB104: across a snowmaking-only edit the worker's inputs (the lifts, the network) are the ones just made: the
+            // same arrays go again under the new revision and its hash, so nothing built from them is built again.
+            var graph = SimGraphFor(doc);
+            var facts = SimFactsFor(doc);
+            bool again = _simMade != null && _simMadeEpoch >= 0 && _simMadeEpoch == EpochOf(doc)
+                         && ReferenceEquals(_simMadeGraph, graph) && ReferenceEquals(_simMadeFacts, facts);
+            var design = again ? _simMade.WithRevision(snapshot) : SimDesign.From(snapshot, graph, facts);
+            SlowLog.Lap(ref slow, again ? "the design's bytes hashed for the worker" : "the design made for the worker");
+            bool sameGuns = again && before != null && ReferenceEquals(before.Snow.Guns, doc.Snow.Guns) && ReferenceEquals(_trailSnowNet, design.Network);
+            _simMade = design;
+            _simMadeEpoch = EpochOf(doc);
+            _simMadeGraph = graph;
+            _simMadeFacts = facts;
             NoteSkierDesign(design, snapshot.Document);   // the dots' paths come from exactly this (task 4.13)
-            NoteTrailSnow(design, snapshot.Document);     // and the trails' fine snow (task 4.07 B1 part 2a)
+            SlowLog.Lap(ref slow, "skier paths for the design");
+            // And the trails' fine snow (task 4.07 B1 part 2a); its layout reads the trails and the guns' aprons, so an
+            // edit that moved neither (a hydrant, a pipe) leaves it be.
+            if (sameGuns) _trailSnowDoc = snapshot.Document;
+            else NoteTrailSnow(design, snapshot.Document);
+            SlowLog.Lap(ref slow, "trail snow layout asked for");
             // Task 4.34: while the clock is held for its inputs, a design with built work goes only with its network, so a
             // new game takes the same designs whether its network landed before the worker started or after (the commands
             // are counted in the state).
@@ -537,8 +573,9 @@ namespace MountainPlanner.App
             if (!networked && !_simHoldReleased && !_settleGaveUp) return;
             if (_sim.Send(SimCommandKind.SetDesign, 0, design))
             {
+                _countDesignsSent++;
                 _simSentNetworked = networked;
-                _simSentRevisionHash = design.RevisionHash;
+                _simSentDesign = design;   // BB104: its hash is read when the fast-forward shelf asks, not on the click
                 _simResortSeed = design.ResortSeed;
             }
         }
@@ -580,17 +617,23 @@ namespace MountainPlanner.App
                 Toast("The simulation stopped: " + _sim.Failure.Message);
                 Hud?.Toast("The simulation stopped — F1 says what happened");
             }
+            long slow = SlowLog.Now;
             var s = _sim.Latest;
             if (s == null) return;
             _simNow = s;
             // Task 4.34: while a skip runs quietly the world is frozen under its dialog; the screen catches up once it lands.
             if (!UpdateFastForward(s))
             {
+                SlowLog.Lap(ref slow, "the skip's catch-up");
                 DrainSnowTiles(s);
+                SlowLog.Lap(ref slow, "snow tiles to the screen");
                 DrainFineTiles(s);
+                SlowLog.Lap(ref slow, "trail snow tiles to the screen");
                 ShowLakes(s);   // task 4.09 PR B: before the paused return, so a reopened save shows its ice while paused
                 ShowPondLevels(s);   // task 4.14 PR B: the same, for the water a pond or reservoir holds
+                SlowLog.Lap(ref slow, "lakes and ponds");
                 ShowTrailGrass(s);   // task 4.29 PR B: each trail's grass on the ground
+                SlowLog.Lap(ref slow, "trail grass");
                 EaseSiteSnow();
             }
             KeepPreviewStill(s);   // task 4.34: -previewsnow never runs the clock
@@ -617,7 +660,9 @@ namespace MountainPlanner.App
             if (!_simWeatherTerrainSent && _resort.WeatherTerrain != null)
                 _simWeatherTerrainSent = _sim.Send(SimCommandKind.SetWeatherTerrain, 0, _resort.WeatherTerrain);
             // Task 4.14: the table carries the design's ponds and reservoirs; the first waits for them, a change is sent again.
+            SlowLog.Lap(ref slow, "the clock's first inputs");
             bool waterReady = UpdateDesignWater();
+            SlowLog.Lap(ref slow, "design water");
             if (!_simWaterSent && _resort.WaterBodies != null && waterReady)
                 _simWaterSent = _sim.Send(SimCommandKind.SetWaterBodies, 0, _resort.WaterBodies);
             // Task 4.14 PR B: the sources follow their table in the same queue (their bodies are its indices).
@@ -625,11 +670,16 @@ namespace MountainPlanner.App
                 _simSourcesSent = _sim.Send(SimCommandKind.SetWaterSources, 0, _waterSources);
             // Task 4.15: the snowmaking network follows its sources (an outlet fills one by id).
             if (waterReady) UpdateSnowNetwork();
+            SlowLog.Lap(ref slow, "snow network to the worker");
             SendSnowTerrain();
+            SlowLog.Lap(ref slow, "snow terrain to the worker");
             SendTrailSnow();
+            SlowLog.Lap(ref slow, "trail snow layout to the worker");
             SendGrooming();   // task 4.25: the fleet and the runs' grooming
             SendMowing();     // task 4.29: the runs' mowing
+            SlowLog.Lap(ref slow, "grooming and mowing to the worker");
             SendSnowPlan();   // task 4.16 commit 3: the runs' snowmaking schedules
+            SlowLog.Lap(ref slow, "snow schedules to the worker");
             SayTrailSnowBack(s);
             SendPaintWhale(s);   // task 4.08 PR A: -paintwhale, once the trails' fine snow is live
             // Released with the inputs, or without one whose build ended with none (it failed): then the area plays B1's height

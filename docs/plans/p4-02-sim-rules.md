@@ -640,6 +640,18 @@ density, so water and snow balance (SI-10).
 
 ### 4.5 Trails: coverage, open and closed, grooming, wear
 
+- **SN-38, the simulation's trail is the player's trail (Bug Bash 2 BB126, owner 2026-12-16: "grooming should be
+  per trail, not per original painted run").** Everything this section and GO keep per trail (cover, the label, open and
+  closed, the grooming setting, tonight's order, a push and its level, powder nights, the snowmaking schedule, the gun's
+  trail, mowing) is kept per trail as the player sees it on the Trails list: a shaped trail, or what is left of a run
+  as its own trail. A painted run shared by two trails is worked as two trails; a trail over two runs is one length
+  from its head to its foot, and "a line down the whole run" (SN-22 v6, v7) reads "down the whole trail". Where this
+  document says "run" for one of those, read "trail". A whole painted run is known by the run's id as before, so a
+  resort with no shaped or split trail behaves byte for byte as it did. A trail's kind, grading and width are those
+  of the run that makes up most of its length. Through an edit a trail keeps its state by its id, else by the run it
+  starts on, else by the run it is mostly made of; a trail the edit made new starts clean. Skiers and the network's
+  edges are keyed by run as before (SI-13).
+
 - **SN-19 v1 (retired (task 4.07 PR B1, owner 2026-11-17)), footprints on cells.** SN-03 v3 gives every fine cell to one trail, so no area
   shares are kept. The old text: each trail's area share per 8 m cell is precomputed from its 250 mm mask when
   built (and per segment, NW-08); coverage, quality and wear use these shares.
@@ -1821,6 +1833,11 @@ these beyond its height and reach limits):
   (`Pacing.PipeClass`): a warning above 800, a refusal (the pump throttles to the limit) above 1,000 at any node or high
   point. Velocity above **15 ft/s** (Q ÷ (2.448 × D²)) warns. A high point below atmospheric (negative gauge) warns
   "air lock" and the branch past it carries nothing.
+  **HY-07 v2 (Bug Bash 2, 2026-12-15), which pump throttles.** Only the pumps that push the over-class stretch give
+  way: the stretch is everything joined to the worst node by pipes, reaching back through a pump that is off or
+  already throttled to nothing, and the operating pumps that discharge into it throttle by the excess, counted from
+  what they add at that moment (less than the setpoint at the power limit). v1 cut every operating pump on the
+  network by the same amount, so a booster high on the mountain lowered the pump house's pressure on lines it never fed.
 - **HY-08 v2, when it solves.** A solve is **requested, not run**, in the tick in which the network, a schedule, a
   valve, a source level (by ≥ 1 ft) or the wet-bulb stage of any gun changed; it runs as a job on the band pool
   across ticks and its result applies at request tick + `Pacing.SolveLatencyTicks = 5` (fixed, so replay is exact),
@@ -1828,6 +1845,13 @@ these beyond its height and reach limits):
   applies late. Guns that can't get 200 psi are **shut off in order** (SG-07) and the network re-solved inside that
   one job, at most `Pacing.MaxResolves = 10` times; a failed job leaves the last good solution and raises an alert. (Every gun changes stage at the same face hour, so without this the hour roll would
   put ten solves in one tick.)
+  **HY-08 v3 (Bug Bash 2, 2026-12-15), which guns go.** Shutting a gun off only raises the pressure elsewhere, so only
+  the guns short with every asked gun running can go. Those short even with all of them off go first (no other gun's
+  going helps them, and they take no other branch's guns with them); the rest go in SG-07's order, the fewest that
+  leave every running gun its pressure, found by halving inside the ten re-solves (when those run out, the last count
+  known to be enough goes). Diagnostic 12 says what the gun would have had with every gun running when its hydrant
+  reads above its minimum once it is off. v2 shut off half of the short guns a round and never looked back: on a
+  240-gun network 204 went where 195 had to.
 - **HY-09, diagnostics (numbered; every one has a test).** 1 a pump house has no water (no source in reach and no
   inlet pipe; HY-11); 2 gun not on a hydrant; 3 hydrant on
   no pipe; 4 no route from a source to this gun; 5 pump has an end with no direction; 6 pump needs an inlet and an
@@ -1837,8 +1861,10 @@ these beyond its height and reach limits):
   16 source at minimum pool; 17 lake at its drawdown limit; 18 gun short of air (SG-06); 19 valve closed isolates
   these guns; 20 gun forced on while too warm (water drawn, no snow; SM-02); 21 a pump house too far from its water
   (HY-11); 22 a line carrying hydrants joins a pump house's inlet (no pump pressure reaches its guns; HY-11); 23 a
-  line ends on something that isn't in the network (remove it and lay it again). (1–11 are MapLibre's list, kept and
-  renumbered; 12–23 are new.)
+  line ends on something that isn't in the network (remove it and lay it again); 24 an operating pump's water runs
+  round a loop of open lines back to its own inlet, so it adds little past it (a warning: it names the loop's lines
+  and one end valve that ends the loop and cuts nothing off; Bug Bash 2, 2026-12-15). (1–11 are MapLibre's list, kept
+  and renumbered; 12–24 are new.)
   **Branches (task 4.16 round 3, owner 2026-12-02, finding F7).** A line may start or end on another line's
   junction or hydrant. Lines compile in ID order and IDs are keyed hashes, so a branch comes before its host about
   half the time: a junction's or hydrant's hydraulic node is made by whichever line needs it first (the compile
@@ -1905,6 +1931,20 @@ re-specified for them; its real maker name does not appear here or in code (A2).
   sets per trail; SM-02), then lowest hydrant pressure first, then furthest from the source.
 - **SG-07 v2 (task 4.16 commit 3).** Each gun asks at the priority of the trail it belongs to (SM-01 v2); a gun on no
   trail asks at 3. The order is unchanged: priority 5 drops first, then lowest pressure, then furthest from water.
+- **SG-08, taking the network apart (Bug Bash 2 BB105, owner 2026-12-15: "I just need a delete option"; water lines and
+  hydrants are removed, never moved).** Every snowmaking part can be removed, each removal one undo step:
+  1. **Its card's Remove** (and **Delete** with the card open), as the building card's (BP-09).
+  2. **The Snowmaking tab's Remove tool (X)**, the one that takes ponds and dams: the part under the pointer lights
+     red. A gun, a hydrant or an inline pump goes on the click; a water line or a pump house is selected first, with
+     what goes with it lit and said, and a second click or Enter removes it (Esc keeps it).
+  3. **The gun lasso's Remove** (Do: Select), for many guns together.
+  A water line takes the hydrants and inline pumps on it, and the hydrant at a free end; a hydrant or junction another
+  line ends on stays as that line's end. The guns on hydrants that go either stay where they stand, unhooked, or go
+  too: the card offers both buttons, the tool has "Guns too" (on by default). A pump house leaves a junction where its
+  lines met, and its pad goes back to the ground in the same step. A line's end can't go alone.
+- **SG-09, no two guns on one spot (BB105).** A new gun stands at least `SnowRules.GunSpacingMm` = 6 ft from every
+  other gun: the gun in hand shows red there and a click places nothing, so a double click leaves one gun. Fill
+  hydrants leaves a hydrant free where its gun would stand on another. Guns already closer (older saves) stay.
 
 **Task 4.16 (owner 2026-12-01: every gun its own throw, output and snow made, from its real equivalent).** These
 replace SG-01 v1, SG-03 v1 and SG-05 v1; SG-02 becomes the model's own minimum; the code is `GunCatalog` (one row a
@@ -2083,6 +2123,56 @@ model, any number of steps) and `GunYield`.
 On the reference PC with the benchmark resort (task 18: the drawn test design plus a snowmaking network), 3,000
 skiers and 500 guns:
 
+- **SM-08 v3, reading the network on the map (Bug Bash 2 BB123, owner 2026-12-16: "very hard to see in game where
+  water resources are actually going. The pipe pressure gradiants are also confusing").** Drawing and cards only:
+  no solver, save, sidecar or Pacing change.
+  **Under the pointer** (owner: "hover on the pipe map and it tells the user in the display readout the water flow
+  and pressure in any pipe at any location"): while the snow pipes show and no other info layer owns the readout,
+  the HUD's readout line gives the part under the pointer with no click (under Analysis › Snowmaking, over the snow
+  depth's reading). A water line, in short facts in the maps' own words: its name and size ("Line 2 · 6 in"), the
+  pressure at that spot and its band ("421 psi · Optimal", or "Near pipe limit" from 800 psi; the head there over the
+  ground there, not the stretch's ends), the flow past it and whether it climbs ("406 gpm uphill"), the friction and
+  its step ("12 psi lost per 1,000 ft · Medium", per 100 m in metric; "(fast water)" over 15 ft/s); "No water flow"
+  where nothing runs past; "solving…" until the first answer; "updating" on an older answer. Its colour chip is the
+  map's colour there (the pipes' blue with no map). A hydrant,
+  gun, pump or pump house: the figures its card leads with. A ring marks the spot on a line. 10 Hz, text made only
+  when the spot (to 2 m of line), the answer or the units change.
+  **Why this pressure:** a hydrant's, gun's and water line's card adds its pressure up from its pump house along
+  the way its water comes (at each node the link bringing the most water in; with nothing moving, the open way
+  nearest water): the pump house's pressure, plus each booster on the way, minus the climb, minus the friction
+  (naming the line that takes most of it). The rows sum to the Pressure row to the psi. **Show path** lights those
+  lines and fades the others until pressed again or the card closes.
+  **Snow gun icons** (Settings › Interface): Pins (the default: task 4.16's status pins) or Dots: every gun is the far-view
+  dot in its status colour at any distance, a gun with a problem keeps a white "!" on its dot, and the gun under
+  the pointer shows its full pin; the click reach stays the pin's. Applied live, kept with the other settings.
+  **Analysis › Snowmaking, part 2** (the owner's mockup `docs/plans/prototypes/snow-flow-mockup.html`, gate passed
+  2026-12-16). The tab behaves like Analysis › Network: while it is open the ground is locked at Snow depth (the info
+  rows greyed), the Snow pipes and Snow guns show (their rows on and greyed), the weather is off (the Weather on screen
+  setting untouched), each gun's landing patch lies on the ground (the gun tool's outline, a dotted edge over black
+  shading, under the pipes), and only the snowmaking parts can be picked. Closing it puts back the player's layers.
+  The Pipe pressure info layer is gone. A **Maps** menu at the top of the tab turns on one of three maps (none when
+  the tab opens; picking the one on turns it off); its legend takes the legend card (Snow depth's with none), with a
+  **Guns** dropdown, Current Plan (the default) or All Guns, one choice with the Check network tool, held while the
+  game is open and Current Plan in each loaded game; the every-gun solve runs only while the tab or the tool shows it.
+  Line width is the pipe's size on every map; a pipe no water reaches is grey and dashed.
+  - **Water flow:** colour by how much water on a log scale, 20 gpm pale aqua `#c8f0ec` → `#4fc3c9` → `#1f7fc4` →
+    4,000+ gpm deep blue `#0d2f78`; white chevrons with a dark edge move the way the water goes; no flow grey.
+  - **Water pressure** (version B): over the 1,000 psi pipe limit red and white diagonal hatching; from the most any gun
+    needs (200 psi) to the limit light `#a9d6f5` to dark `#0f3a8a` blue ("Optimal Pressure"); from the least any gun
+    needs (100 psi, the fan guns) to 200 yellow-orange `#f4b000` ("Marginal Pressure": only some guns run); under 100
+    deep orange `#d9480f` ("Low/No Pressure"); no water grey and dashed.
+  - **Friction loss:** psi lost per 1,000 ft (per 100 m in metric), Low under 10, Medium 10–30, High over 30, pale
+    lavender `#ddd6f3` → `#9d84e0` → `#c2188f` → deep plum `#5a0a45` at 60; water faster than 15 ft/s counts as High;
+    the flow's chevrons too.
+  Every gradient runs light to dark and "too high" is a pattern, so the maps read for red-green colour blindness.
+  The map's figures go beside the names, made again only when the map or the answer changes: on Water flow a line's
+  most gpm, a pump house's gpm, a booster's "+N psi · N gpm" and each trail's "7 guns · 406 gpm" (its guns and the
+  water the running ones draw; "7 guns" alone when none draws); on Water pressure a line's psi at its far end, a pump house's "out N psi", a booster's
+  "in → out psi" and a hydrant's psi under 200; on Friction loss a line's "−N psi" end to end.
+  A gun whose hydrant's pipe stands over the pipe limit gets the "!" on any light, and its card a "Pipe limit" row
+  ("1,000 psi · over by 103"); a line's card says "Pipe limit · 1,000 psi · N spare". A gun's card reads "Pressure ·
+  421 psi · Optimal" and "Gun needs · 200 psi · 221 spare".
+  **The Lifts row** (BB127, owner 2026-12-16): off hides only the lifts' map lines and names; the lifts always draw.
 - **BG-01 v3, the tick:** ≤ **1.5 ms mean, ≤ 4 ms p99** at 1×, **0 B** allocated, with parts that add up: hourly
   slice ≤ 0.5 ms, gun stencils ≤ 0.3, skiers and lifts ≤ 0.3, tile staging ≤ 0.2, snapshot publish ≤ 0.1 (v2's parts
   summed to 1.9 ms inside a 1 ms whole, which 4.03 would have met by shrinking whichever it measured last). At 8×
