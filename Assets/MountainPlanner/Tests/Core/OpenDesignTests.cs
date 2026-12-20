@@ -193,6 +193,57 @@ namespace MountainPlanner.Tests.Core
             Assert.That(b.BeginAutosave("2026-12-20T10:10:00Z", "0.3.6"), Is.Null, "nothing changed since");
         }
 
+        /// <summary>Task 4.36 B2 (0.0's ask): an autosave written on its task reopens and writes again byte for byte,
+        /// save.json and the .sim sidecar included.</summary>
+        [Test]
+        public void AnAutosaveFromItsTaskReopensByteForByte()
+        {
+            var d = OpenDesign.New(_root, Area, Heights);
+            AddLift(d.History, "Chair 1", P(0, 0), P(1000, 2000));
+            d.Edits = () => TerrainEdits.From(new[] { new TerrainEditTile.Builder(new EditTileKey(3, 4)).SetDeltaMm(10, 20, -1500).Build() });
+            var state = new byte[300_000];
+            for (int i = 0; i < state.Length; i++) state[i] = (byte)(i * 31 + (i >> 9));
+            d.SimulationCapture = () => () => new SimSidecarBytes(state, 3);
+            var p = d.BeginAutosave("2026-12-20T10:00:00Z", "0.3.6");
+            Assert.That(System.Threading.Tasks.Task.Run(p.Run).Result, Is.True);
+            d.FinishAutosave(p);
+
+            string folder = SaveStore.AutosaveFolder(_root, Area), again = Path.Combine(_root, "again");
+            var read = SaveStore.Read(folder);
+            Assert.That(read.Recovered, Is.Empty);
+            Assert.That(read.SimState.Bytes, Is.EqualTo(state));
+            Assert.That(SaveStore.Write(again, read), Is.True);
+            string[] Files(string root) => Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(root, f)).Where(f => f != SaveFile.BackupName).OrderBy(f => f, StringComparer.Ordinal).ToArray();
+            Assert.That(Files(again), Is.EqualTo(Files(folder)));
+            Assert.That(Files(folder).Count(f => f.EndsWith(".sim", StringComparison.Ordinal)), Is.EqualTo(1));
+            foreach (string f in Files(folder))
+                Assert.That(File.ReadAllBytes(Path.Combine(again, f)), Is.EqualTo(File.ReadAllBytes(Path.Combine(folder, f))), f);
+        }
+
+        /// <summary>Task 4.36 B2 (0.0's ask): the game dying part way into an autosave on its task leaves the last good save.</summary>
+        [TestCase(SaveStep.TilesWritten)]
+        [TestCase(SaveStep.TempWritten)]
+        public void DyingMidAutosaveLeavesTheLastGoodSave(SaveStep diesAt)
+        {
+            var d = OpenDesign.New(_root, Area, Heights);
+            AddLift(d.History, "Chair 1", P(0, 0), P(1000, 2000));
+            Assert.That(d.Autosave("2026-12-20T10:00:00Z", "0.3.6"), Is.True);
+            string folder = SaveStore.AutosaveFolder(_root, Area);
+            byte[] good = File.ReadAllBytes(Path.Combine(folder, SaveFile.FileName));
+
+            AddLift(d.History, "Chair 2", P(2000, 0), P(3000, 2000));
+            d.Step = s => { if (s == diesAt) throw new IOException("the game was killed"); };
+            var p = d.BeginAutosave("2026-12-20T10:10:00Z", "0.3.6");
+            var task = System.Threading.Tasks.Task.Run(p.Run);
+            Assert.Throws<AggregateException>(() => task.Wait());
+            Assert.That(d.Dirty, Is.True, "never marked saved");
+
+            Assert.That(File.ReadAllBytes(Path.Combine(folder, SaveFile.FileName)), Is.EqualTo(good));
+            var back = OpenDesign.Load(_root, folder, Area, Heights);
+            Assert.That(back.History.Document.Lifts.Count, Is.EqualTo(1), "the last good save opens");
+        }
+
         /// <summary>Task 4.36 B2 (PA-004): what changes while an autosave writes is still unsaved when it finishes.</summary>
         [Test]
         public void AChangeWhileAnAutosaveWritesStaysUnsaved()

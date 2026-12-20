@@ -88,6 +88,7 @@ export function describeRun(report) {
   if (r.hoursCrossed) parts.push(`${r.hoursCrossed} game hours crossed`);
   if (r.openSeconds) parts.push(`opened in ${r.openSeconds.toFixed(1)} s`);
   if (r.saveMs?.length) parts.push(`saves ${r.saveMs.map((v) => v.toFixed(0)).join(', ')} ms`);
+  if (r.saveReopen) parts.push(`reopened: ${r.saveReopen}`);
   if (r.saveTotalMs?.some((v) => v > 0)) parts.push(`(in all, the task included: ${r.saveTotalMs.map((v) => v.toFixed(0)).join(', ')} ms)`);
   return parts.filter(Boolean).join('; ');
 }

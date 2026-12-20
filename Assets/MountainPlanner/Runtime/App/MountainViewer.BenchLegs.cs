@@ -3,6 +3,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using MountainPlanner.Persistence.Saves;
 using MountainPlanner.Simulation;
 using UnityEngine;
@@ -149,8 +150,43 @@ namespace MountainPlanner.App
             }
             run.saveMs = times;
             run.saveTotalMs = totals;
-            try { Directory.Delete(folder, true); }
-            catch (IOException e) { Debug.LogWarning($"[Benchmark] couldn't remove {folder}: {e.Message}"); }
+            run.saveReopen = ReopenCheck(folder);
+            Debug.Log("[Benchmark] the last save, read back and written again: " + run.saveReopen);
+            foreach (string scratch in new[] { folder, folder + "_reopen" })
+            {
+                try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); }
+                catch (IOException e) { Debug.LogWarning($"[Benchmark] couldn't remove {scratch}: {e.Message}"); }
+            }
+        }
+
+        /// <summary>
+        /// Task 4.36 B2: the last autosave, written mid-play on the task, read back as a load would and written again to a
+        /// second scratch folder: "same" when every file (save.json, the .sim sidecar, each tile) matches byte for byte.
+        /// </summary>
+        static string ReopenCheck(string folder)
+        {
+            string again = folder + "_reopen";
+            try
+            {
+                var save = SaveStore.Read(folder);
+                if (save.Recovered.Length > 0) return "recovered from the backup: " + save.Recovered;
+                if (save.SimState == null) return "no simulation state in the save";
+                if (Directory.Exists(again)) Directory.Delete(again, true);
+                if (!SaveStore.Write(again, save)) return "refused";
+                string[] Files(string root) => Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+                    .Select(f => f.Substring(root.Length)).Where(f => !f.EndsWith(SaveFile.BackupName, StringComparison.Ordinal))
+                    .OrderBy(f => f, StringComparer.Ordinal).ToArray();
+                var a = Files(folder);
+                var b = Files(again);
+                if (!a.SequenceEqual(b)) return $"different files ({a.Length} and {b.Length})";
+                foreach (string f in a)
+                    if (!File.ReadAllBytes(folder + f).AsSpan().SequenceEqual(File.ReadAllBytes(again + f))) return "differs: " + f;
+                return $"same ({a.Length} files, sidecar {save.SimState.Bytes.Length / 1e6:F1} MB)";
+            }
+            catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
+            {
+                return "failed: " + e.Message;
+            }
         }
     }
 }

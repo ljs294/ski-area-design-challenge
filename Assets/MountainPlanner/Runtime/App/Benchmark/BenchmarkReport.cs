@@ -72,6 +72,8 @@ namespace MountainPlanner.App
             /// <summary>Each save from its start to its files written, the task included (task 4.36 B2; 0 before B2, when
             /// the whole save was on the main thread and saveMs was all of it).</summary>
             public float[] saveTotalMs = Array.Empty<float>();
+            /// <summary>The last save read back and written again: "same" when byte for byte (task 4.36 B2).</summary>
+            public string saveReopen = "";
         }
 
         [Serializable]
