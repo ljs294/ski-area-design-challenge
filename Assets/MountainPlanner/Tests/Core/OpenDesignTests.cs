@@ -155,6 +155,69 @@ namespace MountainPlanner.Tests.Core
             Assert.That(TerrainEdits.Changed(named.History.Settled, named.History.Terrain), Is.Empty, "a player's save opens settled");
         }
 
+        /// <summary>Task 4.36 B2 (PA-004): the autosave in three steps writes the same files as the autosave in one.</summary>
+        [Test]
+        public void AnAutosaveInStepsWritesTheSameFilesAsInOne()
+        {
+            using var Sha = System.Security.Cryptography.SHA256.Create();
+            string Files(string root) => string.Join("\n", Directory.GetFiles(SaveStore.AutosaveFolder(root, Area), "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetRelativePath(root, f) + " " + Convert.ToBase64String(Sha.ComputeHash(File.ReadAllBytes(f))))
+                .OrderBy(s => s, StringComparer.Ordinal));
+            var sim = new SimSidecarBytes(new byte[] { 1, 2, 3, 4, 5 }, 3);
+            OpenDesign Make(string root)
+            {
+                var d = OpenDesign.New(root, Area, Heights);
+                AddLift(d.History, "Chair 1", P(0, 0), P(1000, 2000));
+                d.Edits = () => TerrainEdits.From(new[] { new TerrainEditTile.Builder(new EditTileKey(3, 4)).SetDeltaMm(10, 20, -1500).Build() });
+                return d;
+            }
+            string one = Path.Combine(_root, "one"), steps = Path.Combine(_root, "steps");
+            var a = Make(one);
+            a.Simulation = () => sim;
+            Assert.That(a.Autosave("2026-12-20T10:00:00Z", "0.3.6"), Is.True);
+
+            var b = Make(steps);
+            int encoded = 0;
+            SimSidecarBytes saved = null;
+            b.SimulationCapture = () => () => { encoded++; return sim; };
+            b.SimulationSaved = s => saved = s;
+            var p = b.BeginAutosave("2026-12-20T10:00:00Z", "0.3.6");
+            Assert.That(encoded, Is.Zero, "the begin only captures; the encoding is the run's");
+            Assert.That(b.Dirty, Is.True, "not saved until finished");
+            Assert.That(p.Run(), Is.True);
+            b.FinishAutosave(p);
+            Assert.That(encoded, Is.EqualTo(1));
+            Assert.That(saved, Is.SameAs(sim));
+            Assert.That(b.Dirty, Is.False);
+            Assert.That(Files(steps), Is.EqualTo(Files(one)));
+            Assert.That(b.BeginAutosave("2026-12-20T10:10:00Z", "0.3.6"), Is.Null, "nothing changed since");
+        }
+
+        /// <summary>Task 4.36 B2 (PA-004): what changes while an autosave writes is still unsaved when it finishes.</summary>
+        [Test]
+        public void AChangeWhileAnAutosaveWritesStaysUnsaved()
+        {
+            var d = OpenDesign.New(_root, Area, Heights);
+            AddLift(d.History, "Chair 1", P(0, 0), P(1000, 2000));
+            var p = d.BeginAutosave("2026-12-20T10:00:00Z", "0.3.6");
+            AddLift(d.History, "Chair 2", P(2000, 0), P(3000, 2000));   // an edit lands mid-write
+            Assert.That(p.Run(), Is.True);
+            d.FinishAutosave(p);
+            Assert.That(d.Dirty, Is.True, "the second lift isn't in the autosave");
+            Assert.That(SaveStore.List(_root, Area).Single().Lifts, Is.EqualTo(1));
+
+            var q = d.BeginAutosave("2026-12-20T10:10:00Z", "0.3.6");
+            q.Run();
+            d.FinishAutosave(q);
+            Assert.That(d.Dirty, Is.False);
+            d.MarkChanged();
+            var r = d.BeginAutosave("2026-12-20T10:20:00Z", "0.3.6");
+            d.MarkChanged();   // the clock moved mid-write
+            r.Run();
+            d.FinishAutosave(r);
+            Assert.That(d.Dirty, Is.True, "a change marked mid-write is kept");
+        }
+
         [Test]
         public void TerrainEditsCountAsChanges()
         {

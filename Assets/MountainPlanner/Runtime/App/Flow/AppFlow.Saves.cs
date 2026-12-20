@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Persistence;
 using MountainPlanner.Persistence.Saves;
@@ -26,6 +27,12 @@ namespace MountainPlanner.App.Flow
         string _recoveredNote;
         UI.MountainHud _saveHud;
 
+        /// <summary>Task 4.36 B2 (PA-004): the autosave writing on a task, its design, and when it began.</summary>
+        Task<bool> _autosaveTask;
+        OpenDesign.PendingAutosave _autosave;
+        OpenDesign _autosaveFor;
+        System.Diagnostics.Stopwatch _autosaveClock;
+
         static string Now => DownloadService.UtcStamp(DateTime.UtcNow);
         static string GameVersion => BuildInfo.Current.version ?? "";
 
@@ -42,6 +49,7 @@ namespace MountainPlanner.App.Flow
         /// </summary>
         bool PrepareDesign(string packageFolder)
         {
+            FinishAutosave(wait: true);   // the newest save may be the autosave still writing
             OpenDesign.Current = null;
             string pick = _openSave;
             _openSave = null;
@@ -83,11 +91,13 @@ namespace MountainPlanner.App.Flow
             Screens.SaveOpenChosen += (area, save) => { if (area?.Entry != null) OpenSave(area.Entry.Folder, save?.Folder ?? ""); };
             Screens.SaveRenameConfirmed += (save, name) =>
             {
+                FinishAutosave(wait: true);
                 if (!SaveStore.Rename(save.Folder, name)) Screens.Toast("That save can't be renamed: it's damaged, in use, or from a newer version.", 5);
                 RefreshLibrary();
             };
             Screens.SaveDeleteConfirmed += save =>
             {
+                FinishAutosave(wait: true);
                 if (SaveStore.Delete(save.Folder)) Screens.Toast($"Deleted the save {save.Name}.");
                 else Screens.Toast($"{save.Name} is in use; close the game's other window and try again.", 5);
                 RefreshLibrary();
@@ -97,12 +107,17 @@ namespace MountainPlanner.App.Flow
         /// <summary>The title's Continue line when the area has a save: "Jackson Hole · Teton plan, saved 12 min ago".</summary>
         string ContinueLine(LibraryEntry target)
         {
+            FinishAutosave(wait: true);
             var newest = SaveStore.Newest(DataRoot, target.PackageId);
             return newest == null ? null : $"{target.Name} · {newest.Name}, saved {LibraryViewModel.SavedWhen(newest.SavedUtc, DateTime.UtcNow)}";
         }
 
         /// <summary>Back on the title: no design is open.</summary>
-        void CloseDesign() => OpenDesign.Current = null;
+        void CloseDesign()
+        {
+            FinishAutosave(wait: true);
+            OpenDesign.Current = null;
+        }
 
         /// <summary>The scene's HUD: Save, and leaving through Exit to title asks first.</summary>
         void WireSaves(UI.MountainHud hud)
@@ -172,11 +187,71 @@ namespace MountainPlanner.App.Flow
             if (!live) return;
             if (!FlowHasKeyboard() && KeyBindings.Pressed(keys, GameAction.Save)) SaveNow(null);
             int minutes = UI.Flow.GameplayPreferences.AutosaveMinutes;
-            if (minutes > 0 && !CaptureRun && open.Dirty && Time.realtimeSinceStartup - _savedAt >= minutes * 60f)
+            FinishAutosave(wait: false);
+            if (_autosaveTask == null && minutes > 0 && !CaptureRun && open.Dirty && Time.realtimeSinceStartup - _savedAt >= minutes * 60f)
             {
                 _savedAt = Time.realtimeSinceStartup;
-                if (TryWrite(() => open.Autosave(Now, GameVersion), "Autosave")) _saveHud.Toast("Autosaved");
+                StartAutosave(open);
             }
+        }
+
+        /// <summary>
+        /// Task 4.36 B2 (PA-004): the autosave without the freeze. The main thread takes what is saved (the design, the edits,
+        /// the worker's copy of its state: a tick boundary, as before); the encoding, the hashes and the files go on a task;
+        /// the main thread marks the design saved when it's done (<see cref="OpenDesign.PendingAutosave"/>). The files are the
+        /// one-step autosave's, byte for byte (OpenDesignTests). A named save, a load, a rename, a delete and leaving all wait
+        /// for it first, so only one save writes at a time.
+        /// </summary>
+        void StartAutosave(OpenDesign open)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            OpenDesign.PendingAutosave pending;
+            try { pending = open.BeginAutosave(Now, GameVersion); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"[Saves] Couldn't begin the autosave: {e}");
+                return;
+            }
+            if (pending == null) return;
+            double beginMs = clock.Elapsed.TotalMilliseconds;
+            _autosave = pending;
+            _autosaveFor = open;
+            _autosaveClock = clock;
+            _autosaveTask = Task.Run(pending.Run);
+            Debug.Log($"[Saves] Autosave begun: {beginMs:F1} ms on the main thread; writing on a task");
+        }
+
+        /// <summary>Finishes an autosave whose task is done (or, with <paramref name="wait"/>, waits for it): marks the design
+        /// saved, or says why it couldn't be, as a save does.</summary>
+        void FinishAutosave(bool wait)
+        {
+            var task = _autosaveTask;
+            if (task == null || (!wait && !task.IsCompleted)) return;
+            try { task.Wait(); }
+            catch (AggregateException) { }   // read below
+            var pending = _autosave;
+            var open = _autosaveFor;
+            double ms = _autosaveClock?.Elapsed.TotalMilliseconds ?? 0;
+            _autosaveTask = null;
+            _autosave = null;
+            _autosaveFor = null;
+            _autosaveClock = null;
+            var error = task.Exception?.GetBaseException();
+            if (error is IOException || error is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"[Saves] Couldn't save Autosave: {error}");
+                Screens.Alert("Couldn't save", $"{error.Message} The last good save is unchanged.", null, null);
+                return;
+            }
+            if (error != null) { Debug.LogException(error); return; }
+            if (!task.Result)
+            {
+                Screens.Alert("Couldn't save", "\"Autosave\" was saved by a newer version of Mountain Planner, so this version leaves it alone. Save under another name, or update the game.", null, null);
+                return;
+            }
+            if (ReferenceEquals(open, OpenDesign.Current)) open.FinishAutosave(pending);
+            Debug.Log($"[Saves] Autosaved in {ms:F0} ms, off the main thread");
+            if (_saveHud != null && !MountainViewer.TitleMode) _saveHud.Toast("Autosaved");
         }
 
         /// <summary>
@@ -185,6 +260,7 @@ namespace MountainPlanner.App.Flow
         /// </summary>
         void SaveNow(Action then)
         {
+            FinishAutosave(wait: true);
             var open = OpenDesign.Current;
             if (open == null) return;
             // Task 4.34: a preview's snow was stamped, not simulated, so it never becomes a save (the BB29 trap).
@@ -228,6 +304,7 @@ namespace MountainPlanner.App.Flow
         /// <summary>Exit to title or Quit: straight away when everything is saved, else "Save before leaving?" (SV2).</summary>
         void AskBeforeLeaving(Action leave)
         {
+            FinishAutosave(wait: true);
             var open = OpenDesign.Current;
             if (open == null || !open.Dirty || MountainViewer.TitleMode || MountainViewer.PreviewSnowWanted) { leave(); return; }
             string area = _saveHud != null ? _saveHud.SiteName : "This area";
@@ -254,6 +331,7 @@ namespace MountainPlanner.App.Flow
 
         bool WantsToQuit()
         {
+            FinishAutosave(wait: true);   // never quit half way through writing the autosave
             if (LeavesWithoutAsking(_quitConfirmed, Application.isBatchMode, Diagnostics.UnattendedRun.Quitting)) return true;
             var open = OpenDesign.Current;
             if (open == null || !open.Dirty || MountainViewer.TitleMode || MountainViewer.PreviewSnowWanted) return true;

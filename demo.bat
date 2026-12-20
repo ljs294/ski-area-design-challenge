@@ -665,6 +665,8 @@ echo   Task 4.36, the performance programme (rebuilds both games; about 80 minut
 echo    207 The benchmark set: High with 3,000 guests (warm, cold, top speed, night at top speed, HUD with the
 echo        pointer), Medium, the bare path, 40 lifts, the Development run with 5 timed saves, each look feature's
 echo        cost and the edit timing; then each run against the fixed v0.3.6 reference. Leave the PC alone.
+echo    208 B2, saves off the main thread: the Development game flies the path with 3,000 guests and autosaves 5
+echo        times; prints each save's freeze (main thread) and its whole time, beside the v0.3.6 reference (about 15 min).
 echo.
 echo     Q  Quit
 echo.
@@ -886,6 +888,7 @@ if /i "%CHOICE%"=="199" goto bb2pertrail
 if /i "%CHOICE%"=="194" goto bb2snowplace
 if /i "%CHOICE%"=="200" goto groomareas438
 if /i "%CHOICE%"=="207" goto perfset436
+if /i "%CHOICE%"=="208" goto perfsaves436
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -4962,6 +4965,21 @@ if exist "%PREF%" (
 ) else echo No reference yet: this run's files in %PSET% are the candidates for docs\perf\reference-v0.3.6.
 type "%PSET%\guard.txt"
 start "" "%PSET%"
+goto done
+
+rem ---------- task 4.36 B2: the autosave's freeze, before and after ----------
+:perfsaves436
+call :builddev
+if not exist "%GAMEDEV%" goto done
+set "PSET=%~dp0test-results\perf-b2"
+set "PREF=%~dp0docs\perf\reference-v0.3.6"
+if exist "%PSET%" rmdir /s /q "%PSET%"
+%MEASURE% powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\perf\reference-set.ps1" -Part B -Only high-dev-drawn-guests -Out "%PSET%" <nul
+echo.
+if exist "%PREF%\high-dev-drawn-guests.json" (
+  node "%~dp0tools\perf\compare.mjs" "%PREF%\high-dev-drawn-guests.json" "%PSET%\high-dev-drawn-guests.json"
+) else echo No reference yet: this run's numbers are in %PSET%\high-dev-drawn-guests.json
+type "%PSET%\guard.txt"
 goto done
 
 :done

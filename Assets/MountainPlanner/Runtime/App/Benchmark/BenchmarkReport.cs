@@ -69,6 +69,9 @@ namespace MountainPlanner.App
             /// <summary>-benchsave N: each save's time on the main thread (ms), written to a scratch folder beside the
             /// report, never the save library (PA-186, PA-004).</summary>
             public float[] saveMs = Array.Empty<float>();
+            /// <summary>Each save from its start to its files written, the task included (task 4.36 B2; 0 before B2, when
+            /// the whole save was on the main thread and saveMs was all of it).</summary>
+            public float[] saveTotalMs = Array.Empty<float>();
         }
 
         [Serializable]

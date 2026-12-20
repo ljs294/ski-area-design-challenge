@@ -78,12 +78,12 @@ their own.
 
 | ID | Finding | Gain | Effort | Picture | Bytes | State | PR | Before | After | Trade-off |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| PA-004 | The whole save runs on the main thread: it waits up to 2 s for the worker, encodes the snow state, hashes it,… | L | M | none | same | Open | | | | |
-| PA-154 | Each save re-encodes and re-hashes every edit tile, changed or not, then finds the file already exists. | L on heavily edited resorts | S | none | same, no format change | Open | | | | |
-| PA-155 | After writing, the save and its backup are both read back and parsed in full to list which tile files are in use. | M | S | none | same | Open | | | | |
-| PA-156 | The snow state is encoded as 23 M small numbers through a per-value switch, into a buffer copied three times. | M | S to M | none | same | Open | | | | |
-| PA-157 | The snow state is hashed with SHA-256 for its file name on top of its own state hash, on save and on load. | M | S | none | same | Open | | | | |
-| PA-158 | Renaming a save reads and rewrites the whole save. | S | S | none | same | Open | | | | |
+| PA-004 | The whole save runs on the main thread: it waits up to 2 s for the worker, encodes the snow state, hashes it,… | L | M | none | same | In progress | | | | Autosave only: the main thread takes the copies (the worker waits for its tick boundary, as before), a task encodes, hashes and writes. Same files byte for byte. A save, load, rename, delete or quit waits for a running autosave first. Ctrl+S stays on the main thread (BB36 settles the lanes of the document it wrote; finishing late would need a Domain change): kept for a follow-up if its pause still shows. |
+| PA-154 | Each save re-encodes and re-hashes every edit tile, changed or not, then finds the file already exists. | L on heavily edited resorts | S | none | same, no format change | In progress | | | | A tile keeps its file hash (weak table keyed by the immutable tile): later saves skip its encode and hash. A little memory per live tile (a 64-character string). |
+| PA-155 | After writing, the save and its backup are both read back and parsed in full to list which tile files are in use. | M | S | none | same | In progress | | | | The game remembers each save.json it wrote (size and time); the sweep reads the backup only when it changed since. Keeping one file too many is the safe side. |
+| PA-156 | The snow state is encoded as 23 M small numbers through a per-value switch, into a buffer copied three times. | M | S to M | none | same | In progress | | | | One tight loop per plane, room reserved once per tile: 117 to 76 ms in .NET on an 11 km field, same bytes (SnowCodecTests keeps the old writer as the reference). |
+| PA-157 | The snow state is hashed with SHA-256 for its file name on top of its own state hash, on save and on load. | M | S | none | same | In progress | | | | Format kept (frozen); for the autosave it now runs on the task. A state read from a save keeps its hash, so a rename doesn't hash it again. |
+| PA-158 | Renaming a save reads and rewrites the whole save. | S | S | none | same | In progress | | | | Rename still reads the save (it checks every file), but the write after it skips every tile encode and hash and the state hash. |
 
 ## B3. First-use stalls (phase 1, 2)
 

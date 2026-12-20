@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using MountainPlanner.Domain.Edits;
 using Newtonsoft.Json;
@@ -32,6 +33,31 @@ namespace MountainPlanner.Persistence.Saves
         public const string SimExtension = ".sim";
         public const string AutosaveId = "autosave";
         const string NamedPrefix = "save-";
+
+        /// <summary>
+        /// Task 4.36 B2 (PA-154, PA-158): each edit tile's file hash, by the tile itself. A tile never changes once made
+        /// (TerrainEditTile is immutable), so a save after the first encodes and hashes only the tiles that are new; a tile
+        /// read from a save carries the hash it was read under. Weak: a tile no history holds any more takes its entry with it.
+        /// </summary>
+        static readonly ConditionalWeakTable<TerrainEditTile, string> TileHashes = new ConditionalWeakTable<TerrainEditTile, string>();
+
+        /// <summary>The same for a simulation state read from a save (checked against its name there), so a rename doesn't hash it again.</summary>
+        static readonly ConditionalWeakTable<byte[], string> SimHashes = new ConditionalWeakTable<byte[], string>();
+
+        /// <summary>
+        /// Task 4.36 B2 (PA-155): what each folder's save.json lists, as this game last wrote it, with the file's size and
+        /// time then. The sweep after a write takes the backup's list from here (it was the previous save.json) instead of
+        /// reading both files back; a file that changed since (another game, a copy) is read as before.
+        /// </summary>
+        static readonly Dictionary<string, Listing> Written = new Dictionary<string, Listing>(StringComparer.OrdinalIgnoreCase);
+
+        sealed class Listing
+        {
+            public List<string> Tiles;
+            public string Sim;
+            public long Length;
+            public DateTime WrittenUtc;
+        }
 
         public static string Root(string dataRoot) => Path.Combine(dataRoot, FolderName);
         public static string AreaFolder(string dataRoot, string packageId) => Path.Combine(Root(dataRoot), packageId);
@@ -72,14 +98,20 @@ namespace MountainPlanner.Persistence.Saves
             save.Sim = PutSim(folder, save.SimState);
             step?.Invoke(SaveStep.TilesWritten);
 
+            // The list the save.json being replaced holds: it becomes the backup's, which the sweep keeps (PA-155). With no
+            // save.json (a crash took it), the backup stays as it is, so its own list is kept.
+            var previous = File.Exists(path) ? ListedNow(path) : ListedNow(Path.Combine(folder, SaveFile.BackupName));
             string temp = path + ".tmp";
             WriteFlushed(temp, Encoding.UTF8.GetBytes(SaveJson.Write(save, edits, settled)));
             step?.Invoke(SaveStep.TempWritten);
 
             Commit(temp, path, Path.Combine(folder, SaveFile.BackupName));
+            var now = new Listing { Tiles = edits.Select(t => t.Sha256).ToList(), Sim = save.Sim?.Sha256 };
+            if (settled != null) now.Tiles.AddRange(settled.Select(t => t.Sha256));
+            Remember(path, now);
             step?.Invoke(SaveStep.Committed);
 
-            Sweep(folder);
+            Sweep(folder, now, previous);
             step?.Invoke(SaveStep.Swept);
             return true;
         }
@@ -89,11 +121,17 @@ namespace MountainPlanner.Persistence.Saves
             var refs = new List<SaveJson.TileRef>();
             foreach (var t in edits.Tiles)   // in key order (row, then column), never empty, never twice (TerrainEdits)
             {
-                byte[] bytes = SaveTileFile.Encode(t);
-                string hash = SaveTileFile.Hash(bytes);
+                byte[] bytes = null;
+                if (!TileHashes.TryGetValue(t, out string hash))
+                {
+                    bytes = SaveTileFile.Encode(t);
+                    hash = SaveTileFile.Hash(bytes);
+                    TileHashes.AddOrUpdate(t, hash);
+                }
                 string file = Path.Combine(tiles, hash + SaveTileFile.Extension);
                 if (!File.Exists(file))
                 {
+                    bytes ??= SaveTileFile.Encode(t);   // known hash, but this folder hasn't the file yet (a new save)
                     string temp = file + ".tmp";
                     WriteFlushed(temp, bytes);
                     File.Move(temp, file);
@@ -107,7 +145,7 @@ namespace MountainPlanner.Persistence.Saves
         static SimSidecarRef? PutSim(string folder, SimSidecarBytes sim)
         {
             if (sim == null) return null;
-            string hash = SaveTileFile.Hash(sim.Bytes);
+            if (!SimHashes.TryGetValue(sim.Bytes, out string hash)) hash = SaveTileFile.Hash(sim.Bytes);
             string dir = Path.Combine(folder, SimFolder);
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, hash + SimExtension);
@@ -140,16 +178,18 @@ namespace MountainPlanner.Persistence.Saves
             else File.Move(temp, path);
         }
 
-        /// <summary>Deletes tiles and temporary files no good save.json in the folder refers to.</summary>
-        static void Sweep(string folder)
+        /// <summary>
+        /// Deletes tiles and temporary files neither the new save.json (<paramref name="now"/>) nor the backup (the save.json
+        /// it replaced, <paramref name="previous"/>) refers to.
+        /// </summary>
+        static void Sweep(string folder, Listing now, Listing previous)
         {
             var keep = new HashSet<string>(StringComparer.Ordinal);
             var keepSim = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string name in new[] { SaveFile.FileName, SaveFile.BackupName })
+            foreach (var listing in new[] { now, previous })
             {
-                var (tiles, sim) = Listed(Path.Combine(folder, name));
-                foreach (string hash in tiles) keep.Add(hash);
-                if (sim != null) keepSim.Add(sim);
+                foreach (string hash in listing.Tiles) keep.Add(hash);
+                if (listing.Sim != null) keepSim.Add(listing.Sim);
             }
             SweepFolder(Path.Combine(folder, TilesFolder), SaveTileFile.Extension, keep);
             SweepFolder(Path.Combine(folder, SimFolder), SimExtension, keepSim);
@@ -166,6 +206,27 @@ namespace MountainPlanner.Persistence.Saves
                 try { File.Delete(file); }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
             }
+        }
+
+        /// <summary>What <paramref name="path"/> lists now: as this game last wrote it when the file is unchanged since, else read.</summary>
+        static Listing ListedNow(string path)
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return new Listing { Tiles = new List<string>() };
+            lock (Written)
+            {
+                if (Written.TryGetValue(path, out var w) && w.Length == info.Length && w.WrittenUtc == info.LastWriteTimeUtc) return w;
+            }
+            var (tiles, sim) = Listed(path);
+            return new Listing { Tiles = tiles, Sim = sim };
+        }
+
+        static void Remember(string path, Listing listing)
+        {
+            var info = new FileInfo(path);
+            listing.Length = info.Length;
+            listing.WrittenUtc = info.LastWriteTimeUtc;
+            lock (Written) Written[path] = listing;
         }
 
         /// <summary>The tiles and the sidecar a save.json lists (none when it can't be read: its files then go).</summary>
@@ -235,7 +296,7 @@ namespace MountainPlanner.Persistence.Saves
             else
             {
                 byte[] bytes = File.ReadAllBytes(file);
-                if (SaveTileFile.Hash(bytes) == sim.Sha256) { save.SimState = new SimSidecarBytes(bytes, sim.SidecarVersion); return; }
+                if (SaveTileFile.Hash(bytes) == sim.Sha256) { SimHashes.AddOrUpdate(bytes, sim.Sha256); save.SimState = new SimSidecarBytes(bytes, sim.SidecarVersion); return; }
                 why = "The simulation's state was damaged, so the clock starts over.";
             }
             save.Sim = null;
@@ -253,6 +314,7 @@ namespace MountainPlanner.Persistence.Saves
                 if (SaveTileFile.Hash(bytes) != r.Sha256) throw new InvalidDataException($"Tile ({r.Column}, {r.Row}) is damaged.");
                 var tile = SaveTileFile.Decode(bytes);
                 if (tile.Key.Column != r.Column || tile.Key.Row != r.Row) throw new InvalidDataException($"Tile ({r.Column}, {r.Row}) holds another place.");
+                TileHashes.AddOrUpdate(tile, r.Sha256);   // checked just above: the next save needn't encode it again (PA-154)
                 list.Add(tile);
             }
             return TerrainEdits.From(list);

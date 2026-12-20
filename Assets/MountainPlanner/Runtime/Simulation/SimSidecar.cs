@@ -251,6 +251,27 @@ namespace MountainPlanner.Simulation
             _b[_n++] = (byte)z;
         }
 
+        /// <summary>
+        /// <paramref name="n"/> values as <see cref="Var"/> writes each one's difference from the one before (0 before the
+        /// first): the same bytes, with the room reserved once (task 4.36 B2, PA-156).
+        /// </summary>
+        public void Deltas(long[] v, int n)
+        {
+            Room(n * 10);
+            var b = _b;
+            int at = _n;
+            long prev = 0;
+            for (int i = 0; i < n; i++)
+            {
+                long d = v[i] - prev;
+                prev = v[i];
+                ulong z = unchecked((ulong)((d << 1) ^ (d >> 63)));
+                while (z >= 0x80) { b[at++] = (byte)(z | 0x80); z >>= 7; }
+                b[at++] = (byte)z;
+            }
+            _n = at;
+        }
+
         // Encodings to write at their place in the bytes, when the bytes are asked for (task 4.07 PR A2's save split; 2c
         // adds the trail snow).
         System.Collections.Generic.List<(int At, Action<SidecarWriter> Write)> _deferred;

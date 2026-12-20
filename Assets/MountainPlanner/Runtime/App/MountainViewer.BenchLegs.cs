@@ -128,15 +128,27 @@ namespace MountainPlanner.App
             if (open == null) { Debug.LogWarning("[Benchmark] -benchsave: no open design, nothing to save"); yield break; }
             string folder = prefix + "_saves";
             var times = new float[count];
+            var totals = new float[count];
             for (int k = 0; k < count; k++)
             {
                 for (int f = 0; f < 120; f++) yield return null;   // the clock moves between saves, as between autosaves
+                open.MarkChanged();   // an autosave writes only a changed design; the clock's move is the change
+                // Task 4.36 B2: the autosave as the game makes it. The main thread's part is the freeze (saveMs); the rest
+                // runs on a task while frames go on (saveTotalMs).
                 var watch = Stopwatch.StartNew();
-                bool ok = open.WriteForBenchmark(folder, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Application.version);
+                var pending = open.BeginAutosave(DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Application.version, folder);
                 times[k] = (float)watch.Elapsed.TotalMilliseconds;
-                Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Benchmark] save {0} of {1}: {2:F1} ms{3}", k + 1, count, times[k], ok ? "" : " (refused)"));
+                if (pending == null) { Debug.LogWarning("[Benchmark] -benchsave: nothing to save"); continue; }
+                var task = System.Threading.Tasks.Task.Run(pending.Run);
+                while (!task.IsCompleted) yield return null;
+                bool ok = !task.IsFaulted && task.Result;
+                if (ok) open.FinishAutosave(pending);
+                totals[k] = (float)watch.Elapsed.TotalMilliseconds;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture, "[Benchmark] save {0} of {1}: {2:F1} ms on the main thread, {3:F1} ms in all{4}",
+                                        k + 1, count, times[k], totals[k], ok ? "" : " (failed: " + task.Exception?.GetBaseException().Message + ")"));
             }
             run.saveMs = times;
+            run.saveTotalMs = totals;
             try { Directory.Delete(folder, true); }
             catch (IOException e) { Debug.LogWarning($"[Benchmark] couldn't remove {folder}: {e.Message}"); }
         }

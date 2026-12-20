@@ -618,6 +618,64 @@ namespace MountainPlanner.Tests.Core
             Assert.That(SaveStore.Read(folder).Name, Is.EqualTo("Committed"));
         }
 
+        /// <summary>Task 4.36 B2 (PA-155): with save.json gone (a crash), a save keeps the backup and every tile it lists.</summary>
+        [Test]
+        public void ASaveWithoutSaveJsonKeepsTheBackupsTiles()
+        {
+            string folder = SaveStore.NewSaveFolder(_root, JacksonHole);
+            var first = FixtureSave();
+            SaveStore.Write(folder, first);
+            var second = FixtureSave();
+            second.Edits = Edits(Tile(1, 1, 5));
+            SaveStore.Write(folder, second);   // the backup now lists the first save's tiles
+            File.Delete(Path.Combine(folder, SaveFile.FileName));
+
+            var third = FixtureSave();
+            third.Name = "Third";
+            third.Edits = Edits(Tile(2, 2, 6));
+            SaveStore.Write(folder, third);
+            File.Delete(Path.Combine(folder, SaveFile.FileName));
+            AssertSame(first, SaveStore.Read(folder));   // from the backup, every tile still there
+        }
+
+        /// <summary>Task 4.36 B2 (PA-155): a save.json written by something else since this game's last save keeps its tiles.</summary>
+        [Test]
+        public void ASaveJsonChangedElsewhereKeepsItsTiles()
+        {
+            string folder = SaveStore.NewSaveFolder(_root, JacksonHole);
+            SaveStore.Write(folder, FixtureSave());
+            string other = SaveStore.NewSaveFolder(_root, JacksonHole);
+            var elsewhere = FixtureSave();
+            elsewhere.Name = "Copied in";
+            elsewhere.Edits = Edits(Tile(5, 5, 3), Tile(6, 5, 2));
+            SaveStore.Write(other, elsewhere);
+            foreach (string tile in Directory.GetFiles(Path.Combine(other, SaveStore.TilesFolder)))
+                File.Copy(tile, Path.Combine(folder, SaveStore.TilesFolder, Path.GetFileName(tile)), true);
+            File.Copy(Path.Combine(other, SaveFile.FileName), Path.Combine(folder, SaveFile.FileName), true);
+
+            var next = FixtureSave();
+            next.Name = "Next";
+            next.Edits = Edits(Tile(9, 9, 1));
+            SaveStore.Write(folder, next);   // the copied-in save.json becomes the backup
+            File.Delete(Path.Combine(folder, SaveFile.FileName));
+            AssertSame(elsewhere, SaveStore.Read(folder));
+        }
+
+        /// <summary>Task 4.36 B2 (PA-154): a tile read from one save, whose hash is known, is still written into another.</summary>
+        [Test]
+        public void ATileReadFromOneSaveIsWrittenIntoAnother()
+        {
+            string first = SaveStore.NewSaveFolder(_root, JacksonHole);
+            SaveStore.Write(first, FixtureSave());
+            var read = SaveStore.Read(first);
+            string second = SaveStore.NewSaveFolder(_root, JacksonHole);
+            SaveStore.Write(second, read);
+            SaveStore.Write(second, read);   // and again, every hash known and every file there
+            AssertSame(read, SaveStore.Read(second));
+            Assert.That(Directory.GetFiles(Path.Combine(second, SaveStore.TilesFolder)).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal),
+                Is.EqualTo(Directory.GetFiles(Path.Combine(first, SaveStore.TilesFolder)).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal)));
+        }
+
         [Test]
         public void ADamagedSaveFallsBackToTheBackup()
         {

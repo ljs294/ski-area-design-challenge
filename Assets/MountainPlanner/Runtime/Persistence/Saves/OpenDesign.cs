@@ -44,6 +44,17 @@ namespace MountainPlanner.Persistence.Saves
         /// </summary>
         public Func<SimSidecarBytes> Simulation { get; set; }
 
+        /// <summary>
+        /// Task 4.36 B2 (PA-004): the autosave's half of <see cref="Simulation"/>. Called on the main thread, it takes the
+        /// worker's copy and returns the encoder, which <see cref="PendingAutosave.Run"/> calls off the main thread. Null
+        /// (tests, the title): the autosave takes <see cref="Simulation"/> on the main thread, as a save does.
+        /// </summary>
+        public Func<Func<SimSidecarBytes>> SimulationCapture { get; set; }
+
+        /// <summary>Called on the main thread when an autosave that carried a simulation state is finished (the game's
+        /// bookkeeping of what is saved).</summary>
+        public Action<SimSidecarBytes> SimulationSaved { get; set; }
+
         /// <summary>The simulation state the opened save brought, or null (a new design, an older save, a lost sidecar).</summary>
         public SimSidecarBytes LoadedSimulation { get; private set; }
 
@@ -53,6 +64,7 @@ namespace MountainPlanner.Persistence.Saves
         DesignDocument _saved;
         TerrainEdits _savedTerrain;
         bool _otherChanges;
+        int _changes;   // MarkChanged calls, so an autosave finishing late keeps a change made while it wrote (B2)
 
         /// <summary>Raised when <see cref="Dirty"/> may have changed (an edit, a save), for the bar's save symbol.</summary>
         public event Action DirtyChanged;
@@ -176,6 +188,7 @@ namespace MountainPlanner.Persistence.Saves
         public void MarkChanged()
         {
             _otherChanges = true;
+            _changes++;
             DirtyChanged?.Invoke();
         }
 
@@ -207,27 +220,81 @@ namespace MountainPlanner.Persistence.Saves
         }
 
         /// <summary>
-        /// The benchmark's save leg (task 4.36 B0, PA-186): the autosave's whole path, into <paramref name="folder"/>, which
-        /// the caller puts beside its report and never in the save library. It marks the design saved, as an autosave does.
+        /// Task 4.36 B2 (PA-004): an autosave in three steps, so its slow part leaves the main thread. <see cref="BeginAutosave"/>
+        /// (main thread) takes what is saved: the document, the edits, the settled ground and the worker's copy of its state.
+        /// <see cref="Run"/> (any thread) encodes the state, hashes and writes the files: the same bytes as <see cref="Autosave"/>.
+        /// <see cref="FinishAutosave"/> (main thread) marks the design saved as it was when the autosave began. One at a
+        /// time: the caller finishes one before beginning another, or before any other save, load or leave.
         /// </summary>
-        public bool WriteForBenchmark(string folder, string utc, string gameVersion) =>
-            WriteTo(folder, "Benchmark", true, utc, gameVersion);
+        public sealed class PendingAutosave
+        {
+            internal SaveFile File;
+            internal string Folder;
+            internal Func<SimSidecarBytes> Encode;
+            internal Action<SaveStep> Step;
+            internal DesignDocument Document;
+            internal TerrainEdits Terrain;
+            internal int Changes;
 
-        bool WriteTo(string folder, string name, bool autosave, string utc, string gameVersion)
+            /// <summary>Off the main thread: false when save.json is from a newer version (nothing is written).</summary>
+            public bool Run()
+            {
+                if (Encode != null) File.SimState = Encode();
+                return SaveStore.Write(Folder, File, Step);
+            }
+        }
+
+        /// <summary>Begins an autosave (see <see cref="PendingAutosave"/>), or null when nothing changed. <paramref name="folder"/>: the
+        /// benchmark's scratch folder in place of the area's Autosave slot.</summary>
+        public PendingAutosave BeginAutosave(string utc, string gameVersion, string folder = null)
+        {
+            if (!Dirty) return null;
+            var capture = SimulationCapture;
+            var p = new PendingAutosave
+            {
+                File = Build("Autosave", true, utc, gameVersion, capture == null),
+                Folder = folder ?? SaveStore.AutosaveFolder(DataRoot, PackageId),
+                Step = Step,
+                Terrain = History.Terrain,
+                Changes = _changes,
+            };
+            p.Document = p.File.Design;
+            p.Encode = capture?.Invoke();
+            return p;
+        }
+
+        /// <summary>After <see cref="PendingAutosave.Run"/> returned true: the design counts as saved as it was at the begin.</summary>
+        public void FinishAutosave(PendingAutosave p)
+        {
+            if (p == null) throw new ArgumentNullException(nameof(p));
+            _saved = p.Document;
+            _savedTerrain = p.Terrain;
+            if (_changes == p.Changes) _otherChanges = false;
+            if (p.File.SimState != null) SimulationSaved?.Invoke(p.File.SimState);
+            DirtyChanged?.Invoke();
+        }
+
+        SaveFile Build(string name, bool autosave, string utc, string gameVersion, bool withSimulation)
         {
             var doc = History.Document;
-            var edits = Edits?.Invoke() ?? History.Terrain;
-            var save = new SaveFile
+            return new SaveFile
             {
                 Name = name, Autosave = autosave, SavedUtc = utc, GameVersion = gameVersion ?? "",
                 PackageId = PackageId, HeightsSha256 = HeightsSha256, Design = doc,
-                Edits = edits,
+                Edits = Edits?.Invoke() ?? History.Terrain,
                 // BB36 (owner 2026-12-10): the player's save settles the ground it writes; an autosave keeps the settled
                 // ground as it was, so opening it behaves as the game did.
                 Settled = autosave ? History.Settled : null,
                 SettledLanes = autosave ? History.SettledLanes : LiftLanes.Settle(History.SettledLanes, doc),
-                SimState = Simulation?.Invoke(),
+                SimState = withSimulation ? Simulation?.Invoke() : null,
             };
+        }
+
+        bool WriteTo(string folder, string name, bool autosave, string utc, string gameVersion)
+        {
+            var save = Build(name, autosave, utc, gameVersion, true);
+            var doc = save.Design;
+            var edits = save.Edits;
             var terrain = History.Terrain;
             if (!SaveStore.Write(folder, save, Step)) return false;
             if (!autosave) History.Settle(edits);

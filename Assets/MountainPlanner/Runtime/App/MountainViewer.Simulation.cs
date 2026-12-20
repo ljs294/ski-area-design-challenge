@@ -218,11 +218,52 @@ namespace MountainPlanner.App
         /// <summary>SI-12 v2: each save asks the worker for its state (Ctrl+S, Save as, the autosave).</summary>
         void FollowSavesForSimulation(OpenDesign design)
         {
-            if (_simSavesFor != null && ReferenceEquals(_simSavesFor.Simulation, _simStateForSave)) _simSavesFor.Simulation = null;
+            if (_simSavesFor != null && ReferenceEquals(_simSavesFor.Simulation, _simStateForSave))
+            {
+                _simSavesFor.Simulation = null;
+                _simSavesFor.SimulationCapture = null;
+                _simSavesFor.SimulationSaved = null;
+            }
             _simSavesFor = design;
             if (design == null) return;
             _simStateForSave ??= SimStateForSave;
             design.Simulation = _simStateForSave;
+            design.SimulationCapture = SimStateCaptureForAutosave;   // task 4.36 B2: the autosave encodes on its task
+            design.SimulationSaved = SimStateSaved;
+        }
+
+        /// <summary>
+        /// Task 4.36 B2 (PA-004): the autosave's half of <see cref="SimStateForSave"/>. Here, on the main thread, the worker's
+        /// copy at its next tick boundary (the same bounded wait); the returned encoder runs on the autosave's task. Null
+        /// saves without a simulation.
+        /// </summary>
+        Func<SimSidecarBytes> SimStateCaptureForAutosave()
+        {
+            var host = _sim;
+            if (host == null) return null;
+            var request = new SimStateRequest();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            if (!host.Send(SimCommandKind.SaveState, 0, request) || !request.Wait(SaveStateWaitMs))
+            {
+                Debug.LogWarning("[Simulation] the worker didn't hand over its state in time; the autosave goes without it. " + request.Error);
+                return null;
+            }
+            LastSaveWaitMs = clock.Elapsed.TotalMilliseconds;
+            return () =>
+            {
+                byte[] bytes = request.Bytes;   // encoded on the autosave's task
+                if (bytes != null) return new SimSidecarBytes(bytes, SimSidecar.Version);
+                Debug.LogWarning("[Simulation] the state couldn't be encoded; the autosave goes without it. " + request.Error);   // thread-safe
+                return null;
+            };
+        }
+
+        /// <summary>Back on the main thread once an autosave with a state is written: what the save's bookkeeping needs.</summary>
+        void SimStateSaved(SimSidecarBytes saved)
+        {
+            LastSaveBytes = saved.Bytes.Length;
+            _simTickSaved = SimSidecar.ReadHeader(saved.Bytes).Tick;
+            _simMarkedChanged = false;
         }
 
         /// <summary>The worker's state at its next tick boundary, waited for a bounded time; null saves without a simulation.</summary>

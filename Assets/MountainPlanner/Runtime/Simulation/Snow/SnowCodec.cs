@@ -19,6 +19,7 @@ namespace MountainPlanner.Simulation
 
         internal static void Write(SidecarWriter o, SnowField f)
         {
+            long[] buf = null;
             int width = f.Width, tilesX = (width + SimSnow.TileCells - 1) / SimSnow.TileCells;
             int tiles = tilesX * ((f.Height + SimSnow.TileCells - 1) / SimSnow.TileCells);
             for (int t = 0; t < tiles; t++)
@@ -30,16 +31,40 @@ namespace MountainPlanner.Simulation
                     for (int x = x0; x < x1; x++) if (f.Pack[y * width + x].Swe != 0) { any = true; break; }
                 o.U8(any ? 1 : 0);
                 if (!any) continue;
+                // Task 4.36 B2 (PA-156): each plane gathered by one tight loop, then written with its room reserved once;
+                // the same bytes as one value at a time through Get (SnowCodecTests keeps that as the reference).
+                int n = (x1 - x0) * (y1 - y0);
+                buf ??= new long[SimSnow.TileCells * SimSnow.TileCells];
                 for (int plane = 0; plane < Planes; plane++)
                 {
-                    long prev = 0;
-                    for (int y = y0; y < y1; y++)
-                        for (int x = x0; x < x1; x++)
-                        {
-                            long v = Get(f, y * width + x, plane);
-                            o.Var(v - prev);
-                            prev = v;
-                        }
+                    Gather(f, plane, x0, x1, y0, y1, buf);
+                    o.Deltas(buf, n);
+                }
+            }
+        }
+
+        /// <summary>One plane of one tile, cell by cell along its rows, into <paramref name="buf"/>.</summary>
+        static void Gather(SnowField f, int plane, int x0, int x1, int y0, int y1, long[] buf)
+        {
+            int width = f.Width, k = 0;
+            var pack = f.Pack;
+            for (int y = y0; y < y1; y++)
+            {
+                int c = y * width + x0, end = y * width + x1;
+                switch (plane)
+                {
+                    case 0: for (; c < end; c++) buf[k++] = pack[c].Swe; break;
+                    case 1: for (; c < end; c++) buf[k++] = pack[c].Liquid; break;
+                    case 2: for (; c < end; c++) buf[k++] = pack[c].SurfaceLiquid; break;
+                    case 3: for (; c < end; c++) buf[k++] = pack[c].SurfaceTemp; break;
+                    case 4: for (; c < end; c++) buf[k++] = pack[c].DeepTemp; break;
+                    case 5: for (; c < end; c++) buf[k++] = pack[c].Albedo; break;
+                    case 6: for (; c < end; c++) buf[k++] = pack[c].Density; break;
+                    case 7: for (var a = f.Type; c < end; c++) buf[k++] = a[c]; break;
+                    case 8: for (var a = f.Age; c < end; c++) buf[k++] = a[c]; break;
+                    case 9: for (var a = f.Flags; c < end; c++) buf[k++] = a[c]; break;
+                    case 10: for (var a = f.CycleDay; c < end; c++) buf[k++] = a[c]; break;
+                    default: for (var a = f.NewSince; c < end; c++) buf[k++] = a[c]; break;
                 }
             }
         }
@@ -72,7 +97,8 @@ namespace MountainPlanner.Simulation
             return f;
         }
 
-        static long Get(SnowField f, int c, int plane)
+        /// <summary>One value (the reader's twin of <see cref="Gather"/>; the tests' reference writer uses it).</summary>
+        internal static long Get(SnowField f, int c, int plane)
         {
             ref var p = ref f.Pack[c];
             switch (plane)
