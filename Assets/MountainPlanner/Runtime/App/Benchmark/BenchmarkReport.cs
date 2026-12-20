@@ -28,6 +28,12 @@ namespace MountainPlanner.App
         public float lapSeconds;
         public FrameStats.Summary total;
         public Leg[] legs;
+        /// <summary>The main thread's time in each step of the viewer's frame (FrameSteps; task 4.36). Empty from a release
+        /// player and missing from files written before it; compare.mjs doesn't read it.</summary>
+        public FrameSteps.StepTime[] steps;
+        /// <summary>How this run was set up, and what it measured beside the frames (task 4.36 B0). Files written before it
+        /// read the defaults.</summary>
+        public Run run = new Run();
         public Budget budget;
         public Result result;
 
@@ -36,6 +42,33 @@ namespace MountainPlanner.App
         {
             public string name;
             public FrameStats.Summary stats;
+        }
+
+        /// <summary>
+        /// The performance programme's legs (task 4.36 B0; ledger PA-181, PA-184 to PA-186). Defaults: a warm-up lap, the
+        /// clock at speed 1, no pointer, no save, 0 for what wasn't recorded.
+        /// </summary>
+        [Serializable]
+        public sealed class Run
+        {
+            /// <summary>False with -nowarmup: the measured laps start cold, so first-use stalls land in them (PA-181).</summary>
+            public bool warmup = true;
+            /// <summary>The clock's speed through the laps, 1 to 4 (the bar's buttons): -benchspeed (PA-184).</summary>
+            public int speed = 1;
+            /// <summary>The game time the laps began at (HH:MM); -benchuntil waits for a time first (PA-184).</summary>
+            public string startedAt = "";
+            /// <summary>-benchpointer: the pointer sweeps the screen and every hover runs, as in play (PA-185).</summary>
+            public bool pointer;
+            /// <summary>The area's open time (s), the resort's own stopwatch (PA-186).</summary>
+            public float openSeconds;
+            /// <summary>The worker's tick over the measured laps (µs): the mean of the snapshots' means, and the median and
+            /// worst of the snapshots' p99 (PA-186). 0 without a simulation.</summary>
+            public int tickMeanMicros, tickP99MicrosP50, tickP99MicrosMax;
+            /// <summary>Game hours the clock crossed in the measured laps.</summary>
+            public int hoursCrossed;
+            /// <summary>-benchsave N: each save's time on the main thread (ms), written to a scratch folder beside the
+            /// report, never the save library (PA-186, PA-004).</summary>
+            public float[] saveMs = Array.Empty<float>();
         }
 
         [Serializable]

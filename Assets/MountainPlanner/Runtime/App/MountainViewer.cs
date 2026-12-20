@@ -461,6 +461,7 @@ namespace MountainPlanner.App
         {
             _fps = Mathf.Lerp(_fps, 1f / Mathf.Max(1e-4f, Time.unscaledDeltaTime), 0.05f);
             long slow = SlowLog.Now;   // -slowlog: names a step that took over 4 ms (MountainViewer.SnowBench.cs)
+            FrameSteps.Begin(FrameStep.Tools);   // task 4.36: each step of the frame under its own profiler marker
             if (TitleMode)
             {
                 if (Camera != null) Camera.InputEnabled = false;
@@ -478,8 +479,10 @@ namespace MountainPlanner.App
                 TickTools();   // the armed construction tool (MountainViewer.Tools.cs)
             }
             SlowLog.Lap(ref slow, "keys and tools");
+            FrameSteps.Next(FrameStep.BuiltWork);
             UpdateBuiltWork();   // built trails and lifts (MountainViewer.Built.cs)
             SlowLog.Lap(ref slow, "built work");
+            FrameSteps.Next(FrameStep.Hovers);
             UpdateSkierHover();  // the dot under the pointer, and a click on one (task 4.13)
             SlowLog.Lap(ref slow, "skier hover");
             UpdateLiftHover();   // the lift under the pointer glows (task 09, LT23)
@@ -491,18 +494,22 @@ namespace MountainPlanner.App
             UpdateBuildingHover();   // then a placed building opens its card: Move, Remove (task 4.32 BP-09)
             UpdateWaterHover();  // then water: a dam, pond, stream or lake lights and opens its card (task 4.14, LK-10)
             SlowLog.Lap(ref slow, "building and water hover");
+            FrameSteps.Next(FrameStep.SnowSync);
             _resort?.States?.Sync();
             SlowLog.Lap(ref slow, "surface states");
             UpdateMoisture();   // task 4.28: the ground's moisture follows earthwork and ponds
             UpdateShellPad();
             SlowLog.Lap(ref slow, "moisture");
             StartSimulationIfReady();   // an opened save's clock, once its network is in (finding B2c-5)
+            FrameSteps.Next(FrameStep.Clock);
             RunClock();
             SlowLog.Lap(ref slow, "the clock's step");
+            FrameSteps.Next(FrameStep.Weather);
             UpdateWeather();   // task 4.06: the weather on screen (MountainViewer.Weather.cs)
             SlowLog.Lap(ref slow, "weather");
             // The Auto theme follows this sun on every screen (task P2-01); nothing happens unless sunrise or sunset passed.
             if (Lighting != null) MountainPlanner.UI.UiPreferences.SetDaylight(Lighting.CurrentLight.SunElevation > 0);
+            FrameSteps.Next(FrameStep.Hud);
             UpdateHud();
             SlowLog.Lap(ref slow, "HUD");
             UpdatePhoto();
@@ -516,6 +523,7 @@ namespace MountainPlanner.App
                     float width = Mathf.Max(3f, Vector3.Distance(Camera.transform.position, landmark.Centre) * 0.004f);
                     landmark.Line.widthMultiplier = width;
                 }
+            FrameSteps.End();
         }
 
         /// <summary>
@@ -745,18 +753,25 @@ namespace MountainPlanner.App
         void LateUpdate()
         {
             long slow = SlowLog.Now;
+            FrameSteps.Begin(FrameStep.Ride);
             TickRide();     // a ride's seat moves the camera, from this frame's rope time (task 4.11 PR B)
+            FrameSteps.Next(FrameStep.Skiers);
             TimedTickSkiers();   // every dot placed and drawn at the rope clock's tick (task 4.13)
             SlowLog.Lap(ref slow, "skiers");
             if (_resort != null && !TitleMode) MountainPlanner.Presentation.Lifts.GroomerLights.Warm();   // once a session: the lamp shaders set up at load (task 4.33)
             MountainPlanner.Presentation.Lifts.GroomerLights.TickWarm();
+            FrameSteps.Next(FrameStep.Groomers);
             TickGroomers();      // the groomers' dots, from the night's plan (task 4.25, GO-13)
             SlowLog.Lap(ref slow, "groomers");
+            FrameSteps.Next(FrameStep.Lights);
             TickBuildingLights();   // the buildings' lamps and windows at night, and their halos (task 4.50 slice 3)
+            FrameSteps.Next(FrameStep.Chairs);
             DrawChairs();   // after the camera has moved, for its LODs
             SlowLog.Lap(ref slow, "chairs and lights");
             LogHeightReads();
+            FrameSteps.End();
             if (_contourLabels == null || _resort == null) return;
+            FrameSteps.Begin(FrameStep.Layers);
             _landmarkLabels?.Update(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null, _resort?.Surface, _hudShown && !_photo && (Hud == null || Hud.LabelsOn));
             TickTrailLayer(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);   // task 08
             SlowLog.Lap(ref slow, "trail layer");
@@ -775,6 +790,7 @@ namespace MountainPlanner.App
             TickCatchment(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);    // task P3-10, NT16
             TickGroomMap(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);     // task 4.25 PR B
             SlowLog.Lap(ref slow, "groom map");
+            FrameSteps.Next(FrameStep.Labels);
             _labelPlacement.Place();   // every set's names at once, none overlapping (NT7)
             SlowLog.Lap(ref slow, "labels");
             var set = _resort.ContourLabels[(int)DisplayUnits.Current];
@@ -787,6 +803,7 @@ namespace MountainPlanner.App
             }
             var cam = Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null;
             _contourLabels.Update(cam, _resort.Surface, _layers.ContoursOn && _hudShown);
+            FrameSteps.End();
         }
 
         /// <summary>The slope (a grade in percent) and the way it faces (degrees from true north) at a point, over 4 m as the shader measures.</summary>

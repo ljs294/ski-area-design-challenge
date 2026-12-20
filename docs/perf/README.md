@@ -14,6 +14,24 @@ findings (PA-001 to PA-186) from a read-only audit of 8bf36e30; [performance-led
 each one's batch, state and before-and-after numbers against a fixed v0.3.6 reference (`node tools/perf/ledger.mjs
 --check`).
 
+**The programme's legs (B0, from v0.3.6).** Switches beside `-benchmark`, all off by default so the files below are
+measured as before:
+
+| Switch | What it measures | Ledger |
+| --- | --- | --- |
+| `-nowarmup` | No warm-up lap: first-use loads and shader compiles land in the measured laps | PA-181 |
+| `-benchspeed 1..4` | The clock at that speed through the laps (4 is the top speed) | PA-184 |
+| `-benchuntil HH:MM` | Runs the clock to that game time first (at speed 4), e.g. `21:00` for night | PA-184 |
+| `-benchpointer` | The pointer sweeps a figure eight over the screen and every hover runs, as in play | PA-185 |
+| `-benchsave N` | After the laps, N timed saves through the autosave's path into `<report>_saves/` (deleted after), never the library | PA-186 |
+| `-featureab [a,b]` | Each look feature's GPU cost, switched in interleaved blocks (writes `<report>_featureab.json`) | PA-183 |
+
+Every report now also holds hitches (`framesOver16_7Ms`, `framesOver33_3Ms`, per leg and total), the main and
+render thread p50/p95 (`cpuMain*`, `cpuRender*`), each frame step's mean and worst time in a Development player
+(`steps`), and under `run`: the open time, the worker's tick (mean, p99 median and worst), the game hours crossed and
+the save times. `compare.mjs --reference <file>` adds a column for the fixed v0.3.6 reference, and fails a run whose
+frames over 33.3 ms grow by half and by at least 5. `tools/perf/pictures.mjs` compares two runs' leg screenshots.
+
 ## Files
 
 | File | Player | Command (all with `-benchres 1920x1080`) | Frame p95 | GPU p95 |

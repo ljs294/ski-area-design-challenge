@@ -12,8 +12,8 @@ namespace MountainPlanner.App
     /// </summary>
     public sealed class FrameStats : IDisposable
     {
-        readonly float[] _ms, _gpuMs;
-        int _count, _gpuCount, _over50;
+        readonly float[] _ms, _gpuMs, _mainMs, _renderMs;
+        int _count, _gpuCount, _cpuCount, _over50, _over16, _over33;
         double _msSum;
         ProfilerRecorder _batches, _setPass, _triangles, _drawCalls, _gc, _gfxMemory, _totalMemory;
         long _batchSum, _setPassSum, _triangleSum, _drawCallSum, _gcSum, _gcMax, _gcFrames, _gfxMax, _totalMax;
@@ -37,6 +37,8 @@ namespace MountainPlanner.App
         {
             _ms = new float[capacity];
             _gpuMs = new float[capacity];
+            _mainMs = new float[capacity];
+            _renderMs = new float[capacity];
             _batches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
             _setPass = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count");
             _triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
@@ -75,12 +77,20 @@ namespace MountainPlanner.App
         public static float SampleGpuMs()
         {
             FrameTimingManager.CaptureFrameTimings();
-            return FrameTimingManager.GetLatestTimings(1, Timing) > 0 && Timing[0].gpuFrameTime > 0 ? (float)Timing[0].gpuFrameTime : -1f;
+            bool any = FrameTimingManager.GetLatestTimings(1, Timing) > 0;
+            s_mainMs = any ? (float)Timing[0].cpuMainThreadFrameTime : -1f;
+            s_renderMs = any ? (float)Timing[0].cpuRenderThreadFrameTime : -1f;
+            return any && Timing[0].gpuFrameTime > 0 ? (float)Timing[0].gpuFrameTime : -1f;
         }
+
+        /// <summary>The main thread's and the render thread's time in the frame <see cref="SampleGpuMs"/> last read (ms; -1
+        /// where the player has no frame timing). The game audit, step 0: with the GPU's time these say which of the three
+        /// a frame waited on. Every recorder takes them in <see cref="Record"/>.</summary>
+        static float s_mainMs = -1f, s_renderMs = -1f;
 
         public void Reset()
         {
-            _count = _gpuCount = _over50 = 0;
+            _count = _gpuCount = _cpuCount = _over50 = _over16 = _over33 = 0;
             _msSum = 0;
             _batchSum = _setPassSum = _triangleSum = _drawCallSum = _gcSum = _gcMax = _gcFrames = _gfxMax = _totalMax = 0;
             _counterFrames = 0;
@@ -96,7 +106,14 @@ namespace MountainPlanner.App
             if (_count < _ms.Length) _ms[_count++] = ms;
             _msSum += ms;
             if (ms > 50f) _over50++;
+            if (ms > 1000f / 60f) _over16++;   // task 4.36 B0 (PA-180): a missed 60 a second frame
+            if (ms > 1000f / 30f) _over33++;   // and a missed 30 a second one
             if (gpuMs > 0 && _gpuCount < _gpuMs.Length) _gpuMs[_gpuCount++] = gpuMs;
+            if (gpuMs > 0 && s_mainMs > 0 && s_renderMs > 0 && _cpuCount < _mainMs.Length)
+            {
+                _mainMs[_cpuCount] = s_mainMs;
+                _renderMs[_cpuCount++] = s_renderMs;
+            }
             if (_skipCounters > 0)
             {
                 _skipCounters--;
@@ -130,6 +147,8 @@ namespace MountainPlanner.App
         {
             var sorted = Sorted(_ms, _count);
             var gpu = Sorted(_gpuMs, _gpuCount);
+            var main = Sorted(_mainMs, _cpuCount);
+            var render = Sorted(_renderMs, _cpuCount);
             int frames = Mathf.Max(1, _counterFrames);
             return new Summary
             {
@@ -141,10 +160,17 @@ namespace MountainPlanner.App
                 maxMs = _count == 0 ? 0 : sorted[_count - 1],
                 framesOver50Ms = _over50,
                 percentOver50Ms = _count == 0 ? 0 : 100f * _over50 / _count,
+                framesOver16_7Ms = _over16,
+                framesOver33_3Ms = _over33,
                 gpuFrames = _gpuCount,
                 gpuP50Ms = Pct(gpu, 0.50f),
                 gpuP95Ms = Pct(gpu, 0.95f),
                 gpuP99Ms = Pct(gpu, 0.99f),
+                cpuFrames = _cpuCount,
+                cpuMainP50Ms = Pct(main, 0.50f),
+                cpuMainP95Ms = Pct(main, 0.95f),
+                cpuRenderP50Ms = Pct(render, 0.50f),
+                cpuRenderP95Ms = Pct(render, 0.95f),
                 batches = _batches.Valid ? _batchSum / frames : -1,
                 setPassCalls = _setPass.Valid ? _setPassSum / frames : -1,
                 triangles = _triangles.Valid ? _triangleSum / frames : -1,
@@ -198,8 +224,15 @@ namespace MountainPlanner.App
             public float meanMs, p50Ms, p95Ms, p99Ms, maxMs;
             public int framesOver50Ms;
             public float percentOver50Ms;
+            /// <summary>Frames longer than 1/60 s and 1/30 s: the hitches a player sees (task 4.36 B0, PA-180). Files from
+            /// before read 0.</summary>
+            public int framesOver16_7Ms, framesOver33_3Ms;
             public int gpuFrames;
             public float gpuP50Ms, gpuP95Ms, gpuP99Ms;
+            /// <summary>The main thread's and the render thread's time a frame (FrameTimingManager; 0 frames where the player
+            /// doesn't give them). Added by the game audit: files from before it read 0 here.</summary>
+            public int cpuFrames;
+            public float cpuMainP50Ms, cpuMainP95Ms, cpuRenderP50Ms, cpuRenderP95Ms;
             public long batches, setPassCalls, triangles, drawCalls;
             /// <summary>Garbage: the average per frame, the total, how many frames allocated, and the worst frame (bytes; -1 where not recorded).</summary>
             public long gcBytesPerFrame, gcBytesTotal, gcFramesWithAllocations, gcBytesMaxFrame;

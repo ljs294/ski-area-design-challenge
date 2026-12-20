@@ -661,6 +661,10 @@ echo   Task 4.38, the shaded Grooming map: BB134 Gate 1 (rebuilds the game; incl
 echo    200 The tests, then the game on copies of all your saves: Analysis, Grooming shades each trail's whole area
 echo        in its colour; the Map menu switches to a Last groomed heat map; where trails cross or merge one owns the
 echo        shared ground and a groomed edge eases into the other (no ledge); a hovered row lights.
+echo   Task 4.36, the performance programme (rebuilds both games; about 80 minutes on the GPU's measure lane)
+echo    207 The benchmark set: High with 3,000 guests (warm, cold, top speed, night at top speed, HUD with the
+echo        pointer), Medium, the bare path, 40 lifts, the Development run with 5 timed saves, each look feature's
+echo        cost and the edit timing; then each run against the fixed v0.3.6 reference. Leave the PC alone.
 echo.
 echo     Q  Quit
 echo.
@@ -881,6 +885,7 @@ if /i "%CHOICE%"=="198" goto bb2boosters
 if /i "%CHOICE%"=="199" goto bb2pertrail
 if /i "%CHOICE%"=="194" goto bb2snowplace
 if /i "%CHOICE%"=="200" goto groomareas438
+if /i "%CHOICE%"=="207" goto perfset436
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -4934,6 +4939,29 @@ echo   close_*    what a close camera sees, from 1 to 4 m
 echo   strip_*    each turn as eight frames, left to right in time: green, blue, black, expert, snowboard
 echo   tycoon_*   a slope from 12, 25, 60 and 120 m, every figure at the LOD the game would draw
 start "" "%SKIERPICS%"
+goto done
+
+rem ---------- task 4.36: the performance programme's benchmark set ----------
+:perfset436
+call :buildplayer
+if not exist "%GAME%" goto done
+call :builddev
+if not exist "%GAMEDEV%" goto done
+set "PSET=%~dp0test-resultsperf-set"
+set "PREF=%~dp0docsperfeference-v0.3.6"
+if exist "%PSET%" rmdir /s /q "%PSET%"
+echo Part A, the release game (about 45 minutes)...
+%MEASURE% powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\perf\reference-set.ps1" -Part A -Out "%PSET%" <nul
+echo Part B, the Development game and the edit timing (about 35 minutes)...
+%MEASURE% powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\perf\reference-set.ps1" -Part B -Out "%PSET%" <nul
+echo.
+if exist "%PREF%" (
+  for %%R in (high-drawn-guests high-cold high-top-speed high-night-top-speed high-pointer-hud medium-drawn-guests high high-lifts40 high-dev-drawn-guests) do (
+    if exist "%PREF%\%%R.json" node "%~dp0tools\perf\compare.mjs" "%PREF%\%%R.json" "%PSET%\%%R.json"
+  )
+) else echo No reference yet: this run's files in %PSET% are the candidates for docs\perf\reference-v0.3.6.
+type "%PSET%\guard.txt"
+start "" "%PSET%"
 goto done
 
 :done

@@ -9,7 +9,7 @@
 <rect x="387" y="36" width="10" height="10" rx="2" fill="#e76f51"/><text x="401" y="45" fill="#3e4c59">Owner's call</text>
 <rect x="494.2" y="36" width="10" height="10" rx="2" fill="#6c757d"/><text x="508.2" y="45" fill="#3e4c59">Kept as is</text>
 <text x="240" y="77" text-anchor="end" fill="#1f2933">B0. Measuring tools</text>
-<rect x="250.0" y="64" width="89.9" height="18" rx="2" fill="#d9dde3"><title>B0 Open: 7</title></rect>
+<rect x="250.0" y="64" width="89.9" height="18" rx="2" fill="#f2c14e"><title>B0 In progress: 7</title></rect>
 <text x="347.9" y="77" fill="#3e4c59">7</text>
 <text x="240" y="103" text-anchor="end" fill="#1f2933">B1. Edit hitches</text>
 <rect x="250.0" y="90" width="116.1" height="18" rx="2" fill="#d9dde3"><title>B1 Open: 9</title></rect>
