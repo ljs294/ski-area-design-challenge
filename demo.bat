@@ -4947,8 +4947,8 @@ call :buildplayer
 if not exist "%GAME%" goto done
 call :builddev
 if not exist "%GAMEDEV%" goto done
-set "PSET=%~dp0test-resultsperf-set"
-set "PREF=%~dp0docsperfeference-v0.3.6"
+set "PSET=%~dp0test-results\perf-set"
+set "PREF=%~dp0docs\perf\reference-v0.3.6"
 if exist "%PSET%" rmdir /s /q "%PSET%"
 echo Part A, the release game (about 45 minutes)...
 %MEASURE% powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\perf\reference-set.ps1" -Part A -Out "%PSET%" <nul
