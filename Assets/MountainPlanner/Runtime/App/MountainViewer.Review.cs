@@ -214,19 +214,28 @@ namespace MountainPlanner.App
             while (WorkBusy) yield return null;   // the switch's rebuild
             for (int i = 0; i < 30; i++) yield return null;
             Debug.Log(LiveSnow() ? $"[Benchmark] live snow in after {liveWait:F0} s" : "[Benchmark] live snow NOT in after 180 s: measuring without it");
+            var legRun = ReadBenchLegs(args);   // task 4.36 B0: -nowarmup, -benchspeed, -benchuntil, -benchpointer, -benchsave
+            yield return SetUpBenchLegs(args, legRun);
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = -1;
             // Keys and the pointer are ignored (finding A3-13: a trail lit under the real pointer, left over the window, as the
             // drawn-resort leg began, and its highlight allocated 33 MB in a measured frame).
             BeginScriptedRun();
+            if (legRun.pointer) _scriptedRun = false;   // -benchpointer: the hovers run on the swept pointer (the camera's input stays off)
             var path = new BenchmarkPath(BenchLegs());
             string prefix = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath)) ?? ".", Path.GetFileNameWithoutExtension(outPath));
 
             // Warm-up lap: shaders, LODs, shadows and streaming settle; each leg's screenshot is taken here, not while measuring.
+            // The game audit's -featureab (MountainViewer.FeatureAb.cs): the features switch through the warm-up too, so each
+            // side's shader variants are in before the measured laps.
+            bool featureAb = BeginFeatureAb(args, path);
+            int warmFrame = 0;
             int shot = -1;
             float start = Time.unscaledTime;
-            for (float t = 0; t < path.LapSeconds; t = Time.unscaledTime - start)
+            for (float t = 0; legRun.warmup && t < path.LapSeconds; t = Time.unscaledTime - start)
             {
+                BenchPointerFrame(legRun, t);
+                FeatureAbFrame(warmFrame++, false);
                 int leg = PlaceOnPath(path, t);
                 if (leg != shot && BenchmarkPath.NearHoldEnd(t))
                 {
@@ -255,6 +264,8 @@ namespace MountainPlanner.App
             var abGpu = liftAb ? new float[path.LegCount * 2][] : null;
             var abCount = liftAb ? new int[path.LegCount * 2] : null;
             if (liftAb) for (int i = 0; i < abGpu.Length; i++) abGpu[i] = new float[1 << 15];
+            StartBenchSim();
+            FrameSteps.StartRecording();   // task 4.36: each frame step's time (a Development player; nothing in a release one)
             total.Reset();   // marks the managed heap for the garbage check
             foreach (var s in legs) s.Reset();
             start = Time.unscaledTime;
@@ -270,12 +281,17 @@ namespace MountainPlanner.App
                     if (fineAb) _resort.States.Fine.SetDrawn(liftOn);
                     else _resort.States.LiftOn = liftOn;
                 }
+                FeatureAbFrame(frame, true);
+                BenchPointerFrame(legRun, t);
                 int leg = PlaceOnPath(path, t);
                 yield return null;
                 float gpu = FrameStats.SampleGpuMs();
                 float dt = Time.unscaledDeltaTime;
                 total.Record(dt, gpu);
                 legs[leg].Record(dt, gpu);
+                FeatureAbRecord(frame, leg, gpu);
+                FrameSteps.Sample();
+                SampleBenchSim();
                 if (liftAb && frame % LiftAbBlock >= LiftAbSettle && gpu > 0)
                 {
                     int k = leg * 2 + (liftOn ? 1 : 0);
@@ -284,10 +300,15 @@ namespace MountainPlanner.App
                 frame++;
             }
             total.Stop();
+            FinishBenchSim(legRun);
+            yield return BenchSaves(args, legRun, prefix);
             if (fineAb) _resort.States.Fine.SetDrawn(true);
             if (liftAb) WriteLiftAb(prefix + (fineAb ? "_fineab.json" : "_liftab.json"), path, abGpu, abCount);
+            if (featureAb) EndFeatureAb(prefix + "_featureab.json", path);
 
             var report = BuildReport(path, laps, total, legs);
+            report.steps = FrameSteps.Summarise();
+            report.run = legRun;
             total.Dispose();
             foreach (var s in legs) s.Dispose();
             File.WriteAllText(outPath, JsonUtility.ToJson(report, true));

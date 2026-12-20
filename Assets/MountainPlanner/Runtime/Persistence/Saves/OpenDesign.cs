@@ -206,6 +206,13 @@ namespace MountainPlanner.Persistence.Saves
             return WriteTo(SaveStore.AutosaveFolder(DataRoot, PackageId), "Autosave", true, utc, gameVersion);
         }
 
+        /// <summary>
+        /// The benchmark's save leg (task 4.36 B0, PA-186): the autosave's whole path, into <paramref name="folder"/>, which
+        /// the caller puts beside its report and never in the save library. It marks the design saved, as an autosave does.
+        /// </summary>
+        public bool WriteForBenchmark(string folder, string utc, string gameVersion) =>
+            WriteTo(folder, "Benchmark", true, utc, gameVersion);
+
         bool WriteTo(string folder, string name, bool autosave, string utc, string gameVersion)
         {
             var doc = History.Document;

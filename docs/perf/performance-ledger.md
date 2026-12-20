@@ -52,13 +52,13 @@ their own.
 
 | ID | Finding | Gain | Effort | Picture | Bytes | State | PR | Before | After | Trade-off |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| PA-179 | The compare tool fails only on a rise of more than 0.5 ms and more than 10%. | — | S | none | n/a | Open | | | | |
-| PA-180 | Hitches under 50 ms are not gated, and the worst frame is recorded but not judged. | — | S | none | n/a | Open | | | | |
-| PA-181 | The warm-up lap hides every first-use stall (PA-005, PA-006). | — | S | none | n/a | Open | | | | |
-| PA-183 | Main thread, render thread and per-step times are not in the main branch's benchmark. | — | S | none | n/a | Open | | | | |
-| PA-184 | The benchmark covers one moment: 10:30, 1× speed, no autosave, no night, no storm in most pins, no skip, no edit, a… | — | M | none | n/a | Open | | | | |
-| PA-185 | Real play is not measured at all: hovers are skipped and the HUD is off, so PA-083 to PA-086 are invisible. | — | S | none | n/a | Open | | | | |
-| PA-186 | Open time, save time and the sim's tick time are not benchmarked. | — | M | none | n/a | Open | | | | |
+| PA-179 | The compare tool fails only on a rise of more than 0.5 ms and more than 10%. | — | S | none | n/a | In progress | | | | |
+| PA-180 | Hitches under 50 ms are not gated, and the worst frame is recorded but not judged. | — | S | none | n/a | In progress | | | | |
+| PA-181 | The warm-up lap hides every first-use stall (PA-005, PA-006). | — | S | none | n/a | In progress | | | | |
+| PA-183 | Main thread, render thread and per-step times are not in the main branch's benchmark. | — | S | none | n/a | In progress | | | | |
+| PA-184 | The benchmark covers one moment: 10:30, 1× speed, no autosave, no night, no storm in most pins, no skip, no edit, a… | — | M | none | n/a | In progress | | | | |
+| PA-185 | Real play is not measured at all: hovers are skipped and the HUD is off, so PA-083 to PA-086 are invisible. | — | S | none | n/a | In progress | | | | |
+| PA-186 | Open time, save time and the sim's tick time are not benchmarked. | — | M | none | n/a | In progress | | | | |
 
 ## B1. Edit hitches (phase 1, 9)
 
