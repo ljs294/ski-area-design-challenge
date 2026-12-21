@@ -657,6 +657,10 @@ echo        a removal leaves no sliver, and a save whose trails point at moved r
 echo   Bug Bash 2, faster gun placement (rebuilds the game; includes 189 to 199)
 echo    194 The tests (.NET), then the game on copies of all your saves: a gun can bring its own hydrant, a drag
 echo        sweeps guns onto hydrants, Fill follows the pointer's side, a hydrant can bring a gun, and guns move.
+echo   Bug Bash 2, trails take turns for water: BB122 (rebuilds the game)
+echo    205 The tests (.NET), then the game on copies of all your saves: short of water, whole trails wait their turn
+echo        instead of guns dropping one by one; a gun waiting its turn isn't a problem; the Water line tool sizes
+echo        a line for its own guns; the tab says how many guns can run at once.
 echo   Task 4.38, the shaded Grooming map: BB134 Gate 1 (rebuilds the game; includes 199)
 echo    200 The tests, then the game on copies of all your saves: Analysis, Grooming shades each trail's whole area
 echo        in its colour; the Map menu switches to a Last groomed heat map; where trails cross or merge one owns the
@@ -885,6 +889,7 @@ if /i "%CHOICE%"=="199" goto bb2pertrail
 if /i "%CHOICE%"=="194" goto bb2snowplace
 if /i "%CHOICE%"=="200" goto groomareas438
 if /i "%CHOICE%"=="204" goto bb137snowdraw
+if /i "%CHOICE%"=="205" goto bb122turns
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3878,6 +3883,43 @@ echo   7. Hover a pipe with the camera gliding: the highlight follows with no st
 pause
 start "" "%GAME%" -data "%BB137D%" -offline
 :bb137snowdrawend
+pause
+goto menu
+
+:bb122turns
+rem Bug Bash 2 BB122 (snowmaking analysis assumes every gun runs at once), owner 2026-12-20 on all four defaults: short
+rem of water, whole trails wait in SG-07 v3's order (priority, a trail running tonight keeps its turn, then by trail);
+rem a gun off for its turn is Waiting, not a problem; the Water line tool sizes for the line's own guns; the tab and a
+rem pump house's card say how many guns can run at once.
+chcp 65001 >nul
+echo.
+echo   Part 1 (.NET, under a minute): trails take turns, a running trail keeps its turn, a hopeless gun stays a problem.
+dotnet test "%~dp0tools\domain-tests\Tests" -c Release --filter "FullyQualifiedName~SnowSolveTests" <nul | findstr /l /c:"Passed" /c:"Failed" /c:"error"
+echo.
+pause
+echo   Part 2: the game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "BB122D=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB122D%"
+set /p PICK=<"%BB122D%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb122turnsend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with the most snow guns. Your own
+echo   saves stay untouched. Then try:
+echo   1. Analysis, Snowmaking, Guns: All Guns. The summary reads "can run about N at once". The Problems count
+echo      lists only guns that can't run even alone, not every gun waiting.
+echo   2. The Trails page: a trail waiting for water reads "Waiting for water" (no warning). Running trails run
+echo      most of their guns together, not a few on every trail.
+echo   3. Click a waiting gun: its card reads "waiting for water, next in line" and says why.
+echo   4. Set one trail to priority 1: on a cold night it runs first, and the low-priority trails wait.
+echo   5. Check network (K) with Guns: every gun: the line reads "N waiting their turn for water".
+echo   6. Draw a new Water line: Guns on it is for the line's own guns; Every gun on says how many would wait.
+echo   7. A pump house's card with All Guns on: At once, "can run about N of M guns".
+pause
+start "" "%GAME%" -data "%BB122D%" -offline
+:bb122turnsend
 pause
 goto menu
 

@@ -400,6 +400,9 @@ namespace MountainPlanner.UI.Tools
                          + (canUp ? $"upsize {SnowSnap.Name(line)} to {SnowRules.Diameters[i + 1]} in, or add an inline pump below it." : "add an inline pump below it.");
                 if (canUp) acts.Add(("gunupsize", $"Upsize {SnowSnap.Name(line)}", false));
             }
+            else if (state == GunState.Waiting)
+                advice = "The pumps can't feed every gun asked at once, so trails take turns (higher priority first, and a trail "
+                       + "already running keeps its turn). It starts when water frees up; a bigger pipe or more pumping runs more at once.";
             else if (state == GunState.ShortOfAir) advice = "Its pump house's compressor is full: add air on the pump house's card, or turn other guns off.";
             else if (state == GunState.NoWater) advice = "No water reaches its hydrant: check for a closed valve, a pump facing the wrong way, or a missing pump house.";
             else if (state == GunState.SourceLow) advice = "Its water source is at its floor (a pond's minimum pool, a lake's drawdown limit), so the intake is shut. "
@@ -445,6 +448,7 @@ namespace MountainPlanner.UI.Tools
                 case GunState.Running: return "making snow";
                 case GunState.RunningWarm: return "running, too warm for snow";
                 case GunState.ShortOfPressure: return "short of pressure";
+                case GunState.Waiting: return "waiting for water, next in line";
                 case GunState.ShortOfAir: return "short of air";
                 case GunState.NoWater: return "no water reaches its hydrant";
                 case GunState.SourceLow: return "its source is at its floor";
@@ -669,6 +673,18 @@ namespace MountainPlanner.UI.Tools
                 rows.Add(("Status", PumpStatus(sol.PumpStates[k], spec.On, sol, g, k)));
                 int c = g.Component[g.B[k]];
                 if (c >= 0 && c < sol.AirDrawn.Length) rows.Add(("Air", $"{sol.AirDrawn[c]:N0} of {h.CompressorCfm:N0} cfm"));
+                if (sol.WhatIf && c >= 0)
+                {
+                    // BB122: with every gun asked, how many on this house's network run at once (trails take turns).
+                    int asked = 0, runs = 0;
+                    for (int i = 0; i < g.Guns.Length; i++)
+                    {
+                        if (g.GunNode[i] < 0 || g.Component[g.GunNode[i]] != c || sol.GunStates[i] == GunState.Idle) continue;
+                        asked++;
+                        if (sol.GunStates[i] == GunState.Running || sol.GunStates[i] == GunState.RunningWarm) runs++;
+                    }
+                    if (asked > 0) rows.Add(("At once", $"can run about {runs:N0} of {asked:N0} guns"));
+                }
             }
             if (k < 0 || sol == null) rows.Add(("Air", h.CompressorCfm == 0 ? "pump only" : $"{h.CompressorCfm:N0} cfm"));
             // HY-11: its water is its source in reach, a pipe at its inlet, both, or neither.

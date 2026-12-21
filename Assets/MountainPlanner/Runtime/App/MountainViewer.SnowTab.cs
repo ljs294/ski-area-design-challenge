@@ -63,6 +63,7 @@ namespace MountainPlanner.App
             i.Figures = s?.GunFigures;
             i.GunTrails = s?.GunTrails;
             i.Live = s?.TrailSnowmaking;
+            i.Check = s?.SnowCheck;   // BB122: "can run about N at once" while the every-gun answer is asked
             i.Weather = s != null;
             i.WetBulbBaseTenthsF = s?.WeatherBase.WetBulb ?? 0;
             i.WetBulbSummitTenthsF = s?.WeatherSummit.WetBulb ?? 0;

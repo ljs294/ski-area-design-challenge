@@ -86,6 +86,20 @@ namespace MountainPlanner.UI.Tools
             return new SnowSolution(s, -1, everyGun);
         }
 
+        /// <summary>BB122: every gun on <paramref name="net"/> that <paramref name="asked"/> picks forced on at its stage, the
+        /// rest off: what those guns get on their own (the Water line tool sizes a line for its own guns).</summary>
+        public SnowSolution SolveOnly(SnowNetwork net, Func<SnowGun, bool> asked)
+        {
+            var g = Compile(net);
+            var asks = new GunAsk[g.Guns.Length];
+            SnowAsks.Fill(g, asks, true, _hour, _zrefFeet, _terrain, _pacing);
+            for (int i = 0; i < asks.Length; i++)
+                if (!asked(g.Guns[i])) asks[i].Wanted = asks[i].Forced = false;
+            var s = new SnowSolve(g, _pacing.MaxResolves, _pacing.PipeClass);
+            s.Run(asks, Level, cold: true);
+            return new SnowSolution(s, -1, true);
+        }
+
         SourceLevel Level(ulong id) => _levelMm(id) is int mm ? new SourceLevel(mm, true, false, false) : new SourceLevel(0, false, true, false);
     }
 }

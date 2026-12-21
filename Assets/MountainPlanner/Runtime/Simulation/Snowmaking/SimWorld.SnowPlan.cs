@@ -238,13 +238,24 @@ namespace MountainPlanner.Simulation
             for (int i = 0; aligned && i < n; i++) aligned = _gunIds[i] == g.Guns[i].Id.Value;
             MapGunTrails(g);
             if (decide) DecideAuto(g, asks);
+            // SG-07 v2 (BB122): each gun's trail, and whether some gun of that trail has made snow tonight (the saved ledger,
+            // so a reloaded game takes the same turns as an unbroken one).
+            if (_spRanTonight.Length != _spPlan.Length) _spRanTonight = new bool[_spPlan.Length];
+            Array.Clear(_spRanTonight, 0, _spRanTonight.Length);
+            bool ledger = _gunTonightMl.Length == n && aligned;
+            for (int i = 0; ledger && i < n; i++)
+                if (_gunTrail[i] >= 0 && _gunTonightMl[i] > 0) _spRanTonight[_gunTrail[i]] = true;
             for (int i = 0; i < n; i++)
             {
                 int t = _gunTrail[i];
                 asks[i].Priority = t >= 0 ? _spPlan[t].Priority : Domain.Design.TrailSnowmaking.DefaultPriority;
+                asks[i].Trail = t + 1;   // the plan's trails are in id order: a stable key (0: on no trail)
+                asks[i].TrailRanTonight = t >= 0 && _spRanTonight[t];
                 if (g.Guns[i].Override == GunOverride.Auto && !asks[i].Forced) asks[i].Wanted = aligned && _gunAuto[i] == AutoRunning;
             }
         }
+
+        bool[] _spRanTonight = Array.Empty<bool>();
 
         /// <summary>SM-02 v4's latches for the hour (see the class summary), and each trail's figures for the card.</summary>
         void DecideAuto(HydraulicGraph g, GunAsk[] asks)
