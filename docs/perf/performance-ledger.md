@@ -87,6 +87,10 @@ their own.
 
 ## B3. First-use stalls (phase 1, 2)
 
+Also covers BB140 (one slow frame after the first gun placed): 0.3 measured about 109 ms just after the first snow gun
+is placed (snowbench ticket 2959). This is the gun load in PA-006 plus the first draw of its shaders in PA-005. Start
+after 0.3's fix/bb2-minor-snow merges, because that branch changes the gun-placement click.
+
 | ID | Finding | Gain | Effort | Picture | Bytes | State | PR | Before | After | Trade-off |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | PA-005 | Shader variants are compiled the first time a keyword mix is drawn. | L | S | none | n/a | Open | | | | |
