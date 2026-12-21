@@ -237,13 +237,88 @@ namespace MountainPlanner.Tests
                 // The game gives the map names' sight test; here the ground hides everything past 450 m.
                 net.Sight = (eye, at) => at.z > 450;
                 Draw();
-                Assert.That(net.VertexCount, Is.GreaterThan(0).And.LessThan(whole), "the near end shows, the far end and its hydrant don't");
+                Assert.That(net.VisibleVertexCount, Is.GreaterThan(0).And.LessThan(whole), "the near end shows, the far end and its hydrant don't");
                 net.Sight = (eye, at) => true;
                 Draw();
-                Assert.That(net.VertexCount, Is.Zero, "all of it behind the ground: nothing drawn");
+                Assert.That(net.VisibleVertexCount, Is.Zero, "all of it behind the ground: nothing drawn");
                 net.Occlude = false;
                 Draw();
-                Assert.That(net.VertexCount, Is.EqualTo(whole), "the capture's comparison: nothing hidden");
+                Assert.That(net.VisibleVertexCount, Is.EqualTo(whole), "the capture's comparison: nothing hidden");
+            }
+            finally { net.Dispose(); }
+        }
+
+        /// <summary>
+        /// Bug Bash 2 BB137 (snowmaking drawing is slow): moving the camera lays the network's mesh out no more (the shader
+        /// keeps its sizes in pixels, and the ground's hiding is a texture it reads); a change to the network or its look does.
+        /// </summary>
+        [Test]
+        public void BB137_ACameraMoveLaysTheNetworkOutNoMore()
+        {
+            var net = new SnowNetworkView(null) { Visible = true };
+            try
+            {
+                var pipe = new SnowNetworkView.Pipe
+                {
+                    Id = 1, DiameterIn = 8,
+                    Points = new[] { new Vector3(0, -3, 300), new Vector3(0, -3, 400), new Vector3(0, -3, 500), new Vector3(0, -3, 600) },
+                };
+                net.Set(new[] { pipe }, new[] { new SnowNetworkView.Mark { Id = 2, Kind = SnowNetworkView.MarkKind.Hydrant, At = new Vector3(0, -3, 600) } });
+                net.Follow(_cam);
+                int builds = net.Builds, vertices = net.VertexCount;
+                Assert.That(builds, Is.EqualTo(1));
+                net.Sight = (eye, at) => at.z > 450;
+                for (int i = 0; i < 30; i++)
+                {
+                    _cam.transform.position += new Vector3(3, 1, -2);
+                    _cam.transform.Rotate(0, 2, 0);
+                    net.Follow(_cam);
+                }
+                Assert.That(net.Builds, Is.EqualTo(builds), "thirty camera moves, and the ground hiding part of it: no layout");
+                Assert.That(net.VertexCount, Is.EqualTo(vertices));
+                Assert.That(net.VisibleVertexCount, Is.LessThan(vertices), "the far end is hidden all the same");
+                // BB137 round 2: lighting a part (the hover) lays out only the lit parts' small mesh.
+                int lits = net.LitBuilds;
+                net.Light(new[] { new SnowId(1), new SnowId(2) });
+                net.Follow(_cam);
+                Assert.That(net.Builds, Is.EqualTo(builds), "lighting the pipe and the hydrant: the network isn't laid out");
+                Assert.That(net.LitBuilds, Is.EqualTo(lits + 1));
+                Assert.That(net.LitVertexCount, Is.GreaterThan(0).And.LessThan(vertices), "the glow and the disc alone");
+                Assert.That(net.VertexCount, Is.EqualTo(vertices), "the network's own mesh is untouched");
+                net.Light(null);
+                net.Follow(_cam);
+                Assert.That(net.LitVertexCount, Is.EqualTo(0));
+                net.Map = SnowMap.Flow;
+                net.Follow(_cam);
+                Assert.That(net.Builds, Is.EqualTo(builds + 1), "a map switched on lays it out once");
+            }
+            finally { net.Dispose(); }
+        }
+
+        /// <summary>
+        /// BB137: the patterns' scale (chevrons, dashes) is metres a pixel where the camera looks at the network, as the
+        /// lines' own widths are worked out (the before-and-after pictures caught chevrons packed far too tight).
+        /// </summary>
+        [Test]
+        public void BB137_ThePatternsScaleIsMetresAPixelWhereTheCameraLooks()
+        {
+            var net = new SnowNetworkView(null) { Visible = true };
+            try
+            {
+                var pipe = new SnowNetworkView.Pipe { Id = 1, DiameterIn = 8, Points = Enumerable.Range(0, 41).Select(k => new Vector3(-200 + 10 * k, 0, 600)).ToArray() };
+                net.Set(new[] { pipe }, new SnowNetworkView.Mark[0]);
+                _cam.transform.position = new Vector3(0, 100, 500);
+                _cam.transform.LookAt(new Vector3(0, 0, 600));
+                net.Follow(_cam);
+                float perPixel = 2 * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / _cam.pixelHeight;
+                // The pipe's middle is straight ahead, 141 m off; the points in view lie from there to a little further.
+                Assert.That(net.RefPxNow, Is.InRange(perPixel * 141f, perPixel * 180f));
+                // The camera just over the pipe's height, looking along it: the scale is still the pipe's distance, not
+                // where the view meets a level plane a few metres ahead (the pictures' chevrons packed tight).
+                _cam.transform.position = new Vector3(0, 2, 450);
+                _cam.transform.LookAt(new Vector3(0, 0, 600));
+                net.Follow(_cam);
+                Assert.That(net.RefPxNow, Is.GreaterThan(perPixel * 140f));
             }
             finally { net.Dispose(); }
         }
@@ -308,18 +383,18 @@ namespace MountainPlanner.Tests
                 _cam.transform.position += Vector3.up * 1e-4f;
                 net.Follow(_cam);
                 Assert.That(net.SightTests, Is.EqualTo(5), "the camera moved: the pipe's four sites and the hydrant");
-                int before = net.VertexCount;
+                int before = net.VisibleVertexCount;
 
                 net.Set(new[] { Pipe() }, new[] { Hydrant(2, 350), Hydrant(3, 380), Hydrant(4, 550) });
                 net.Follow(_cam);
                 Assert.That(net.SightTests, Is.EqualTo(7), "two hydrants added, two tests");
-                int withNear = net.VertexCount;
+                int withNear = net.VisibleVertexCount;
                 Assert.That(withNear, Is.GreaterThan(before), "the near one shows");
 
                 net.Set(new[] { Pipe() }, new[] { Hydrant(2, 350), Hydrant(3, 380), Hydrant(4, 550) });   // a new solve
                 net.Follow(_cam);
                 Assert.That(net.SightTests, Is.EqualTo(7), "the same network again: nothing tested");
-                Assert.That(net.VertexCount, Is.EqualTo(withNear), "and the far hydrant and the pipe's far end stay hidden");
+                Assert.That(net.VisibleVertexCount, Is.EqualTo(withNear), "and the far hydrant and the pipe's far end stay hidden");
 
                 net.Light(new[] { new SnowId(2) });
                 net.Follow(_cam);

@@ -661,6 +661,9 @@ echo   Task 4.38, the shaded Grooming map: BB134 Gate 1 (rebuilds the game; incl
 echo    200 The tests, then the game on copies of all your saves: Analysis, Grooming shades each trail's whole area
 echo        in its colour; the Map menu switches to a Last groomed heat map; where trails cross or merge one owns the
 echo        shared ground and a groomed edge eases into the other (no ledge); a hovered row lights.
+echo   Bug Bash 2, faster snowmaking drawing: BB137 (rebuilds the game; includes 197)
+echo    204 The game on copies of all your saves: the Snow pipes layer and Analysis, Snowmaking stay smooth while
+echo        you move the camera; pipes, marks, names and the maps' arrows look as before; hover reads at once.
 echo.
 echo     Q  Quit
 echo.
@@ -881,6 +884,7 @@ if /i "%CHOICE%"=="198" goto bb2boosters
 if /i "%CHOICE%"=="199" goto bb2pertrail
 if /i "%CHOICE%"=="194" goto bb2snowplace
 if /i "%CHOICE%"=="200" goto groomareas438
+if /i "%CHOICE%"=="204" goto bb137snowdraw
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3835,6 +3839,45 @@ echo   click (demo 194).
 pause
 start "" "%GAME%" -data "%BB2MN%" -offline
 :bb2menusend
+pause
+goto menu
+
+:bb137snowdraw
+rem Bug Bash 2 BB137 (snowmaking drawing is slow): on a resort with 277 guns the Snow pipes layer cost about 8 ms a
+rem frame and the Snowmaking tab about 13 ms, because the pipes were laid out again every frame the camera moved and
+rem hundreds of names were checked against each other. Now the pipes are laid out once per change and the graphics card
+rem keeps their widths; names are checked only against their neighbours; the pointer is read again only when something moved.
+rem Round 2 (owner 2026-12-20): hydrant and junction names only near the camera, names placed only when something moved,
+rem and the hover's highlight is its own small drawing (it used to lay the whole network out again).
+chcp 65001 >nul
+echo.
+echo   The game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "BB137D=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%BB137D%"
+set /p PICK=<"%BB137D%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb137snowdrawend
+echo.
+echo   The game opens at the title with copies of your %PICK%: load the one with the most snow guns. Your own
+echo   saves stay untouched. Then try:
+echo   1. Layers, Snow pipes on. Glide, turn and zoom the camera: it should stay smooth. The pipes keep the same
+echo      width on screen, hydrants and junctions stay round, and a pipe behind a ridge still hides.
+echo   2. Open Analysis, Snowmaking: guns' patches, pins and names, as before, and still smooth while you move.
+echo   3. Maps: Water flow. The white arrows move along the pipes the way the water goes. Look three ways:
+echo      from low over a pipe, straight down from overhead, and with only part of the network on screen. Near
+echo      pipes show their arrows a little wider apart and far ones a little closer, as perspective does.
+echo   4. Maps: Water pressure (red and white stripes over the pipe limit, grey dashes where no water reaches) and
+echo      Friction loss (arrows again): the same patterns as before.
+echo   5. Hover: move the pointer along a pipe. The readout at the bottom changes at once. Hold the pointer still
+echo      and glide the camera: the lit part may take a blink to catch up.
+echo   6. The names (pumps, hydrants, lines) never overlap. Hydrant and junction names show only within about
+echo      600 m of the camera: zoom out and they go, zoom in and they come back. Pump and line names always show.
+echo   7. Hover a pipe with the camera gliding: the highlight follows with no stutter.
+pause
+start "" "%GAME%" -data "%BB137D%" -offline
+:bb137snowdrawend
 pause
 goto menu
 

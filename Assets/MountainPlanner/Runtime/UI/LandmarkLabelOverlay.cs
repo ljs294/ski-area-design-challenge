@@ -31,6 +31,7 @@ namespace MountainPlanner.UI
         readonly VisualElement _layer;
         readonly LabelPlacement _placement;
         readonly bool _yields;
+        readonly int _sightEvery;   // frames between one name's sight checks while the eye moves (BB137: a big set checks fewer)
         readonly Vector2[] _nudges;
         readonly List<Label> _labels = new List<Label>();
         readonly List<float> _widths = new List<float>();        // each name's measured width (NaN until it's in a panel)
@@ -38,6 +39,7 @@ namespace MountainPlanner.UI
         readonly List<MapLabelSpot> _spots = new List<MapLabelSpot>();
         readonly List<bool> _hidden = new List<bool>();          // per spot
         readonly List<Vector3> _checkedFrom = new List<Vector3>();   // the eye each spot's sight was last checked from
+        readonly List<Vector3> _shownAt = new List<Vector3>();       // each name's last centre and slant (BB137: unchanged, not written)
         Camera _camera;
         ITerrainSurface _surface;
         bool _wanted;
@@ -51,8 +53,9 @@ namespace MountainPlanner.UI
         /// screen offsets (pixels, y down) a name tries at each spot before the next.
         /// </summary>
         public LandmarkLabelOverlay(VisualElement contourLayer, LabelPlacement placement = null, int rank = LabelPlacement.Landmarks,
-                                    bool yields = true, Vector2[] nudges = null)
+                                    bool yields = true, Vector2[] nudges = null, int sightEvery = SightEvery)
         {
+            _sightEvery = Mathf.Max(1, sightEvery);
             _layer = new VisualElement { name = "landmark-labels", pickingMode = PickingMode.Ignore };
             _layer.AddToClassList("contour-labels");   // the same full-screen, pass-through layer the contour labels use
             var parent = contourLayer.parent;
@@ -99,10 +102,12 @@ namespace MountainPlanner.UI
             if (label.text == text) return;
             if ((label.text?.Length ?? 0) != (text?.Length ?? 0)) _widths[index] = float.NaN;
             label.text = text;
+            _placement?.Touch();
         }
 
         void Clear()
         {
+            _placement?.Touch();
             _layer.Clear();
             _labels.Clear();
             _widths.Clear();
@@ -110,6 +115,7 @@ namespace MountainPlanner.UI
             _spots.Clear();
             _hidden.Clear();
             _checkedFrom.Clear();
+            _shownAt.Clear();
         }
 
         void Add(string name, params MapLabelSpot[] spots)
@@ -119,6 +125,7 @@ namespace MountainPlanner.UI
             if (spots[0].Along) label.AddToClassList("landmark-label--along");
             _layer.Add(label);
             _labels.Add(label);
+            _shownAt.Add(new Vector3(float.NaN, float.NaN, float.NaN));
             _widths.Add(float.NaN);
             _firstSpot.Add(_spots.Count);
             foreach (var s in spots)
@@ -136,14 +143,18 @@ namespace MountainPlanner.UI
         /// </summary>
         public void Update(Camera camera, ITerrainSurface surface, bool visible)
         {
+            if (camera != _camera || surface != _surface || visible != _wanted) _placement?.Touch();
             _camera = camera;
             _surface = surface;
             _wanted = visible;
             if (_placement == null) Place(null);
         }
 
-        /// <summary>Places this set's names clear of <paramref name="taken"/>, adding their boxes (null: anywhere).</summary>
-        internal void Place(List<LabelBox> taken)
+        /// <summary>The camera this set was last given (null: none yet).</summary>
+        internal Camera Camera => _camera;
+
+        /// <summary>Places this set's names clear of those <paramref name="taken"/> has placed, adding theirs (null: anywhere).</summary>
+        internal void Place(LabelPlacement taken)
         {
             var camera = _camera;
             if (!_wanted || camera == null || _labels.Count == 0)
@@ -162,6 +173,13 @@ namespace MountainPlanner.UI
             }
             _frame++;
             var eye = camera.transform.position;
+            // BB137: screen to the layer's pixels is a scale and a flip, worked out once a frame, not twice a name.
+            if (_layer.panel != null)
+            {
+                _toLocal0 = ToLocal(Vector3.zero);
+                _toLocalX = ToLocal(new Vector3(1, 0, 0)) - _toLocal0;
+                _toLocalY = ToLocal(new Vector3(0, 1, 0)) - _toLocal0;
+            }
             for (int i = 0; i < _labels.Count; i++)
             {
                 var label = _labels[i];
@@ -176,26 +194,27 @@ namespace MountainPlanner.UI
                     bool onScreen = screen.z > 0 && screen.x > -LabelWidth && screen.x < camera.pixelWidth + LabelWidth
                                     && screen.y > -LabelHeight && screen.y < camera.pixelHeight + LabelHeight;
                     if (!onScreen) continue;
-                    if ((s + _frame) % SightEvery == 0 && Moved(eye, _checkedFrom[s], screen.z))
+                    if (spot.MaxDistance > 0 && screen.z > spot.MaxDistance) continue;   // BB137: a near-only name, far away
+                    if ((s + _frame) % _sightEvery == 0 && Moved(eye, _checkedFrom[s], screen.z))
                     {
                         _hidden[s] = LabelSight.Hidden(eye, spot.At + Vector3.up * Stand, _surface);
                         _checkedFrom[s] = eye;
                         SightChecks++;
                     }
                     if (_hidden[s] || _layer.panel == null) continue;   // behind the ground, or not in a panel yet (tests)
-                    var local = ToLocal(screen);
+                    var local = Local(screen);
                     float degrees = 0;
                     if (spot.Along)
                     {
                         Vector3 a = camera.WorldToScreenPoint(spot.From), b = camera.WorldToScreenPoint(spot.To);
-                        if (a.z > 0 && b.z > 0) degrees = Slant(ToLocal(a), ToLocal(b));
+                        if (a.z > 0 && b.z > 0) degrees = Slant(Local(a), Local(b));
                     }
                     else local.y -= LabelHeight / 2;   // an upright name stands on its point
                     var half = new Vector2(Width(i) / 2 + Margin, TextHeight / 2);
                     for (int n = 0; n < _nudges.Length; n++)
                     {
                         box = new LabelBox(local + _nudges[n], half, degrees);
-                        if (taken == null || !_yields || LabelPlacement.Free(taken, box))
+                        if (taken == null || !_yields || taken.Free(box))
                         {
                             placed = true;
                             centre = box.Centre;
@@ -208,12 +227,22 @@ namespace MountainPlanner.UI
                     if (label.style.display != DisplayStyle.None) label.style.display = DisplayStyle.None;
                     continue;
                 }
-                taken?.Add(box);
-                label.style.translate = new Translate(centre.x - LabelWidth / 2, centre.y - LabelHeight / 2);
-                label.style.rotate = new Rotate(new Angle(Mathf.Atan2(box.Sin, box.Cos) * Mathf.Rad2Deg, AngleUnit.Degree));
+                taken?.Take(box);
+                float turn = Mathf.Atan2(box.Sin, box.Cos) * Mathf.Rad2Deg;
+                var was = _shownAt[i];
+                if (!(Mathf.Abs(was.x - centre.x) < 0.05f && Mathf.Abs(was.y - centre.y) < 0.05f && Mathf.Abs(was.z - turn) < 0.01f))
+                {
+                    _shownAt[i] = new Vector3(centre.x, centre.y, turn);   // BB137: a name that hasn't moved isn't written again
+                    label.style.translate = new Translate(centre.x - LabelWidth / 2, centre.y - LabelHeight / 2);
+                    label.style.rotate = new Rotate(new Angle(turn, AngleUnit.Degree));
+                }
                 if (label.style.display != DisplayStyle.Flex) label.style.display = DisplayStyle.Flex;
             }
         }
+
+        Vector2 _toLocal0, _toLocalX, _toLocalY;
+
+        Vector2 Local(Vector3 screen) => _toLocal0 + _toLocalX * screen.x + _toLocalY * screen.y;
 
         Vector2 ToLocal(Vector3 screen) =>
             _layer.WorldToLocal(RuntimePanelUtils.ScreenToPanel(_layer.panel, new Vector2(screen.x, Screen.height - screen.y)));

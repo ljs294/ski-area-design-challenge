@@ -29,6 +29,19 @@ namespace MountainPlanner.App
         readonly List<SnowId> _snowHoverLit = new List<SnowId>(2);
         SnowId _snowLitHover, _snowLitCard;
 
+        // BB137: the last pick and what it was made for.
+        const int SnowPickEvery = 8, SnowPickGliding = 4;
+        SnowId _snowPickHit;
+        double _snowPickAtMm;
+        Vector2 _snowPickPos;
+        Vector3 _snowPickEye;
+        Quaternion _snowPickTurn;
+        long _snowPickRev;
+        SnowNetwork _snowPickNet;
+        int _snowPickFrame = int.MinValue / 2;
+        /// <summary>Picks made so far (tests: a still pointer and camera pick no more).</summary>
+        internal int SnowPicks { get; private set; }
+
         void UpdateSnowHover()
         {
             if (Hud == null || _resort == null) return;
@@ -42,7 +55,32 @@ namespace MountainPlanner.App
             Vector2 pos = mouse != null ? mouse.position.ReadValue() : default;
             var hit = SnowId.None;
             double atMm = 0;
-            if (picking && !PointerOverUi(pos)) hit = SnowUnder(cam, pos, net, out atMm);
+            if (picking && !PointerOverUi(pos))
+            {
+                // BB137 (snowmaking drawing is slow): the pick projects every pin, mark and pipe point; it runs again only
+                // when the pointer, the camera or the design moved, or every few frames for the pins' sight answers.
+                var t = cam.transform;
+                long rev = Design?.Revision ?? -1;
+                int age = Time.frameCount - _snowPickFrame;
+                bool eyeStill = t.position == _snowPickEye && t.rotation == _snowPickTurn;
+                // While only the camera glides (the pointer still), a pick every few frames: the light lags a moment.
+                bool same = pos == _snowPickPos && rev == _snowPickRev && ReferenceEquals(net, _snowPickNet)
+                            && (eyeStill ? age < SnowPickEvery : age < SnowPickGliding);
+                if (!same)
+                {
+                    _snowPickHit = SnowUnder(cam, pos, net, out _snowPickAtMm);
+                    _snowPickPos = pos;
+                    _snowPickEye = t.position;
+                    _snowPickTurn = t.rotation;
+                    _snowPickRev = rev;
+                    _snowPickNet = net;
+                    _snowPickFrame = Time.frameCount;
+                    SnowPicks++;
+                }
+                hit = _snowPickHit;
+                atMm = _snowPickAtMm;
+            }
+            else _snowPickFrame = int.MinValue / 2;   // picking again: fresh
             _snowHover = hit;
 
             SnowCardDeleteKey(UnityEngine.InputSystem.Keyboard.current);

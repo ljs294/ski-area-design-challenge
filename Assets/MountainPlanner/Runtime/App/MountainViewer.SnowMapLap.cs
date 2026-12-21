@@ -78,6 +78,11 @@ namespace MountainPlanner.App
                 ("friction-loss", false, true, SnowMap.Friction),
             };
             var times = new float[frames];
+            var gpu = new float[frames];
+            var main = new float[frames];
+            var timing = new FrameTiming[1];
+            bool slowWas = SlowLog.On;
+            double noteWas = SlowLog.NoteMs;
             foreach (var pass in passes)
             {
                 SetSnowMapForCapture(SnowMap.None, open: false);
@@ -96,17 +101,81 @@ namespace MountainPlanner.App
                 while (pass.Tab && idle && _simNow?.SnowCheck == null && Time.unscaledTime < until) yield return null;
                 for (int i = 0; i < 120; i++) yield return null;
                 // The lap: one full turn, the same pose at the same frame each pass.
+                // BB137: each main-thread step's time summed over the lap (SlowLog's laps, none logged), and the frame's GPU and
+                // main-thread times from FrameTimingManager, so the cost splits by step and by CPU against GPU.
+                SlowLog.On = true;
+                SlowLog.NoteMs = double.MaxValue;
+                SlowLog.Totals = new Dictionary<string, double>();
+                // BB137 round 2: each frame's steps kept apart, so the slow frames (p90 and over) can say what they spent;
+                // and the ground tests timed, names apart from pipes and pins.
+                SlowLog.Frame = new Dictionary<string, double>();
+                var perFrame = new Dictionary<string, float[]>();
+                UI.LabelSight.Timing = true;
+                long sightFrom = UI.LabelSight.Ticks, snowFrom = _snowSightTicks;
+                int testsFrom = UI.LabelSight.Tests;
+                double tickMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 for (int i = 0; i < frames; i++)
                 {
                     Camera.SetAngles(360f * i / frames, 50);
                     yield return null;
                     times[i] = Time.unscaledDeltaTime * 1000f;
+                    FrameTimingManager.CaptureFrameTimings();
+                    bool got = FrameTimingManager.GetLatestTimings(1, timing) > 0;
+                    gpu[i] = got ? (float)timing[0].gpuFrameTime : -1f;
+                    main[i] = got ? (float)timing[0].cpuMainThreadFrameTime : -1f;
+                    long sight = UI.LabelSight.Ticks - sightFrom, snow = _snowSightTicks - snowFrom;
+                    sightFrom = UI.LabelSight.Ticks;
+                    snowFrom = _snowSightTicks;
+                    SlowLog.Frame["(ground tests: pipes and pins)"] = snow * tickMs;
+                    SlowLog.Frame["(ground tests: names)"] = (sight - snow) * tickMs;
+                    foreach (var kv in SlowLog.Frame)
+                    {
+                        if (!perFrame.TryGetValue(kv.Key, out var row)) perFrame[kv.Key] = row = new float[frames];
+                        row[i] += (float)kv.Value;
+                    }
+                    SlowLog.Frame.Clear();
                 }
+                int tests = UI.LabelSight.Tests - testsFrom;
+                UI.LabelSight.Timing = false;
+                SlowLog.Frame = null;
+                var steps = SlowLog.Totals;
+                SlowLog.Totals = null;
+                SlowLog.On = slowWas;
+                SlowLog.NoteMs = noteWas;
                 var s = SnowMapLapPass.Of(pass.Name, times);
+                var gs = SnowMapLapPass.Of(pass.Name, gpu);
+                var ms = SnowMapLapPass.Of(pass.Name, main);
+                s.gpuMean = gs.mean; s.gpuP95 = gs.p95; s.mainMean = ms.mean; s.mainP95 = ms.p95;
+                foreach (var kv in steps) s.steps.Add(new SnowMapLapStep { name = kv.Key, msPerFrame = (float)(kv.Value / frames) });
+                s.steps.Sort((x, y) => y.msPerFrame.CompareTo(x.msPerFrame));
+                // The slow frames: p90 of the frame time and over; each step's mean over just those frames, and over all of them.
+                var sortedTimes = (float[])times.Clone();
+                Array.Sort(sortedTimes);
+                float slowAt = sortedTimes[Mathf.Clamp(Mathf.CeilToInt(0.9f * frames) - 1, 0, frames - 1)];
+                int slowCount = 0;
+                for (int i = 0; i < frames; i++) if (times[i] >= slowAt) slowCount++;
+                s.slowFrom = slowAt;
+                s.groundTestsPerFrame = (float)tests / frames;
+                foreach (var kv in perFrame)
+                {
+                    double slowSum = 0, all = 0;
+                    for (int i = 0; i < frames; i++)
+                    {
+                        all += kv.Value[i];
+                        if (times[i] >= slowAt) slowSum += kv.Value[i];
+                    }
+                    s.slowSteps.Add(new SnowMapLapStep { name = kv.Key, msPerFrame = (float)(slowSum / Math.Max(1, slowCount)), allFrames = (float)(all / frames) });
+                }
+                s.slowSteps.Sort((x, y) => y.msPerFrame.CompareTo(x.msPerFrame));
                 report.passes.Add(s);
                 Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "[SnowMapLap] {0}: mean {1:F2} ms, p50 {2:F2}, p95 {3:F2}, p99 {4:F2}, worst {5:F2} over {6} frames (map {7}, pipes drawn {8}, every-gun answer {9})",
-                    s.name, s.mean, s.p50, s.p95, s.p99, s.worst, frames, _snowView?.Map, _snowView?.Visible ?? false, _snowCheckOn));
+                    "[SnowMapLap] {0}: mean {1:F2} ms, p50 {2:F2}, p95 {3:F2}, p99 {4:F2}, worst {5:F2} over {6} frames (map {7}, pipes drawn {8}, every-gun answer {9}); GPU mean {10:F2} p95 {11:F2}, main thread mean {12:F2} p95 {13:F2}",
+                    s.name, s.mean, s.p50, s.p95, s.p99, s.worst, frames, _snowView?.Map, _snowView?.Visible ?? false, _snowCheckOn, s.gpuMean, s.gpuP95, s.mainMean, s.mainP95));
+                for (int k = 0; k < Math.Min(8, s.steps.Count); k++)
+                    Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture, "[SnowMapLap]   {0}: {1:F2} ms a frame", s.steps[k].name, s.steps[k].msPerFrame));
+                Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture, "[SnowMapLap]   slow frames ({0:F2} ms and over), {1:F1} ground tests a frame:", s.slowFrom, s.groundTestsPerFrame));
+                for (int k = 0; k < Math.Min(10, s.slowSteps.Count); k++)
+                    Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture, "[SnowMapLap]     {0}: {1:F2} ms (all frames {2:F2})", s.slowSteps[k].name, s.slowSteps[k].msPerFrame, s.slowSteps[k].allFrames));
             }
             SetSnowMapForCapture(SnowMap.None, open: false);
             SetSnowAllGuns(false);
@@ -147,6 +216,14 @@ namespace MountainPlanner.App
     {
         public string name;
         public float mean, p50, p95, p99, worst, meanOverOff, p95OverOff;
+        /// <summary>BB137: the GPU's and the main thread's own frame times (FrameTimingManager; -1 where the player has none).</summary>
+        public float gpuMean, gpuP95, mainMean, mainP95;
+        /// <summary>BB137: each SlowLog step's main-thread time, averaged over the lap's frames, largest first.</summary>
+        public List<SnowMapLapStep> steps = new List<SnowMapLapStep>();
+        /// <summary>BB137 round 2: the slow frames (frame time at p90 and over): where each step's time went in just those
+        /// frames (msPerFrame) against all frames (allFrames), largest first; and the ground tests a frame.</summary>
+        public float slowFrom, groundTestsPerFrame;
+        public List<SnowMapLapStep> slowSteps = new List<SnowMapLapStep>();
 
         public static SnowMapLapPass Of(string name, float[] ms)
         {
@@ -157,5 +234,14 @@ namespace MountainPlanner.App
             float At(float q) => sorted[Mathf.Clamp(Mathf.CeilToInt(q * sorted.Length) - 1, 0, sorted.Length - 1)];
             return new SnowMapLapPass { name = name, mean = sum / sorted.Length, p50 = At(0.5f), p95 = At(0.95f), p99 = At(0.99f), worst = sorted[sorted.Length - 1] };
         }
+    }
+
+    [Serializable]
+    public sealed class SnowMapLapStep
+    {
+        public string name;
+        public float msPerFrame;
+        /// <summary>For a slow-frame step: the same step's mean over every frame.</summary>
+        public float allFrames;
     }
 }
