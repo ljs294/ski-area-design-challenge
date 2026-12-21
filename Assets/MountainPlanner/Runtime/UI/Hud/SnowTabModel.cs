@@ -47,6 +47,8 @@ namespace MountainPlanner.UI.Hud
         public SimGunFigures Figures;
         public SimGunTrails GunTrails;
         public SimTrailSnowmaking Live;
+        /// <summary>BB122: the every-gun answer (every gun asked at once, trails taking turns), or null while it isn't asked.</summary>
+        public SnowSolution Check;
         /// <summary>The wet bulb at the base and the summit, 0.1 °F; <see cref="Weather"/> false before the first snapshot.</summary>
         public int WetBulbBaseTenthsF, WetBulbSummitTenthsF;
         public bool Weather, Metric;
@@ -131,6 +133,8 @@ namespace MountainPlanner.UI.Hud
         public string Lead = "No problems";
         public bool LeadWarn, ProblemDot, ProblemDotBad;
         public int GunsRunning, Guns;
+        /// <summary>BB122: how many guns the network can run at once, from the every-gun answer (-1: not known).</summary>
+        public int CanRunAtOnce = -1;
         public string WetBulbBase = "—", WetBulbSummit = "—";
         public string WaterFlow = "—", Pumping = "—", PumpingTip = "", Compressors = "—", CompressorsTip = "";
         public readonly List<TrailRow> Trails = new List<TrailRow>();
@@ -195,6 +199,7 @@ namespace MountainPlanner.UI.Hud
                 Mix(i.Figures != null ? RuntimeHelpers.GetHashCode(i.Figures) : 0);
                 Mix(i.GunTrails != null ? RuntimeHelpers.GetHashCode(i.GunTrails) : 0);
                 Mix(i.Live != null ? RuntimeHelpers.GetHashCode(i.Live) : 0);
+                Mix(i.Check != null ? RuntimeHelpers.GetHashCode(i.Check) : 0);
                 Mix(i.Weather ? 1 : 0); Mix(i.Metric ? 1 : 0);
                 Mix(HudText.WholeDegrees(i.WetBulbBaseTenthsF, i.Metric)); Mix(HudText.WholeDegrees(i.WetBulbSummitTenthsF, i.Metric));
                 if (i.Sources != null)
@@ -231,6 +236,12 @@ namespace MountainPlanner.UI.Hud
             }
             FillTrails(m, input);
             FillSources(m, input);
+            if (input.Check != null && input.Check.Solved && ReferenceEquals(input.Check.Graph, sol?.Graph ?? input.Check.Graph))
+            {
+                m.CanRunAtOnce = 0;
+                foreach (var st in input.Check.GunStates)
+                    if (st == GunState.Running || st == GunState.RunningWarm) m.CanRunAtOnce++;
+            }
             FillPumps(m, net, sol);
             FillProblems(m, net, sol);
             m.Lead = m.Problems.Count == 0 ? "No problems" : m.Problems.Count == 1 ? "1 problem" : $"{m.Problems.Count} problems";
@@ -241,7 +252,7 @@ namespace MountainPlanner.UI.Hud
 
         sealed class Tally
         {
-            public int Guns, Running, Hand, LowPsi, ShortAir, Wind, Met, Warm, NoWater, SourceLow, AutoGuns, OffGuns;
+            public int Guns, Running, Hand, LowPsi, ShortAir, Wind, Met, Warm, NoWater, SourceLow, AutoGuns, OffGuns, Turn;
             public long Gpm, Cfm;
         }
 
@@ -286,6 +297,7 @@ namespace MountainPlanner.UI.Hud
                     makes = state == GunState.Running && why == SimWorld.GunWhy.None;
                     stage = sol.GunStage[gi];
                     if (state == GunState.ShortOfPressure) y.LowPsi++;
+                    else if (state == GunState.Waiting) y.Turn++;   // BB122: off for its turn, not a problem
                     else if (state == GunState.ShortOfAir) y.ShortAir++;
                     else if (state == GunState.NoWater) y.NoWater++;
                     else if (state == GunState.SourceLow) y.SourceLow++;
@@ -364,7 +376,8 @@ namespace MountainPlanner.UI.Hud
                 r.State = SnowTrailState.Running;
                 r.Lamp = SnowLamp.Good;
                 r.Now = $"{y.Running} of {y.Guns}";
-                r.NowTail = y.LowPsi > 0 ? $"{y.LowPsi} low psi" : y.ShortAir > 0 ? $"{y.ShortAir} short of air" : y.Wind > 0 ? $"{y.Wind} too windy" : "";
+                r.NowTail = y.LowPsi > 0 ? $"{y.LowPsi} low psi" : y.ShortAir > 0 ? $"{y.ShortAir} short of air" : y.Wind > 0 ? $"{y.Wind} too windy"
+                          : y.Turn > 0 ? $"{y.Turn} waiting for water" : "";
                 r.Gpm = y.Gpm > 0 ? N(y.Gpm) : "—";
                 r.Cfm = y.Cfm > 0 ? N(y.Cfm) : "—";
                 return;
@@ -375,6 +388,7 @@ namespace MountainPlanner.UI.Hud
             r.Lamp = SnowLamp.Warn;
             if (y.Wind > 0) r.Now = "Too windy";
             else if (y.Met > 0) { r.Now = "Target met"; r.Lamp = SnowLamp.Quiet; }
+            else if (y.Turn > 0) { r.Now = "Waiting for water"; r.Lamp = SnowLamp.Quiet; }   // BB122: next in line, not a problem
             else if (y.LowPsi > 0) r.Now = "Low pressure";
             else if (y.ShortAir > 0) r.Now = "Short of air";
             else if (y.NoWater > 0) r.Now = "No water";

@@ -91,7 +91,7 @@ namespace MountainPlanner.UI.Tools
                 FillProblems(null);
                 return;
             }
-            int running = 0, warm = 0, shortP = 0, shortA = 0, dry = 0, low = 0, cold = 0, auto = 0, off = 0;
+            int running = 0, warm = 0, shortP = 0, shortA = 0, dry = 0, low = 0, cold = 0, auto = 0, off = 0, turn = 0;
             var solved = sol.Graph?.Guns;
             for (int i = 0; i < sol.GunStates.Length; i++)
                 switch (sol.GunStates[i])
@@ -99,6 +99,7 @@ namespace MountainPlanner.UI.Tools
                     case GunState.Running: running++; break;
                     case GunState.RunningWarm: warm++; break;
                     case GunState.ShortOfPressure: shortP++; break;
+                    case GunState.Waiting: turn++; break;
                     case GunState.ShortOfAir: shortA++; break;
                     case GunState.NoWater: dry++; break;
                     case GunState.SourceLow: low++; break;
@@ -112,6 +113,7 @@ namespace MountainPlanner.UI.Tools
             // Task 4.16 (owner's first test, 2026-12-01): every gun not running says why, e.g. "0 of 11 · 9 on Auto (waiting)".
             var why = new List<string>();
             if (shortP > 0) why.Add($"{shortP} short of pressure");
+            if (turn > 0) why.Add($"{turn} waiting their turn for water");
             if (shortA > 0) why.Add($"{shortA} short of air");
             if (dry > 0) why.Add($"{dry} dry");
             if (low > 0) why.Add($"{low} waiting for water (source at its floor)");

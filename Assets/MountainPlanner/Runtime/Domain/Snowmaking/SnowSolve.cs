@@ -15,6 +15,11 @@ namespace MountainPlanner.Domain.Snowmaking
         public int WetBulbTenthsF;
         /// <summary>SG-07: its trail's priority, 1 (high) – 5 (low); 3 until 4.16 sets one.</summary>
         public int Priority;
+        /// <summary>SG-07 v2 (BB122): its trail, a stable key (0: on no trail). Short of water, the guns of one trail run or
+        /// wait together.</summary>
+        public int Trail;
+        /// <summary>SG-07 v2 (BB122): some gun on its trail has made snow tonight (since noon): that trail keeps its turn.</summary>
+        public bool TrailRanTonight;
     }
 
     /// <summary>A source's state for a solve (WS-05).</summary>
@@ -53,6 +58,9 @@ namespace MountainPlanner.Domain.Snowmaking
         /// <summary>Task 4.16 round 2: every source its line draws on is at its floor (a pond's minimum pool, a lake's
         /// drawdown limit), so its intakes are shut; it runs again when one refills.</summary>
         SourceLow,
+        /// <summary>SG-07 v2 (BB122): off for its turn. The pumps can't feed every gun asked at once, so whole trails wait in
+        /// SG-07's order; this gun would run with the others off, so it isn't a problem: it runs when the water frees up.</summary>
+        Waiting,
     }
 
     public enum PumpState : byte { Off, Boosting, PowerLimited, Throttled, NoForwardFlow }
@@ -105,8 +113,9 @@ namespace MountainPlanner.Domain.Snowmaking
         readonly int[] _order;
         /// <summary>Each gun's pressure with every asked gun running (the first solve), psi: what it is shed on.</summary>
         readonly double[] _askedPsi;
-        readonly bool[] _hopeless, _isShort;
-        int _solves;
+        readonly bool[] _hopeless, _isShort, _net;
+        readonly List<int> _stops = new List<int>();
+        int _solves, _count;
 
         public SnowSolve(HydraulicGraph g, int maxResolves = DefaultMaxResolves, double pipeClassPsi = DefaultPipeClassPsi)
         {
@@ -128,6 +137,7 @@ namespace MountainPlanner.Domain.Snowmaking
             _askedPsi = new double[guns];
             _hopeless = new bool[guns];
             _isShort = new bool[guns];
+            _net = new bool[Math.Max(1, g.ComponentHasWater.Length)];
         }
 
         /// <summary>Runs the solve. <paramref name="asks"/> is indexed like <see cref="HydraulicGraph.Guns"/>.</summary>
@@ -216,43 +226,72 @@ namespace MountainPlanner.Domain.Snowmaking
             if (!Settle(ref warmStart, 1)) return NotConverged();
             if (FindShort(record: true) > 0)
             {
-                // SG-07's order over the guns short now: no other gun can come short once guns go.
-                int shortCount = DropOrder(asks, i => _isShort[i]);
-                // The first lo going isn't enough; the first hi going is; `at` of them stand off in the solver now. Every
-                // solve but the last leaves one re-solve for it, so the answer read is always the one for the guns left on.
-                int lo = 0, hi = shortCount, at = 0;
+                // SG-07 v2 (BB122, owner 2026-12-20): the guns that may go are the short ones and, where the short ones stand on
+                // trails, every running gun of a trail on their networks: short of water, whole trails wait from the lowest
+                // in SG-07's order up, and a trail's guns run together. (Only the short guns went, one by one, so the guns
+                // left running were scattered over many trails and every one off was a problem.) Shutting guns off only
+                // raises the pressure everywhere, so with all of these off nothing but the hopeless is short.
+                Array.Clear(_net, 0, _net.Length);
+                bool trails = false;
+                for (int i = 0; i < g.Guns.Length; i++)
+                    if (_isShort[i] && asks[i].Trail != 0) { _net[g.Component[g.GunNode[i]]] = true; trails = true; }
+                int count = DropOrder(asks, i => _isShort[i] || trails && _active[i] && asks[i].Trail != 0 && _net[g.Component[g.GunNode[i]]]);
+                _count = count;
+                bool[] hopeless = _hopeless;
+                Array.Clear(hopeless, 0, hopeless.Length);
+                int pinned = 0;
+                bool allOffKnown = false;
                 if (_solves < MaxResolves)
                 {
-                    // With none of them running: a gun short even so is short whatever else goes, so those go first, and a
-                    // dead branch's guns don't take with them the guns of a branch that a few going would have saved.
-                    Drop(shortCount);
-                    at = shortCount;
+                    // With none of them running: a gun short even so is short whatever else goes, so those go first (each a
+                    // problem), and a dead branch's guns don't take with them the trails that some going would have saved.
+                    Drop(count);
                     if (!Settle(ref warmStart, 1)) return NotConverged();
-                    int pinned = 0;
-                    for (int j = 0; j < shortCount; j++)
+                    allOffKnown = true;
+                    for (int j = 0; j < count; j++)
                     {
                         int i = _order[j];
-                        _hopeless[i] = s.GradePsi(g.GunNode[i]) < MinPsiOf(i) - 1e-6;
-                        if (_hopeless[i]) pinned++;
+                        hopeless[i] = _isShort[i] && s.GradePsi(g.GunNode[i]) < MinPsiOf(i) - 1e-6;
+                        if (hopeless[i]) pinned++;
                     }
                     if (pinned > 0)
-                    {
-                        Array.Sort(_order, 0, shortCount, Comparer<int>.Create((x, y) =>
-                            _hopeless[x] != _hopeless[y] ? (_hopeless[x] ? -1 : 1) : Rank(asks, x, y)));
-                        lo = pinned == shortCount ? shortCount : pinned - 1;
-                    }
+                        Array.Sort(_order, 0, count, Comparer<int>.Create((x, y) =>
+                            hopeless[x] != hopeless[y] ? (hopeless[x] ? -1 : 1) : Rank(asks, x, y)));
                 }
+                // The places the search may stop: after the hopeless, and at the end of each trail's guns (a gun on no trail
+                // is a trail of its own). Stopping at 0 is never enough (a gun is short), stopping at `count` always is.
+                _stops.Clear();
+                _stops.Add(0);
+                if (pinned > 0) _stops.Add(pinned);
+                for (int j = pinned; j < count; j++)
+                    if (j + 1 == count || !SameTrail(asks, _order[j], _order[j + 1])) _stops.Add(j + 1);
+                // The first stops[lo] going isn't enough; the first stops[hi] going is; `at` of them stand off in the solver
+                // now. Every solve but the last leaves one re-solve for it, so the answer read is the one for the guns left on.
+                int lo = 0, hi = _stops.Count - 1, at = allOffKnown ? count : 0;
                 while (hi - lo > 1 && _solves < MaxResolves)
                 {
                     int mid = (lo + hi) / 2;
-                    Drop(mid);
-                    at = mid;
+                    Drop(_stops[mid]);
+                    at = _stops[mid];
                     if (!Settle(ref warmStart, 1)) return NotConverged();
                     if (FindShort(record: false) > 0) lo = mid; else hi = mid;
                 }
-                Drop(hi);
-                if (at != hi && !Settle(ref warmStart, 0)) return NotConverged();
-                for (int j = 0; j < hi; j++) GunStates[_order[j]] = GunState.ShortOfPressure;
+                // The last trail to go, gun by gun (lowest pressure first): what it can run beside the trails left on still
+                // runs, so a trail too big for the water alone isn't kept off every night.
+                int lo2 = _stops[lo], hi2 = _stops[hi];
+                while (hi2 - lo2 > 1 && _solves < MaxResolves)
+                {
+                    int mid = (lo2 + hi2) / 2;
+                    Drop(mid);
+                    at = mid;
+                    if (!Settle(ref warmStart, 1)) return NotConverged();
+                    if (FindShort(record: false) > 0) lo2 = mid; else hi2 = mid;
+                }
+                int off = hi2;
+                Drop(off);
+                if (at != off && !Settle(ref warmStart, 0)) return NotConverged();
+                // A gun short even with the others off is a problem; one off for its turn waits (SG-07 v2).
+                for (int j = 0; j < off; j++) GunStates[_order[j]] = hopeless[_order[j]] || !allOffKnown && _isShort[_order[j]] ? GunState.ShortOfPressure : GunState.Waiting;
             }
             Resolves = Math.Max(0, _solves - 1);
             Solved = true;
@@ -270,8 +309,11 @@ namespace MountainPlanner.Domain.Snowmaking
         /// <summary>The first <paramref name="m"/> guns of the drop order stand off, the rest of it run.</summary>
         void Drop(int m)
         {
-            for (int j = 0; j < _short.Count; j++) _active[_order[j]] = j >= m;
+            for (int j = 0; j < _count; j++) _active[_order[j]] = j >= m;
         }
+
+        // SG-07 v2: one trail's guns (a gun on no trail is a trail of its own).
+        static bool SameTrail(GunAsk[] asks, int x, int y) => asks[x].Trail != 0 && asks[x].Trail == asks[y].Trail;
 
         /// <summary>
         /// Solves for the guns running now, the pumps throttled to the pipe class for this set of guns alone (HY-07): a
@@ -318,7 +360,9 @@ namespace MountainPlanner.Domain.Snowmaking
             return n;
         }
 
-        // SG-07: low priority first (5 before 1), then the lowest pressure, then the furthest from the water, then by ID.
+        // SG-07 v2 (BB122): low priority first (5 before 1); then a trail that hasn't run tonight before one that has (it keeps
+        // its turn); then by trail, the highest key first, so a trail's guns lie together; then, inside a trail (and between
+        // guns on no trail), the lowest pressure, then the furthest from the water, then by ID.
         int DropOrder(GunAsk[] asks, Func<int, bool> pick)
         {
             var g = Graph;
@@ -332,6 +376,10 @@ namespace MountainPlanner.Domain.Snowmaking
         {
             var g = Graph;
             int c = asks[y].Priority.CompareTo(asks[x].Priority);
+            if (c != 0) return c;
+            c = asks[x].TrailRanTonight.CompareTo(asks[y].TrailRanTonight);
+            if (c != 0) return c;
+            c = asks[y].Trail.CompareTo(asks[x].Trail);
             if (c != 0) return c;
             double px = double.IsNaN(GunPsi[x]) ? 0 : GunPsi[x], py = double.IsNaN(GunPsi[y]) ? 0 : GunPsi[y];
             c = px.CompareTo(py);
@@ -475,11 +523,12 @@ namespace MountainPlanner.Domain.Snowmaking
                 if (g.GunNode[i] >= 0) GunPsi[i] = s.GradePsi(g.GunNode[i]);
                 if (GunStates[i] == GunState.ShortOfPressure)
                 {
-                    // Off, its hydrant reads what the running guns leave it: over its least pressure, it went for the others.
+                    // Off, its hydrant reads what the running guns leave it: short even with the others off (SG-07 v2: a gun
+                    // that would run then waits instead, and isn't listed).
                     double asked = double.IsNaN(_askedPsi[i]) ? GunPsi[i] : _askedPsi[i];
                     Diagnostics.Add(new SnowDiagnostic(12, g.Guns[i].Id, GunPsi[i] < MinPsiOf(i) - 1e-6
                         ? $"Short of pressure: needs {MinPsiOf(i)} psi, has {Math.Max(0, GunPsi[i]):0}."
-                        : $"Short of pressure: needs {MinPsiOf(i)} psi and would have {Math.Max(0, asked):0} with every gun running, so it is off in its turn."));
+                        : $"Short of pressure: needs {MinPsiOf(i)} psi and would have {Math.Max(0, asked):0} with every gun running."));
                 }
                 // Task 4.16 (owner's first test, 2026-12-01): one reason a gun: "too warm" only for a forced gun still running
                 // after the air and the pressure (a gun short of either is listed for that alone).

@@ -61,7 +61,7 @@ namespace MountainPlanner.Tests.Snowmaking
             var (n, _, _, hs) = Line(20, diameter: 4, pump: new PumpSpec(1000, 850, 300, true));
             var s = Run(n, 50, out bool ok);
             Assert.That(ok, Is.True);
-            int running = s.GunStates.Count(x => x == GunState.Running), shed = s.GunStates.Count(x => x == GunState.ShortOfPressure);
+            int running = s.GunStates.Count(x => x == GunState.Running), shed = s.GunStates.Count(x => x == GunState.Waiting);
             Assert.That(running, Is.GreaterThan(0));
             Assert.That(shed, Is.GreaterThan(0));
             Assert.That(s.Resolves, Is.LessThanOrEqualTo(SnowSolve.DefaultMaxResolves));
@@ -69,10 +69,10 @@ namespace MountainPlanner.Tests.Snowmaking
                 if (s.GunStates[i] == GunState.Running) Assert.That(s.GunPsi[i], Is.GreaterThanOrEqualTo(GunCatalog.Spec(GunModel.Stick20).MinPsi - 1e-6));
             // The guns shed are the far ones: every running gun is nearer the house than every shed one.
             var g = s.Graph;
-            double nearestShed = Enumerable.Range(0, g.Guns.Length).Where(i => s.GunStates[i] == GunState.ShortOfPressure).Min(i => g.FromWaterFt[g.GunNode[i]]);
+            double nearestShed = Enumerable.Range(0, g.Guns.Length).Where(i => s.GunStates[i] == GunState.Waiting).Min(i => g.FromWaterFt[g.GunNode[i]]);
             double furthestRun = Enumerable.Range(0, g.Guns.Length).Where(i => s.GunStates[i] == GunState.Running).Max(i => g.FromWaterFt[g.GunNode[i]]);
             Assert.That(furthestRun, Is.LessThan(nearestShed));
-            Assert.That(Has(s, 12), Is.True);
+            Assert.That(Has(s, 12), Is.False, "SG-07 v2 (BB122): each would run alone, so they wait; none is a problem");
         }
 
         /// <summary>SG-06 v2: a 100 cfm compressor runs twelve guns at 8 cfm (SG-01 v2); the rest drop for air (HY-09 18).</summary>
@@ -227,7 +227,66 @@ namespace MountainPlanner.Tests.Snowmaking
         }
 
         [Test]
-        public void D12_ShortOfPressure() => Assert.That(Has(RunShort(), 12), Is.True);
+        public void D12_ShortOfPressure()
+        {
+            // SG-07 v2 (BB122): a gun short even with every other gun off is a problem; guns off for their turn aren't.
+            Assert.That(Has(RunShort(), 12), Is.False, "the 4 in line's far guns wait their turn");
+            var n = new SnowNet().Water(Pond, 0);
+            var house = n.House(0, 0, Pond, new PumpSpec(1000, 850, 300, true));
+            var h = n.Node(SnowNodeKind.Hydrant, 2000, 0);
+            n.Pipe(house, h, 8);
+            n.Gun(h);
+            n.GroundFt = (x, y) => x > 1500 ? 900 : 0;   // the hydrant stands above what the house can push to
+            var s = Run(n, 50, out _);
+            Assert.That(s.GunStates[0], Is.EqualTo(GunState.ShortOfPressure));
+            Assert.That(Has(s, 12), Is.True);
+        }
+
+        /// <summary>
+        /// SG-07 v2 (BB122, owner 2026-12-20): short of water, trails take turns. Twenty guns on a 4 in line, the near ten on
+        /// trail 1 and the far ten on trail 2, can't all run. At the same priority the higher trail waits and trail 1 runs
+        /// whole; when trail 2 has run tonight it keeps its turn and trail 1 waits instead. Every gun off is Waiting (each
+        /// could run with the others off), so nothing is listed as a problem.
+        /// </summary>
+        [Test]
+        public void BB122_TrailsTakeTurnsAndARunningTrailKeepsItsTurn()
+        {
+            var (n, _, _, _) = Line(20, diameter: 4, pump: new PumpSpec(1000, 850, 300, true));
+            var g = n.Compile();
+            GunAsk[] Asks(bool farRanTonight)
+            {
+                var a = SnowNet.Asks(g, 50);
+                for (int i = 0; i < a.Length; i++)
+                {
+                    bool far = g.FromWaterFt[g.GunNode[i]] > 1050;
+                    a[i].Trail = far ? 2 : 1;
+                    a[i].TrailRanTonight = far && farRanTonight;
+                }
+                return a;
+            }
+            int Count(SnowSolve s, GunAsk[] a, int trail, GunState state) =>
+                Enumerable.Range(0, g.Guns.Length).Count(i => a[i].Trail == trail && s.GunStates[i] == state);
+
+            var asks = Asks(false);
+            var s1 = new SnowSolve(g);
+            Assert.That(s1.Run(asks, n.Level), Is.True);
+            Assert.That(Count(s1, asks, 1, GunState.Running), Is.EqualTo(10), "trail 1 runs whole");
+            Assert.That(Count(s1, asks, 2, GunState.Waiting), Is.GreaterThan(0), "trail 2 waits its turn");
+            Assert.That(s1.GunStates.Count(x => x == GunState.ShortOfPressure), Is.EqualTo(0));
+            Assert.That(Has(s1, 12), Is.False);
+            for (int i = 0; i < g.Guns.Length; i++)
+                if (s1.GunStates[i] == GunState.Running) Assert.That(s1.GunPsi[i], Is.GreaterThanOrEqualTo(s1.MinPsiOf(i) - 1e-6));
+
+            var kept = Asks(true);
+            var s2 = new SnowSolve(g);
+            Assert.That(s2.Run(kept, n.Level), Is.True);
+            Assert.That(Count(s2, kept, 2, GunState.Running), Is.GreaterThan(Count(s1, asks, 2, GunState.Running)), "trail 2 keeps its turn");
+            Assert.That(Count(s2, kept, 1, GunState.Waiting), Is.GreaterThan(0), "trail 1 waits for it");
+            Assert.That(s2.GunStates.Count(x => x == GunState.ShortOfPressure), Is.EqualTo(0));
+            for (int i = 0; i < g.Guns.Length; i++)
+                if (s2.GunStates[i] == GunState.Running) Assert.That(s2.GunPsi[i], Is.GreaterThanOrEqualTo(s2.MinPsiOf(i) - 1e-6));
+            TestContext.Out.WriteLine($"trail 1 running {Count(s1, asks, 1, GunState.Running)}/{Count(s2, kept, 1, GunState.Running)}, trail 2 running {Count(s1, asks, 2, GunState.Running)}/{Count(s2, kept, 2, GunState.Running)}");
+        }
 
         static SnowSolve RunShort()
         {
@@ -467,7 +526,7 @@ namespace MountainPlanner.Tests.Snowmaking
             var g = n.Compile();
             var s = new SnowSolve(g);
             Assert.That(s.Run(SnowNet.Asks(g, 50), n.Level), Is.True);
-            var shed = Enumerable.Range(0, g.Guns.Length).Where(i => s.GunStates[i] == GunState.ShortOfPressure).ToList();
+            var shed = Enumerable.Range(0, g.Guns.Length).Where(i => s.GunStates[i] == GunState.Waiting).ToList();
             Assert.That(shed, Is.Not.Empty);
             Assert.That(s.Resolves, Is.LessThanOrEqualTo(SnowSolve.DefaultMaxResolves));
             int nearest = shed.OrderBy(i => g.FromWaterFt[g.GunNode[i]]).First();
@@ -476,14 +535,14 @@ namespace MountainPlanner.Tests.Snowmaking
             foreach (int i in shed) without[i].Wanted = without[i].Forced = false;
             var t = new SnowSolve(g);
             Assert.That(t.Run(without, n.Level), Is.True);
-            Assert.That(t.GunStates.Count(x => x == GunState.ShortOfPressure), Is.EqualTo(0));
+            Assert.That(t.GunStates.Count(x => x == GunState.ShortOfPressure || x == GunState.Waiting), Is.EqualTo(0));
             Assert.That(t.GunStates.Count(x => x == GunState.Running), Is.EqualTo(g.Guns.Length - shed.Count));
 
             var oneBack = SnowNet.Asks(g, 50);
             foreach (int i in shed) if (i != nearest) oneBack[i].Wanted = oneBack[i].Forced = false;
             var u = new SnowSolve(g);
             Assert.That(u.Run(oneBack, n.Level), Is.True);
-            Assert.That(u.GunStates.Count(x => x == GunState.ShortOfPressure), Is.GreaterThan(0), "one more gun was one too many");
+            Assert.That(u.GunStates.Count(x => x == GunState.Waiting), Is.GreaterThan(0), "one more gun was one too many");
         }
 
         /// <summary>

@@ -1962,6 +1962,13 @@ these beyond its height and reach limits):
   known to be enough goes). Diagnostic 12 says what the gun would have had with every gun running when its hydrant
   reads above its minimum once it is off. v2 shut off half of the short guns a round and never looked back: on a
   240-gun network 204 went where 195 had to.
+  **HY-08 v4 (BB122, owner 2026-12-20), trails take turns.** Where the short guns stand on trails, the guns that may go
+  are every running gun of a trail on their networks (a gun on no trail is a trail of its own). The hopeless go first
+  (short with all of them off); then whole trails go in SG-07 v3's order, the fewest found by halving on the trails'
+  boundaries; then the last trail to go is halved gun by gun, so it still runs what fits beside the trails left on.
+  A gun off for its turn is **Waiting** (GunState 8, not a problem, no diagnostic); only the hopeless are short of
+  pressure (diagnostic 12). Before, only the short guns went, one by one, so the guns left running were scattered over
+  many trails and every gun off was a problem (195 on the owner's resort on a cold night).
 - **HY-09, diagnostics (numbered; every one has a test).** 1 a pump house has no water (no source in reach and no
   inlet pipe; HY-11); 2 gun not on a hydrant; 3 hydrant on
   no pipe; 4 no route from a source to this gun; 5 pump has an end with no direction; 6 pump needs an inlet and an
@@ -2043,6 +2050,14 @@ re-specified for them; its real maker name does not appear here or in code (A2).
   sets per trail; SM-02), then lowest hydrant pressure first, then furthest from the source.
 - **SG-07 v2 (task 4.16 commit 3).** Each gun asks at the priority of the trail it belongs to (SM-01 v2); a gun on no
   trail asks at 3. The order is unchanged: priority 5 drops first, then lowest pressure, then furthest from water.
+- **SG-07 v3 (BB122, owner 2026-12-20: all four defaults).** Each gun also asks with its trail (a stable key: the
+  trail's place in the plan's id order) and whether any gun of that trail has made snow tonight (since noon, from the
+  saved ledger, so a reloaded game takes the same turns). The order is: priority 5 first; then a trail that hasn't run
+  tonight before one that has (a running trail keeps its turn); then by trail, the highest key first, so a trail's guns
+  lie together; then, inside a trail, lowest pressure, then furthest from water, then by id. A trail that reaches its
+  target stops asking (SM-02's latch, unchanged), which frees the water for the next in line. The Water line tool sizes
+  a new line for its own guns with the rest off (a second row: with every gun on the mountain asking); the Snowmaking
+  tab and a pump house's card, while the every-gun answer is shown, say how many guns the network can run at once.
 - **SG-08, taking the network apart (Bug Bash 2 BB105, owner 2026-12-15: "I just need a delete option"; water lines and
   hydrants are removed, never moved).** Every snowmaking part can be removed, each removal one undo step:
   1. **Its card's Remove** (and **Delete** with the card open), as the building card's (BP-09).

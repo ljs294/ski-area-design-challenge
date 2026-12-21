@@ -158,7 +158,8 @@ namespace MountainPlanner.UI
             var l1 = new VisualElement { name = "snowmaking-summary-1" };
             l1.AddToClassList("sn-sum__l1");
             var inv = System.Globalization.CultureInfo.InvariantCulture;
-            l1.Add(SnowPair("snowmaking-guns", m.GunsRunning.ToString("N0", inv), " of " + m.Guns.ToString("N0", inv) + " guns making snow", null, true));
+            l1.Add(SnowPair("snowmaking-guns", m.GunsRunning.ToString("N0", inv), " of " + m.Guns.ToString("N0", inv) + " guns making snow"
+                + (m.CanRunAtOnce >= 0 ? " · can run about " + m.CanRunAtOnce.ToString("N0", inv) + " at once" : ""), null, true));
             var wb = new VisualElement { name = "snowmaking-wetbulb", tooltip = "The wet bulb decides whether, and how hard, a gun can make snow" };
             wb.AddToClassList("sn-sum__wb");
             wb.Add(Cell("Wet bulb", "sn-sum__t sn-gap-r"));

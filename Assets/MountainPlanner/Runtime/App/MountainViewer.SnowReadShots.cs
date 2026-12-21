@@ -78,6 +78,18 @@ namespace MountainPlanner.App
                 sol = _simNow?.SnowCheck ?? sol;
                 Debug.Log($"[SnowReadShots] no gun was running: the every-gun answer, {sol.DemandGpm:0} gpm");
             }
+            {
+                // BB122: what the every-gun answer (or the plan's) does with the guns: running, waiting their turn, short.
+                int run = 0, turn = 0, shortP = 0, problems = 0;
+                foreach (var st in sol.GunStates)
+                {
+                    if (st == GunState.Running || st == GunState.RunningWarm) run++;
+                    else if (st == GunState.Waiting) turn++;
+                    else if (st == GunState.ShortOfPressure) shortP++;
+                }
+                foreach (var d in sol.Diagnostics) if (!d.IsWarning) problems++;
+                Debug.Log($"[SnowReadShots] guns: {sol.GunStates.Length}, running {run}, waiting their turn {turn}, short of pressure {shortP}; {problems} problems, {sol.Diagnostics.Length} diagnostics");
+            }
 
             // A spot on a line with water moving, as far as can be from any gun or node, so the pointer is on the line and
             // not on a gun's pin (the tab shows the guns): every stretch over 30 m carrying 50 gpm or more, sampled.

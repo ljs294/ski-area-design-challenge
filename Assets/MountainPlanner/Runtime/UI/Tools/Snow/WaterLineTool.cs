@@ -66,6 +66,9 @@ namespace MountainPlanner.UI.Tools
             public string LastHydrant;
             public int Guns, Short;
             public double WorstShortPsi;
+            /// <summary>BB122: of the line's guns, those that would wait or be short with every gun on the mountain running too
+            /// (-1: not solved).</summary>
+            public int ShortWithAll = -1;
             public double MaxVelocityFtS, PeakGpm;
             public int Hydrants, Skipped;
             public bool NoGround;
@@ -372,7 +375,21 @@ namespace MountainPlanner.UI.Tools
                 var g2 = new AddSnowGuns(0, GunModel.Stick20, points, aims).Apply(after.Document);
                 if (g2.Accepted) withGuns = g2.Document;
             }
-            var sol = service.Solve(withGuns.Snow, everyGun: true);
+            // BB122 (owner 2026-12-20): the line is sized for its own guns, the others off (short of water, trails take
+            // turns, so every gun at once isn't what a line must carry); a second figure is the every-gun one.
+            var mine = new HashSet<SnowId>();
+            foreach (var t in withGuns.Snow.HydrantsOn(pipe.Id)) mine.Add(t.Id);
+            var sol = service.SolveOnly(withGuns.Snow, gun => mine.Contains(gun.Hydrant));
+            var all = service.Solve(withGuns.Snow, everyGun: true);
+            r.ShortWithAll = 0;
+            foreach (var gun in withGuns.Snow.Guns)
+            {
+                if (!mine.Contains(gun.Hydrant)) continue;
+                int i = all.GunIndex(gun.Id);
+                if (i < 0) continue;
+                var st = all.GunStates[i];
+                if (st == GunState.ShortOfPressure || st == GunState.NoWater || st == GunState.Waiting) r.ShortWithAll++;
+            }
             var psi = new float[1];
             SnowProfile.PressureAlong(sol, pipe, service.Ground, new[] { lastC }, psi);
             r.EndPsi = psi[0];
@@ -381,8 +398,6 @@ namespace MountainPlanner.UI.Tools
                 r.MaxVelocityFtS = Math.Max(r.MaxVelocityFtS, s.VelocityFtS);
                 r.PeakGpm = Math.Max(r.PeakGpm, Math.Abs(s.Gpm));
             }
-            var mine = new HashSet<SnowId>();
-            foreach (var t in withGuns.Snow.HydrantsOn(pipe.Id)) mine.Add(t.Id);
             r.WorstShortPsi = 0;
             foreach (var gun in withGuns.Snow.Guns)
             {
@@ -391,7 +406,7 @@ namespace MountainPlanner.UI.Tools
                 int i = sol.GunIndex(gun.Id);
                 if (i < 0) continue;
                 var st = sol.GunStates[i];
-                if (st == GunState.ShortOfPressure || st == GunState.NoWater)
+                if (st == GunState.ShortOfPressure || st == GunState.NoWater || st == GunState.Waiting)   // on its own, waiting is short
                 {
                     r.Short++;
                     float p = sol.GunPsi[i];
@@ -420,10 +435,13 @@ namespace MountainPlanner.UI.Tools
             _review.Add("Length", ToolFormat.Length(r.LengthM));
             if (r.NoGround) { _review.Add("Pressure", "reading the ground…"); return; }
             _review.Add("Vertical", (r.ClimbM >= 0 ? "+" : "−") + ToolFormat.Length(Math.Abs(r.ClimbM)), "HY-03: the pipe follows the ground");
-            if (r.LastHydrant != null) _review.Add("Last hydrant", $"{r.LastHydrant} · {SnowSnap.Psi(r.EndPsi)}", "Psi at grade at the hydrant farthest along, with every gun on the line running; pipe past it is a dead end");
-            else _review.Add("At the end", SnowSnap.Psi(r.EndPsi), "Psi at grade where the line ends, with every gun on it running");
+            if (r.LastHydrant != null) _review.Add("Last hydrant", $"{r.LastHydrant} · {SnowSnap.Psi(r.EndPsi)}", "Psi at grade at the hydrant farthest along, with every gun on the line running and the rest off; pipe past it is a dead end");
+            else _review.Add("At the end", SnowSnap.Psi(r.EndPsi), "Psi at grade where the line ends, with every gun on it running and the rest off");
             if (r.Guns > 0)
-                _review.Add("Guns on it", r.Short == 0 ? $"all {r.Guns} have 200 psi" : $"{r.Short} of {r.Guns} short, up to {Math.Round(r.WorstShortPsi):0} psi", "SG-02: a gun needs 200 psi at its hydrant");
+                _review.Add("Guns on it", r.Short == 0 ? $"all {r.Guns} have 200 psi" : $"{r.Short} of {r.Guns} short, up to {Math.Round(r.WorstShortPsi):0} psi", "SG-02: a gun needs 200 psi at its hydrant; the line's own guns running, the rest off");
+            if (r.Guns > 0 && r.ShortWithAll >= 0)
+                _review.Add("Every gun on", r.ShortWithAll == 0 ? $"all {r.Guns} still run" : $"{r.ShortWithAll} of {r.Guns} wait their turn",
+                            "SG-07 v2: with every gun on the mountain asking, trails take turns for the water");
             if (r.PeakGpm > 0)
                 _review.Add("Velocity", $"{SnowSnap.Speed(r.MaxVelocityFtS)} at {ToolFormat.Gpm(r.PeakGpm)}", "HY-09 14: over 15 ft/s wears the pipe (water hammer)");
             if (r.MaxVelocityFtS > SnowSolve.VelocityWarnFtS) _review.Warn($"The water runs {SnowSnap.Speed(r.MaxVelocityFtS)}: a bigger pipe ( ] ) slows it.", "HY-09 14");
