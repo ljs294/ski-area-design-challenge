@@ -756,7 +756,11 @@ namespace MountainPlanner.App
             DrawChairs();   // after the camera has moved, for its LODs
             SlowLog.Lap(ref slow, "chairs and lights");
             LogHeightReads();
-            if (_contourLabels == null || _resort == null) return;
+            if (_contourLabels == null || _resort == null)
+            {
+                if (_snowView != null) _snowView.Visible = false;   // BB39: no pipes left drawn while the names aren't ready
+                return;
+            }
             _landmarkLabels?.Update(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null, _resort?.Surface, _hudShown && !_photo && (Hud == null || Hud.LabelsOn));
             TickTrailLayer(Camera != null ? Camera.GetComponent<UnityEngine.Camera>() : null);   // task 08
             SlowLog.Lap(ref slow, "trail layer");
@@ -809,8 +813,13 @@ namespace MountainPlanner.App
             if (!show || Time.unscaledTime < _nextReadout || Camera == null) return;
             _nextReadout = Time.unscaledTime + 0.1f;
             // BB123 part 2: under Analysis › Snowmaking the rows show what the tab locks (Snow depth, the snow guns and pipes).
-            foreach (string id in MapLayers.MapIds) Hud.SetLayer(id, _layers.IsShown(id));
+            // BB39 (snow pipes stuck on screen): the pipes show with a snowmaking tool in hand or the tab open whatever the
+            // row says, so then the row reads on and locked, and says why.
+            bool pipesHeld = _layers.SnowViewOn || SnowToolInHand;
+            foreach (string id in MapLayers.MapIds) Hud.SetLayer(id, _layers.IsShown(id) || id == MapLayers.SnowPipes && pipesHeld);
             foreach (string id in MapLayers.InfoIds) Hud.SetLayer(id, _layers.IsShown(id));
+            Hud.SetLayerHeld(MapLayers.SnowPipes, pipesHeld, _layers.SnowViewOn ? PipesHeldByTab : PipesHeldByTool);
+            Hud.SetLayerHeld(MapLayers.SnowGuns, _layers.SnowViewOn, GunsHeldByTab);
             Hud.SetLegend(_layers.InfoLayerId, _layers.ContoursOn);
             SetHudClock();
             UpdateLiftLive();

@@ -307,7 +307,9 @@ namespace MountainPlanner.UI.Tools
             for (int i = 0; i < options.Length; i++)
             {
                 int at = i;
-                var b = new Button(() => picked(at)) { name = $"toolwin-opt-{name}-{i}", text = options[i] };
+                // BB94 (gun picker menu stays on the old choice): the click lights its own choice first, so no tool can
+                // leave the old one lit; a tool that refuses the choice puts its own back with the setter.
+                var b = new Button(() => { Set(at); picked(at); }) { name = $"toolwin-opt-{name}-{i}", text = options[i] };
                 b.AddToClassList("mp-seg__opt");
                 if (i == 0 || grid && i % 3 == 0) b.AddToClassList("mp-seg__opt--first");
                 if (grid && i >= 3) b.AddToClassList("mp-seg__opt--row2");

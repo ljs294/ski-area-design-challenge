@@ -86,6 +86,40 @@ namespace MountainPlanner.Tests
         }
 
         [Test]
+        public void BB106_CoversAnswersAsTheBuiltFootprintDoes()
+        {
+            var paint = new Stroke(Ft(100), false, new[] { M(0, 0), M(40, -120), M(-30, -260) });
+            var hole = new Stroke(Ft(30), true, new[] { M(20, -100) });
+            var shape = TrailShape.FromStrokes(null, new[] { paint, hole });
+            var fp = Footprint(shape);
+            int on = 0, n = 0;
+            for (double y = 30; y >= -300; y -= 0.37)
+                for (double x = -90; x <= 100; x += 0.41)
+                {
+                    var p = M(x, y);
+                    bool want = fp.Contains(p);
+                    Assert.That(TrailFootprint.Covers(shape, Lattice, Site.OriginX, Site.OriginY, p), Is.EqualTo(want), $"({x:0.00}, {y:0.00})");
+                    if (want) on++;
+                    n++;
+                }
+            Assert.That(on, Is.GreaterThan(n / 10), "the sample crosses the trail, its island and its edges");
+            // A narrow cat track (8 ft) on a slant: nearly every sample is an edge cell.
+            var narrow = TrailShape.FromStrokes(null, new[] { new Stroke(Ft(8), false, new[] { M(-80, 20), M(60, -40), M(90, -250) }) });
+            var nfp = Footprint(narrow);
+            int non = 0;
+            for (double y = 30; y >= -260; y -= 0.23)
+                for (double x = -90; x <= 100; x += 0.29)
+                {
+                    var p = M(x, y);
+                    bool want = nfp.Contains(p);
+                    Assert.That(TrailFootprint.Covers(narrow, Lattice, Site.OriginX, Site.OriginY, p), Is.EqualTo(want), $"narrow ({x:0.00}, {y:0.00})");
+                    if (want) non++;
+                }
+            Assert.That(non, Is.GreaterThan(500), "the narrow track is sampled across");
+            Assert.That(TrailFootprint.Covers(TrailShape.Empty, Lattice, Site.OriginX, Site.OriginY, M(0, 0)), Is.False);
+        }
+
+        [Test]
         public void TR02_TheFootprintIsTheStrokesWithIslandsAndPatches()
         {
             var paint = new Stroke(Ft(100), false, new[] { M(0, 0), M(0, -200) });

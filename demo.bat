@@ -661,6 +661,9 @@ echo   Bug Bash 2, trails take turns for water: BB122 (rebuilds the game)
 echo    205 The tests (.NET), then the game on copies of all your saves: short of water, whole trails wait their turn
 echo        instead of guns dropping one by one; a gun waiting its turn isn't a problem; the Water line tool sizes
 echo        a line for its own guns; the tab says how many guns can run at once.
+echo   Bug Bash 2, snowmaking odds and ends: BB94, BB39, BB106 (rebuilds the game)
+echo    206 The game on copies of all your saves: the gun menu lights the gun you picked, the Snow pipes row
+echo        says why it can't switch off while a tool or the tab shows the pipes, and the first gun lands at once.
 echo   Task 4.38, the shaded Grooming map: BB134 Gate 1 (rebuilds the game; includes 199)
 echo    200 The tests, then the game on copies of all your saves: Analysis, Grooming shades each trail's whole area
 echo        in its colour; the Map menu switches to a Last groomed heat map; where trails cross or merge one owns the
@@ -890,6 +893,7 @@ if /i "%CHOICE%"=="194" goto bb2snowplace
 if /i "%CHOICE%"=="200" goto groomareas438
 if /i "%CHOICE%"=="204" goto bb137snowdraw
 if /i "%CHOICE%"=="205" goto bb122turns
+if /i "%CHOICE%"=="206" goto bb2minorsnow
 if /i "%CHOICE%"=="65c" goto styletilecaptures
 if /i "%CHOICE%"=="65b" goto styletilebench
 if /i "%CHOICE%"=="15" (
@@ -3920,6 +3924,34 @@ echo   7. A pump house's card with All Guns on: At once, "can run about N of M g
 pause
 start "" "%GAME%" -data "%BB122D%" -offline
 :bb122turnsend
+pause
+goto menu
+
+:bb2minorsnow
+rem Bug Bash 2 Minor batch (owner 2026-12-20): BB94 (gun picker menu stays on the old choice): a switch lights the
+rem choice clicked, in every tool; BB39 (snow pipes stuck on screen): while a snowmaking tool or Analysis, Snowmaking
+rem shows the pipes, the Snow pipes row reads on, greyed, and says why; BB106 (first gun placed pauses the game): the
+rem first click no longer builds every trail's footprint.
+chcp 65001 >nul
+echo.
+echo   The game (rebuilding it first, a few minutes).
+call :buildplayer
+if not exist "%GAME%" goto done
+set "MINORD=%LOCALAPPDATA%\SkiAreaDesignChallenge-demo"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\saves\copy-my-saves.ps1" -Demo "%MINORD%"
+set /p PICK=<"%MINORD%\pick.txt"
+if "%PICK%"=="none" echo   None of your saves can open here (no save, or its area left the library).
+if "%PICK%"=="none" goto bb2minorsnowend
+echo.
+echo   The game opens at the title with copies of your %PICK%. Your own saves stay untouched. Then try:
+echo   1. BB94: Snow gun tool. Click 10 ft, Fan, Fan tower in turn: the lit choice follows each click, and the
+echo      gun in hand matches it. New guns: Auto / On lights too. The booster's Pushes and the pond's Fills as well.
+echo   2. BB39: open the map layers (top right) with the Snow gun tool in hand: Snow pipes reads on, greyed, and
+echo      its tooltip says why. Put the tool away: the row is yours again. The same with Analysis, Snowmaking.
+echo   3. BB106: load the game and place one snow gun first thing: it lands with no pause.
+pause
+start "" "%GAME%" -data "%MINORD%" -offline
+:bb2minorsnowend
 pause
 goto menu
 

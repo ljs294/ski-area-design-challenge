@@ -25,6 +25,9 @@ namespace MountainPlanner.App
         SnowMap _snowViewMap;
         object _snowViewGround;
         const int ProfileStepMm = 10_000;
+        internal const string PipesHeldByTool = "Shown while a snowmaking tool is in hand. Put the tool away to switch the pipes off.";
+        internal const string PipesHeldByTab = "Shown while Analysis › Snowmaking is open. Close the tab to switch the pipes off.";
+        internal const string GunsHeldByTab = "Shown while Analysis › Snowmaking is open. Close the tab to switch the guns off.";
 
         void TickSnowView(Camera cam)
         {

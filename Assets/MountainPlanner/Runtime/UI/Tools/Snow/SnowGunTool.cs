@@ -97,7 +97,7 @@ namespace MountainPlanner.UI.Tools
             _moved = false;
             EndSweep();
             foreach (var o in new[] { "model", "mode", "new", "hydrant", "hgun" }) w.RemoveOption(o);
-            _setModel = w.AddSwitch("model", "Model", Models, (int)_model, i => { _model = (GunModel)i; Card(); },
+            _setModel = w.AddSwitch("model", "Model", Models, (int)_model, i => { _model = (GunModel)i; _setModel?.Invoke(i); Card(); },
                 "SLE stick guns throw farther the taller they stand (10, 20, 30 ft); the ground gun is a low sled for narrow trails");
             _setMode = w.AddSwitch("mode", "Do", Modes, _mode, SetMode);
             _setNew = w.AddSwitch("new", "New guns", NewModes, _newOverride == GunOverride.On ? 1 : 0, i => { _newOverride = i == 0 ? GunOverride.Auto : GunOverride.On; Card(); },

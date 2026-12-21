@@ -291,6 +291,12 @@ namespace MountainPlanner.Tests
             yield return Submit(hud);
             yield return Frames(10);
             Assert.That(hud.Q("layer-trees").ClassListContains("row--on"), Is.True);
+            // BB39 (snow pipes stuck on screen): a held row reads on, greyed, and says why; let go, it's the player's again.
+            var pipes = hud.Q<Button>("layer-" + MountainPlanner.Presentation.MapLayers.SnowPipes);
+            viewer.Hud.SetLayerHeld(MountainPlanner.Presentation.MapLayers.SnowPipes, true, "held by a tool");
+            Assert.That(pipes.ClassListContains("row--on") && !pipes.enabledSelf && pipes.tooltip == "held by a tool", Is.True, "the held row is on, locked, with its reason");
+            viewer.Hud.SetLayerHeld(MountainPlanner.Presentation.MapLayers.SnowPipes, false, null);
+            Assert.That(pipes.enabledSelf && string.IsNullOrEmpty(pipes.tooltip), Is.True, "let go, the row is clickable again");
             yield return Press(Key.Escape);   // lets go of the keyboard
             yield return Press(Key.Escape);   // closes the dropdown
             Assert.That(viewer.Hud.LayersOpen, Is.False, "Esc closes the dropdown");
