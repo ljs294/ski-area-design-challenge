@@ -137,8 +137,6 @@ namespace MountainPlanner.App
             return run != null && run.Stage == WorkStage.Built ? SnowmakingOn(doc, _sections, _netGeometry, run).Make : (bool?)null;
         }
 
-        readonly Dictionary<TrailId, (Trail trail, TrailFootprint fp)> _offTrailPicks = new Dictionary<TrailId, (Trail, TrailFootprint)>();
-
         /// <summary>
         /// SM-02 v5: the name of the built trail with Make snow off under a new gun's landing patch (its peak, along the aim), or
         /// null. The worker's own map (stencil overlap) decides once it's placed; this only picks the new gun's first setting.
@@ -149,16 +147,30 @@ namespace MountainPlanner.App
             if (doc == null || !(_edits?.Earthwork?.Site is EarthworkSite site)) return null;
             double reach = GunStencil.PeakShare * GunCatalog.Spec(model).ThrowFt * 304.8, a = aimCentideg / 100.0 * Math.PI / 180;
             var peak = new PointMm((int)Math.Round(at.X + Math.Sin(a) * reach), (int)Math.Round(at.Y + Math.Cos(a) * reach));
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            int built = 0;
+            string found = null;
             foreach (var t in doc.Trails)
             {
-                if (t.Stage != WorkStage.Built) continue;
-                if (!_offTrailPicks.TryGetValue(t.Id, out var e) || !ReferenceEquals(e.trail, t))
-                    _offTrailPicks[t.Id] = e = (t, TrailFootprint.Build(t.Shape, site.Lattice, site.OriginX, site.OriginY));
-                if (!e.fp.Contains(peak)) continue;
-                return SnowmakingOn(doc, _sections, _netGeometry, t).Make ? null : SnowTrailName(t.Id.Value) ?? t.Name;
+                if (t.Stage != WorkStage.Built || t.Shape == null) continue;
+                // BB106 (first gun placed pauses the game): the first click built every built trail's footprint (about
+                // 260 ms on a resort of 41 trails). Only a trail whose box holds the patch's peak (a cell of margin) can.
+                t.Shape.Bounds(out int x0, out int y0, out int x1, out int y1);
+                if (peak.X < x0 - 1000 || peak.X > x1 + 1000 || peak.Y < y0 - 1000 || peak.Y > y1 + 1000) continue;
+                // The one cell under the peak, not the trail's whole footprint (7 to 40 ms each on a large trail).
+                built++;
+                if (!TrailFootprint.Covers(t.Shape, site.Lattice, site.OriginX, site.OriginY, peak)) continue;
+                found = SnowmakingOn(doc, _sections, _netGeometry, t).Make ? null : SnowTrailName(t.Id.Value) ?? t.Name;
+                break;
             }
-            return null;
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            OffTrailBuilt += built;
+            if (ms >= 5) UnityEngine.Debug.Log($"[BB106] the off-trail check under a new gun took {ms:F1} ms ({built} trails under it)");
+            return found;
         }
+
+        /// <summary>BB106: trails whose box held a new gun's patch this session (each a one-cell test).</summary>
+        internal int OffTrailBuilt { get; private set; }
 
         /// <summary>
         /// The trail card's live line from the last face hour: its guns (summed over the trail's runs), how many of its Auto

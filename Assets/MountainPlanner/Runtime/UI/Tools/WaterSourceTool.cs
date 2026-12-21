@@ -92,7 +92,7 @@ namespace MountainPlanner.UI.Tools
 
         void Use(int i)
         {
-            if (!_lake.HasValue) return;
+            if (!_lake.HasValue) { _setUse?.Invoke(0); return; }   // BB94: nothing to use, nothing lit
             bool on = i == 1;
             if (on == On) { Card(); return; }
             var r = _ctx.Submit?.Invoke(new SetLakeSource(_ctx.History.Revision, _lake.Value.Id, on, _depthTenths), null);

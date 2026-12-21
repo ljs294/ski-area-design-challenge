@@ -104,6 +104,24 @@ namespace MountainPlanner.Domain.Design
         /// under its centre is. <paramref name="originX"/>, <paramref name="originY"/> place the design's local frame in the
         /// lattice's (the site's centre, TE5).
         /// </summary>
+        /// <summary>
+        /// BB106 (first gun placed pauses the game): whether a design point lies on the footprint <see cref="Build"/> would
+        /// make, without making it: the one 1 m cell under the point, by the same rule (its centre's 250 mm cell). The same
+        /// answer as <c>Build(...).Contains(p)</c>, for a few runs' cost instead of the whole box and its clearances.
+        /// </summary>
+        public static bool Covers(TrailShape shape, EditLattice lattice, double originX, double originY, PointMm p)
+        {
+            if (shape == null || shape.IsEmpty) return false;
+            lattice.CellAt(originX + p.XMetres, originY + p.YMetres, out int c, out int r);
+            const double PerMetre = 1000.0 / TrailMask.CellMm;
+            double ly = lattice.North - r - 0.5 - originY, lx = lattice.West + c + 0.5 - originX;
+            var runs = shape.Mask.Row((int)Math.Floor(ly * PerMetre + 0.5));
+            int fi = (int)Math.Floor(lx * PerMetre + 0.5);
+            for (int s = 0; s + 1 < runs.Count; s += 2)
+                if (fi >= runs[s] && fi < runs[s + 1]) return true;
+            return false;
+        }
+
         public static TrailFootprint Build(TrailShape shape, EditLattice lattice, double originX, double originY)
         {
             if (shape == null) throw new ArgumentNullException(nameof(shape));

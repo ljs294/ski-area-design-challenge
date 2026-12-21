@@ -76,7 +76,12 @@ namespace MountainPlanner.UI.Tools
         void PostInSession(SlopeBands.Band band)
         {
             var trail = _session?.Trail;
-            if (trail == null || _job != null || trail.Posted == band) return;
+            if (trail == null || _job != null || trail.Posted == band)
+            {
+                // BB94: a refused choice puts the sign that stands back.
+                _setSessionPosted?.Invoke(trail?.Posted is SlopeBands.Band p ? (int)p : -1);
+                return;
+            }
             Apply(TrailSectionsEdit.Post(_session.Working, 0, _session.Sections, trail, band), trail.Segments[0]);
         }
 

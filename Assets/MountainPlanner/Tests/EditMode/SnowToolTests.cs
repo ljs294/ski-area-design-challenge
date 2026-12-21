@@ -10,6 +10,7 @@ using MountainPlanner.UI.Tools;
 using MountainPlanner.World;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace MountainPlanner.Tests
 {
@@ -72,6 +73,7 @@ namespace MountainPlanner.Tests
         DesignHistory _design;
         ToolHost _host;
         bool _checkOn;
+        MountainPlanner.UI.Hud.HudWindow _win;
         /// <summary>The snow service the tools are given (null: none, as before BB132's test).</summary>
         SnowService _snow;
 
@@ -106,7 +108,7 @@ namespace MountainPlanner.Tests
                 // SM-02 v5: a trail with Make snow off east of x = 60 m (its guns' patches land east of the gun).
                 c.OffTrailUnderGun = (p, aim, model) => _offTrailEast && p.X > 60_000 ? "Gun Run" : null;
                 return c;
-            }, _ => { });
+            }, w => _win = w);
         }
 
         [TearDown]
@@ -375,6 +377,37 @@ namespace MountainPlanner.Tests
             // The route runs from the house eastward, so "away from the house" is along the route.
             Assert.That(pump.Forward, Is.True);
             Assert.That(pump.Pump, Is.EqualTo(PumpSpec.Booster));
+        }
+
+        /// <summary>A switch button's own click, as the player's (the window here has no panel to route a pointer).</summary>
+        static void Press(Button b) =>
+            typeof(Clickable).GetMethod("Invoke", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                null, new[] { typeof(EventBase) }, null).Invoke(b.clickable, new object[] { null });
+
+        static int Lit(VisualElement win, string option, int count)
+        {
+            int lit = -1, n = 0;
+            for (int i = 0; i < count; i++)
+                if (win.Q<Button>($"toolwin-opt-{option}-{i}").ClassListContains("mp-seg__opt--on")) { lit = i; n++; }
+            return n == 1 ? lit : -1 - n;
+        }
+
+        [Test]
+        public void BB94_AClickedChoiceIsTheOneLit()
+        {
+            Assert.That(_host.Choose(SnowGunTool.ToolId), Is.True);
+            Assert.That(Lit(_win, "model", 6), Is.EqualTo((int)GunModel.Stick20), "the tool opens on the 20 ft stick");
+            foreach (int pick in new[] { (int)GunModel.SuperLynx, (int)GunModel.Stick10, (int)GunModel.SuperLynxTower })
+            {
+                Press(_win.Q<Button>($"toolwin-opt-model-{pick}"));
+                Assert.That(Lit(_win, "model", 6), Is.EqualTo(pick), $"Model: the {pick} choice is lit, and only it");
+            }
+            Press(_win.Q<Button>("toolwin-opt-new-1"));
+            Assert.That(Lit(_win, "new", 2), Is.EqualTo(1), "New guns: On is lit");
+            // Another tool's switch, through the same window code: the booster's direction.
+            Assert.That(_host.Choose(InlinePumpTool.ToolId), Is.True);
+            Press(_win.Q<Button>("toolwin-opt-dir-1"));
+            Assert.That(Lit(_win, "dir", 2), Is.EqualTo(1), "Pushes: Towards it is lit");
         }
 
         [Test]

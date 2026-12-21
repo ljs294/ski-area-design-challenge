@@ -68,6 +68,24 @@ namespace MountainPlanner.UI
             if (_layerRows.TryGetValue(id, out var row)) row.EnableInClassList("row--on", on);
         }
 
+        readonly HashSet<string> _heldLayers = new HashSet<string>();
+
+        /// <summary>
+        /// BB39 (snow pipes stuck on screen; owner 2026-12-20: the row shows locked): a layer something else shows anyway
+        /// (a snowmaking tool in hand, Analysis › Snowmaking) reads on, greyed, with <paramref name="why"/> as its tooltip,
+        /// so a click can't seem to do nothing. Released, the row is the player's own switch again.
+        /// </summary>
+        public void SetLayerHeld(string id, bool held, string why)
+        {
+            if (!_layerRows.TryGetValue(id, out var row) || held == _heldLayers.Contains(id)) return;
+            if (held) _heldLayers.Add(id); else _heldLayers.Remove(id);
+            row.SetEnabled(!held && MapLayers.IsSwitchable(id));
+            row.tooltip = held ? why : null;
+            if (held) row.EnableInClassList("row--on", true);
+        }
+
+        public bool LayerHeld(string id) => _heldLayers.Contains(id);
+
         /// <summary>
         /// The legend card for the info layer that's on (a <see cref="MapLayers"/> id, or null for none), with the
         /// contours' line when they're on. Rebuilt only when either (or the units) changes; turning a layer on brings a
