@@ -10,16 +10,20 @@ namespace MountainPlanner.Presentation.Design
     public readonly struct MapLabelSpot
     {
         public readonly Vector3 At, From, To;
+        /// <summary>BB137 (snowmaking drawing is slow): metres from the camera (along its view) beyond which the name doesn't
+        /// show, so a set of hundreds (the hydrants) costs only its near names; 0: at any distance.</summary>
+        public readonly float MaxDistance;
 
-        public MapLabelSpot(Vector3 at, Vector3 from, Vector3 to)
+        public MapLabelSpot(Vector3 at, Vector3 from, Vector3 to, float maxDistance = 0)
         {
             At = at;
             From = from;
             To = to;
+            MaxDistance = maxDistance;
         }
 
-        /// <summary>An upright name standing on <paramref name="at"/>.</summary>
-        public static MapLabelSpot Upright(Vector3 at) => new MapLabelSpot(at, at, at);
+        /// <summary>An upright name standing on <paramref name="at"/> (shown within <paramref name="maxDistance"/> metres; 0: always).</summary>
+        public static MapLabelSpot Upright(Vector3 at, float maxDistance = 0) => new MapLabelSpot(at, at, at, maxDistance);
 
         /// <summary>Whether the name is set along a line.</summary>
         public bool Along => From != To;

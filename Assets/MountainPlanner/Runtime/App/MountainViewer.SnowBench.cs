@@ -212,6 +212,10 @@ namespace MountainPlanner.App
         /// <summary>A step this long is named (<c>-slowlogms</c> sets it).</summary>
         public static double NoteMs = 4;
         public static long Now => On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        /// <summary>BB137: when set, every lap's time is added up by its name (-snowmaplap's per-step costs).</summary>
+        public static System.Collections.Generic.Dictionary<string, double> Totals;
+        /// <summary>BB137 round 2: when set, this frame's laps by name (-snowmaplap reads and clears it each frame).</summary>
+        public static System.Collections.Generic.Dictionary<string, double> Frame;
 
         public static void Lap(ref long from, string what)
         {
@@ -219,6 +223,8 @@ namespace MountainPlanner.App
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             double ms = (now - from) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             from = now;
+            if (Totals != null) { Totals.TryGetValue(what, out double t); Totals[what] = t + ms; }   // BB137: -snowmaplap's per-step sums
+            if (Frame != null) { Frame.TryGetValue(what, out double t); Frame[what] = t + ms; }
             if (ms >= NoteMs) Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture, "[Slow] frame {0}: {1} {2:F1} ms", Time.frameCount, what, ms));
         }
     }

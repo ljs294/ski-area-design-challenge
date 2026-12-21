@@ -71,5 +71,81 @@ namespace MountainPlanner.Tests
                 Object.DestroyImmediate(rt);
             }
         }
+
+        static (LandmarkLabelOverlay Overlay, LabelPlacement Placement) Names(LabelPlacement placement = null)
+        {
+            var root = new UnityEngine.UIElements.VisualElement();
+            var layer = new UnityEngine.UIElements.VisualElement();
+            root.Add(layer);
+            return (new LandmarkLabelOverlay(layer, placement), placement);
+        }
+
+        [Test]
+        public void BB137_ANearOnlyNameFarFromTheCameraCostsNoGroundTest()
+        {
+            // BB137 (snowmaking drawing is slow), owner 2026-12-20: hydrant and junction names show only near the camera. A
+            // far one is dropped before its ground test, so hundreds of far hydrants cost a projection each; a name with no
+            // limit shows at any distance.
+            var (overlay, _) = Names();
+            var eye = new Vector3(-1800, 1100, 0);
+            overlay.SetLabels(new[]
+            {
+                ("Near hydrant", new[] { Presentation.Design.MapLabelSpot.Upright(new Vector3(-1500, 1002, 0), 600) }),
+                ("Far hydrant", new[] { Presentation.Design.MapLabelSpot.Upright(new Vector3(-900, 1002, 0), 600) }),
+                ("Far pump", new[] { Presentation.Design.MapLabelSpot.Upright(new Vector3(-850, 1002, 0)) }),
+            });
+            var rt = new RenderTexture(640, 480, 16);
+            var go = new GameObject("Label test camera");
+            try
+            {
+                var camera = go.AddComponent<Camera>();
+                camera.targetTexture = rt;
+                go.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(Vector3.right));
+                for (int f = 0; f < 8; f++) overlay.Update(camera, new Counting(), true);
+                Assert.That(overlay.SightChecks, Is.EqualTo(2), "the near hydrant and the pump; the far hydrant never");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(rt);
+            }
+        }
+
+        [Test]
+        public void BB137_AStillCameraPlacesNoNamesOnceTheyHaveSettled()
+        {
+            // BB137: with the camera, the screen and every name unchanged, placement stops after SettleFrames (every name's
+            // staggered ground test caught up first); a move or a changed name places them all again.
+            var (overlay, placement) = Names(new LabelPlacement());
+            overlay.SetLandmarks(new[] { ("Near", new Vector3(-400, 1002, 100)) });
+            var rt = new RenderTexture(640, 480, 16);
+            var go = new GameObject("Label test camera");
+            try
+            {
+                var camera = go.AddComponent<Camera>();
+                camera.targetTexture = rt;
+                go.transform.SetPositionAndRotation(new Vector3(-800, 1100, 0), Quaternion.LookRotation(Vector3.right));
+                var ground = new Counting();
+                void Frames(int n) { for (int f = 0; f < n; f++) { overlay.Update(camera, ground, true); placement.Place(); } }
+                Frames(LabelPlacement.SettleFrames + 1);
+                Assert.That(placement.Skipped, Is.EqualTo(0), "settling: placed every frame");
+                Frames(30);
+                Assert.That(placement.Skipped, Is.EqualTo(30), "settled: nothing placed");
+                go.transform.position += new Vector3(0, 0, 5);
+                Frames(1);
+                Assert.That(placement.Skipped, Is.EqualTo(30), "a moved camera places again");
+                Frames(LabelPlacement.SettleFrames + 5);
+                int skipped = placement.Skipped;
+                Assert.That(skipped, Is.GreaterThan(30));
+                overlay.SetText(0, "Renamed");
+                Frames(1);
+                Assert.That(placement.Skipped, Is.EqualTo(skipped), "a changed name places again");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(rt);
+            }
+        }
     }
 }

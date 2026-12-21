@@ -64,7 +64,10 @@ namespace MountainPlanner.App
         {
             if (_resort == null) return false;
             var root = _resort.Root.transform;
-            return UI.LabelSight.Hidden(root.InverseTransformPoint(eye), root.InverseTransformPoint(at), _resort.Surface);
+            long from = UI.LabelSight.Ticks;
+            bool hidden = UI.LabelSight.Hidden(root.InverseTransformPoint(eye), root.InverseTransformPoint(at), _resort.Surface);
+            _snowSightTicks += UI.LabelSight.Ticks - from;
+            return hidden;
         }
 
         void BuildSnowIcons(DesignDocument doc, SnowSolution sol, SimGunFigures figures)

@@ -42,6 +42,28 @@ namespace MountainPlanner.Tests
             Assert.IsTrue(LabelPlacement.Free(new List<LabelBox>(), new LabelBox(Vector2.zero, Name, 0)));
         }
 
+        /// <summary>
+        /// BB137 (snowmaking drawing is slow): the placed names are filed by screen cell; the grid's answer is the plain
+        /// list's, for names across cell edges, slanted, far apart and at negative screen points, in a random field.
+        /// </summary>
+        [Test]
+        public void BB137_TheNameGridAnswersAsTheWholeListDoes()
+        {
+            var placement = new LabelPlacement();
+            placement.Place();
+            var taken = new List<LabelBox>();
+            uint seed = 12345;
+            float Next(float range) { seed = seed * 1664525 + 1013904223; return (seed >> 8) / (float)(1 << 24) * range; }
+            for (int i = 0; i < 400; i++)
+            {
+                var box = new LabelBox(new Vector2(Next(2400) - 300, Next(1400) - 200), new Vector2(10 + Next(110), 10), Next(180) - 90);
+                bool free = LabelPlacement.Free(taken, box);
+                Assert.That(placement.Free(box), Is.EqualTo(free), $"name {i}");
+                if (free || i % 3 == 0) { taken.Add(box); placement.Take(box); }
+            }
+            Assert.That(taken.Count, Is.GreaterThan(100));
+        }
+
         [Test]
         public void NT7_NamesReadLeftToRight()
         {

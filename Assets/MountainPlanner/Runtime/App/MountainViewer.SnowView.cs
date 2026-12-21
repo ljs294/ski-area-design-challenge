@@ -169,12 +169,19 @@ namespace MountainPlanner.App
                 {
                     if (n.Kind != kind) continue;
                     if (kind == SnowNodeKind.Junction && !n.IsTap && ends.TryGetValue(n.Id, out int meet) && meet == 2) continue;   // a bend
-                    _snowLabelSpots.Add((With(MountainPlanner.UI.Tools.SnowSnap.Label(net, n), n.Id), new[] { MapLabelSpot.Upright(Up(n.At, 3)) }));
+                    // BB137 (snowmaking drawing is slow): hydrant and junction names only near the camera (owner, 2026-12-20);
+                    // pumps, houses and lines at any distance.
+                    float near = kind == SnowNodeKind.Pump ? 0 : SnowNearNameMetres;
+                    _snowLabelSpots.Add((With(MountainPlanner.UI.Tools.SnowSnap.Label(net, n), n.Id), new[] { MapLabelSpot.Upright(Up(n.At, 3), near) }));
                 }
             _snowLabels ??= new LandmarkLabelOverlay(Hud.ContourLabelLayer, _labelPlacement, LabelPlacement.Snowmaking,
-                                                     nudges: new[] { Vector2.zero, new Vector2(0, -18), new Vector2(0, 18) });
+                                                     nudges: new[] { Vector2.zero, new Vector2(0, -18), new Vector2(0, 18) },
+                                                     sightEvery: 12);   // BB137: hundreds of names; a third of the ground tests
             _snowLabels.SetLabels(_snowLabelSpots);
         }
+
+        /// <summary>BB137: how near the camera (metres along its view) a hydrant's or a junction's name shows.</summary>
+        internal const float SnowNearNameMetres = 600;
 
         readonly List<double> _profileAt = new List<double>();
 
@@ -186,8 +193,14 @@ namespace MountainPlanner.App
             var s = _resort.Surface;
             float top = World.TerrainSurfaces.SurfaceAt(s, at.x, at.z);
             at.y = (float.IsNaN(top) ? at.y : Mathf.Max(at.y, top)) + 3f;
-            return UI.LabelSight.Hidden(_resort.Root.transform.InverseTransformPoint(eye), at, s);
+            long from = UI.LabelSight.Ticks;
+            bool hidden = UI.LabelSight.Hidden(_resort.Root.transform.InverseTransformPoint(eye), at, s);
+            _snowSightTicks += UI.LabelSight.Ticks - from;   // BB137 round 2: the lap's split (zero unless timing)
+            return hidden;
         }
+
+        /// <summary>BB137 round 2: Stopwatch ticks the pipes' and pins' ground tests took while LabelSight was timing.</summary>
+        long _snowSightTicks;
 
         /// <summary>BB104: a pipe's line as last laid on the ground: its sample spots along the route and their points.</summary>
         sealed class SnowPipeLine

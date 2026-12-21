@@ -19,8 +19,8 @@ namespace MountainPlanner.Presentation.Snowmaking
     /// </para>
     /// <para>
     /// One mesh, coloured per vertex, its widths in screen pixels (SnowFlowLine, the Network view's shader with the maps'
-    /// patterns, drawn over the ground and through the snow on it): rebuilt only when the camera moves or the network changes, into pooled lists (nothing
-    /// allocated per frame).
+    /// patterns, drawn over the ground and through the snow on it): laid out only when the network or its look changes, into
+    /// pooled lists; the shader keeps every size in pixels as the camera moves (BB137).
     /// </para>
     /// <para>
     /// Hidden behind the ground (task 4.16 commit 3, owner 2026-12-06), as the guns' pins and the map's names are and never
@@ -34,7 +34,7 @@ namespace MountainPlanner.Presentation.Snowmaking
         /// <summary>BB123 part 2: NetworkLine's rules plus the maps' patterns (arrows, hatching, dashes) worked out in the shader.</summary>
         public const string ShaderResource = "MountainPlannerDesign/SnowFlowLine";
         /// <summary>Sight tests a frame, and the most points tested along one pipe (the rest take the nearest one's answer).</summary>
-        public const int SightsAFrame = 64, SitesAPipe = 12;
+        public const int SightsAFrame = 32, SitesAPipe = 12;   // BB137: 32 a frame (from 64), a round in under half a second
 
         public enum MarkKind : byte { Hydrant, Junction, Pump, House, Intake, Outlet, Gun, OneWay }
 
@@ -87,13 +87,14 @@ namespace MountainPlanner.Presentation.Snowmaking
         readonly HashSet<ulong> _path = new HashSet<ulong>();
 
         readonly GameObject _root;
-        readonly Mesh _mesh;
-        readonly Material _material;
-        readonly List<Vector3> _vertices = new List<Vector3>(16384);
-        readonly List<Color32> _colours = new List<Color32>(16384);
-        readonly List<int> _triangles = new List<int>(32768);
-        // Per vertex (BB123 part 2): along the line in screen pixels, side -1..1, half width in pixels, pattern (the shader's).
-        readonly List<Vector4> _track = new List<Vector4>(16384);
+        readonly Mesh _mesh, _litMesh;
+        readonly Material _material, _litMaterial;
+        bool _litDirty = true;
+        List<Vector3> _vertices = new List<Vector3>(16384);
+        List<Color32> _colours = new List<Color32>(16384);
+        List<int> _triangles = new List<int>(32768);
+        // Per vertex (BB123 part 2, BB137): along the line in metres, side -1..1, half width in pixels, pattern (the shader's).
+        List<Vector4> _track = new List<Vector4>(16384);
         const float Arrows = 1, Hatch = 2, Dashes = 3;
         readonly HashSet<ulong> _lit = new HashSet<ulong>();
 
@@ -125,6 +126,18 @@ namespace MountainPlanner.Presentation.Snowmaking
             r.sharedMaterial = _material;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
+            // BB137 round 2: the lit parts' mesh, a child drawn one queue step before the network (a glow under the lines).
+            _litMesh = new Mesh { name = "Snowmaking network, lit parts" };
+            _litMesh.MarkDynamic();
+            _litMaterial = new Material(_material) { name = "Snowmaking network, lit parts" };
+            _litMaterial.renderQueue = _material.renderQueue - 1;
+            var lit = new GameObject(name + " (lit)");
+            lit.transform.SetParent(_root.transform, false);
+            lit.AddComponent<MeshFilter>().sharedMesh = _litMesh;
+            var lr = lit.AddComponent<MeshRenderer>();
+            lr.sharedMaterial = _litMaterial;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
             _root.SetActive(false);
         }
 
@@ -139,7 +152,7 @@ namespace MountainPlanner.Presentation.Snowmaking
             {
                 if (_occlude == value) return;
                 _occlude = value;
-                _dirty = true;
+                _seenDirty = true;
                 _lookAgain = true;
             }
         }
@@ -233,6 +246,20 @@ namespace MountainPlanner.Presentation.Snowmaking
             _marks = marks ?? Array.Empty<Mark>();
             _dirty = true;
             Sites();
+            _seenDirty = true;
+            // BB137: where the patterns' scale is measured (RefPx) when the camera looks above the horizon.
+            var sum = Vector3.zero;
+            int count = 0;
+            foreach (var p in _pipes) if (p.Points != null) foreach (var v in p.Points) { sum += v; count++; }
+            foreach (var m in _marks) { sum += m.At; count++; }
+            _focusFallback = count > 0 ? sum / count : Vector3.zero;
+            // An even sample of the pipes' points for the patterns' scale (RefPx).
+            _scaleCount = 0;
+            int stride = Mathf.Max(1, (count + ScaleSamples - 1) / ScaleSamples), at = 0;
+            foreach (var p in _pipes)
+                if (p.Points != null)
+                    foreach (var v in p.Points)
+                        if (at++ % stride == 0 && _scaleCount < ScaleSamples) _scaleSample[_scaleCount++] = v;
         }
 
         /// <summary>Lays out the sight tests' sites for a new network: up to <see cref="SitesAPipe"/> evenly along each pipe
@@ -318,25 +345,18 @@ namespace MountainPlanner.Presentation.Snowmaking
             return changed;
         }
 
-        /// <summary>Whether the ground hides a pipe's point: its nearest tested site's answer.</summary>
-        bool Unseen(int pipe, int point)
-        {
-            int sites = _pipeSites[pipe], last = _pipes[pipe].Points.Length - 1;
-            if (sites == 0) return false;
-            int k = sites < 2 || last < 1 ? 0 : (point * (sites - 1) + last / 2) / last;
-            return _unseen[_pipeSite[pipe] + k];
-        }
-
         /// <summary>Lights pieces by id (a card's subject, a problem's "Show me"); empty for none.</summary>
         public void Light(IReadOnlyList<Domain.Design.SnowId> ids, bool going = false)
         {
             _litInk = going ? Going : Lit;   // going: red, what a removal takes (Bug Bash 2 BB105)
             _lit.Clear();
             if (ids != null) foreach (var id in ids) _lit.Add(id.Value);
-            _dirty = true;
+            _litDirty = true;   // BB137 round 2: only the lit parts' small mesh
         }
 
-        /// <summary>Each frame: rebuilds the mesh when the camera moved or anything changed.</summary>
+        /// <summary>Each frame: lays the mesh out again only when the network or its look changed (BB137: never for a camera
+        /// move; the shader keeps the sizes in pixels), tests a few sites against the ground, and tells the shader the
+        /// patterns' scale.</summary>
         public void Follow(Camera camera)
         {
             if (!_visible || camera == null) return;
@@ -345,33 +365,120 @@ namespace MountainPlanner.Presentation.Snowmaking
             // The camera moved (or the ground's hiding was switched): every site again. A new network alone tests its new sites.
             if (moved || _lookAgain) { _sightLeft = _sites.Length; _fresh.Clear(); }
             _lookAgain = false;
-            if (Look(t.position)) _dirty = true;
-            if (!_dirty && !moved) return;
-            _dirty = false;
-            _lastEye = t.position;
-            _lastTurn = t.rotation;
-            _lastFov = camera.fieldOfView;
-            _lastHeight = camera.pixelHeight;
-            Build(camera);
+            if (Look(t.position)) _seenDirty = true;
+            if (moved)
+            {
+                _lastEye = t.position;
+                _lastTurn = t.rotation;
+                _lastFov = camera.fieldOfView;
+                _lastHeight = camera.pixelHeight;
+                RefPxNow = RefPx(camera);
+                _material.SetFloat(RefPxId, RefPxNow);
+                _litMaterial.SetFloat(RefPxId, RefPxNow);
+            }
+            if (_dirty) { _dirty = false; Build(); }
+            if (_litDirty) { _litDirty = false; BuildLit(); }
+            if (_seenDirty) { _seenDirty = false; WriteSeen(); }
+        }
+
+        /// <summary>The patterns' scale last set: metres a pixel where the camera looks (tests).</summary>
+        public float RefPxNow { get; private set; }
+
+        static readonly int RefPxId = Shader.PropertyToID("_RefPx"), SeenId = Shader.PropertyToID("_Seen");
+        const int SeenWidth = 1024;
+        Texture2D _seen;
+        byte[] _seenBytes = Array.Empty<byte>();
+        bool _seenDirty = true;
+        Vector3 _focusFallback;
+
+        /// <summary>Metres a pixel at the network as the camera sees it: at the middle distance of the pipe points in view
+        /// (a fixed sample of them), the one scale the patterns' spacing (chevrons, dashes) is measured in each frame. Near
+        /// pipes show their chevrons a little wider apart and far ones closer, as perspective does.</summary>
+        float RefPx(Camera camera)
+        {
+            var t = camera.transform;
+            float tanY = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad), tanX = tanY * camera.aspect;
+            float perPixel = 2 * tanY / Mathf.Max(1, camera.pixelHeight);
+            // The network's points are the resort's (local to the view): the eye in the same frame.
+            var local = _root.transform;
+            var eye = local.InverseTransformPoint(t.position);
+            var f = local.InverseTransformDirection(t.forward);
+            var r = local.InverseTransformDirection(t.right);
+            var u = local.InverseTransformDirection(t.up);
+            int n = 0;
+            for (int k = 0; k < _scaleCount; k++)
+            {
+                var v = _scaleSample[k] - eye;
+                float z = Vector3.Dot(v, f);
+                if (z <= 1 || Mathf.Abs(Vector3.Dot(v, r)) > z * tanX || Mathf.Abs(Vector3.Dot(v, u)) > z * tanY) continue;
+                _scaleDistance[n++] = v.magnitude;
+            }
+            float d;
+            if (n > 0)
+            {
+                Array.Sort(_scaleDistance, 0, n);
+                d = _scaleDistance[n / 2];
+            }
+            else d = Vector3.Distance(eye, _focusFallback);
+            return Mathf.Max(1e-4f, perPixel * Mathf.Max(1, d));
+        }
+
+        const int ScaleSamples = 256;
+        readonly Vector3[] _scaleSample = new Vector3[ScaleSamples];
+        readonly float[] _scaleDistance = new float[ScaleSamples];
+        int _scaleCount;
+
+        /// <summary>The sight answers into the shader's texture: 255 seen, 0 behind the ground (one texel a site).</summary>
+        void WriteSeen()
+        {
+            int n = Mathf.Max(1, _unseen.Length), rows = (n + SeenWidth - 1) / SeenWidth;
+            if (_seen == null || _seen.height != rows)
+            {
+                Gone(_seen);
+                _seen = new Texture2D(SeenWidth, rows, TextureFormat.R8, false, true) { name = "Snowmaking sight", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                _material.SetTexture(SeenId, _seen);
+                _litMaterial.SetTexture(SeenId, _seen);
+                _seenBytes = new byte[SeenWidth * rows];
+            }
+            for (int i = 0; i < _seenBytes.Length; i++) _seenBytes[i] = (byte)(i < _unseen.Length && _unseen[i] ? 0 : 255);
+            _seen.SetPixelData(_seenBytes, 0);
+            _seen.Apply(false);
         }
 
         // ---------- building ----------
+        // BB137 (snowmaking drawing is slow): the mesh is laid out once per change, never per camera move. Each vertex keeps
+        // its anchor on the ground and how the shader moves it to keep a size in screen pixels: a line's end (the other end
+        // and a side), a mark's corner facing the camera, or a shape lying on the ground; and the sight-test site whose
+        // answer hides it (a small texture the shader reads, written only when an answer changes). Before, the whole mesh
+        // was laid out again on the main thread every frame the camera moved: 8 ms a frame on a resort with 277 guns.
 
-        float _perPixel;
-        Vector3 _eye, _right, _up;
+        const float KindFixed = 0, KindLine = 1, KindFacing = 2, KindGround = 3;
+        const float HoseDashes = 4, PatchDashes = 5;
+        List<Vector4> _shape = new List<Vector4>(16384);
+        List<Vector4> _how = new List<Vector4>(16384);
+        // BB137 round 2: the lit parts (the hovered or carded pipe's glow, a lit mark's disc) are their own small mesh, drawn
+        // just under the network, so lighting a part under the pointer lays out a few dozen vertices, not the whole network
+        // (the slow frames of the Snow pipes row were the network laid out again as the hover moved).
+        List<Vector3> _litVertices = new List<Vector3>(256);
+        List<Color32> _litColours = new List<Color32>(256);
+        List<int> _litTriangles = new List<int>(512);
+        List<Vector4> _litTrack = new List<Vector4>(256), _litShape = new List<Vector4>(256), _litHow = new List<Vector4>(256);
+        /// <summary>Lit-part layouts so far (tests: lighting a part lays out only the lit mesh).</summary>
+        public int LitBuilds { get; private set; }
+        /// <summary>Vertices in the lit parts' mesh (tests).</summary>
+        public int LitVertexCount { get; private set; }
+        /// <summary>Mesh layouts so far (tests: a camera move lays nothing out).</summary>
+        public int Builds { get; private set; }
 
-        float Px(Vector3 at) => _perPixel * Vector3.Distance(_eye, at);
-
-        void Build(Camera camera)
+        void Build()
         {
+            Builds++;
             _vertices.Clear();
             _colours.Clear();
             _triangles.Clear();
             _track.Clear();
-            _perPixel = 2 * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, camera.pixelHeight);
-            _eye = camera.transform.position;
-            _right = camera.transform.right;
-            _up = camera.transform.up;
+            _shape.Clear();
+            _how.Clear();
 
             // The guns' patches under everything (BB123 part 2), then the hoses (dashed, thin), then the pipes: a glow when lit,
             // a dark edge, then the water.
@@ -379,10 +486,9 @@ namespace MountainPlanner.Presentation.Snowmaking
             for (int i = 0; i < _marks.Length; i++)
             {
                 var m = _marks[i];
-                if (m.Kind == MarkKind.Gun && m.Hooked && !_unseen[_markSite + i]) Dashed(m.Hydrant, m.At, 1.6f, Grey(White, 0.85f), 4, 3);
+                if (m.Kind == MarkKind.Gun && m.Hooked) Dashed(m.Hydrant, m.At, 1.6f, Grey(White, 0.85f), HoseDashes, _markSite + i);
             }
-            for (int i = 0; i < _pipes.Length; i++)
-                if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2 && _lit.Contains(_pipes[i].Id)) Line(i, Width(_pipes[i]) + 12, _litInk, false);
+            _litDirty = true;   // the lit parts follow the network's shape (widths, the map, the marks)
             for (int i = 0; i < _pipes.Length; i++)
                 if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2 && _path.Contains(_pipes[i].Id)) Line(i, Width(_pipes[i]) + 8, White, false);
             for (int i = 0; i < _pipes.Length; i++)
@@ -393,39 +499,38 @@ namespace MountainPlanner.Presentation.Snowmaking
             for (int i = 0; i < _marks.Length; i++)
             {
                 var m = _marks[i];
-                if (_unseen[_markSite + i]) continue;   // behind the ground
-                if (_lit.Contains(m.Id)) DiscRaw(m.At, 13, C(_litInk), 20);
+                int site = _markSite + i;   // behind the ground: the shader hides it
                 switch (m.Kind)
                 {
                     case MarkKind.Hydrant:
-                        DiscRaw(m.At, 3.4f, C(Edge), 10);
-                        DiscRaw(m.At, 2.4f, C(Grey(White, 1)), 10);
+                        DiscRaw(m.At, 3.4f, C(Edge), 10, site);
+                        DiscRaw(m.At, 2.4f, C(Grey(White, 1)), 10, site);
                         break;
                     case MarkKind.Junction:
-                        Ring(m.At, 4.2f, 2.2f, Edge);
-                        Ring(m.At, 4.2f, 1.3f, Grey(White, 1));
+                        Ring(m.At, 4.2f, 2.2f, Edge, site);
+                        Ring(m.At, 4.2f, 1.3f, Grey(White, 1), site);
                         break;
                     case MarkKind.Intake:
                     case MarkKind.Outlet:
-                        DiscRaw(m.At, 6.5f, C(Edge), 16);
-                        Ring(m.At, 4.6f, 1.8f, Grey(Water, 1));
-                        if (m.Kind == MarkKind.Outlet) DiscRaw(m.At, 2.2f, C(Grey(Water, 1)), 10);
+                        DiscRaw(m.At, 6.5f, C(Edge), 16, site);
+                        Ring(m.At, 4.6f, 1.8f, Grey(Water, 1), site);
+                        if (m.Kind == MarkKind.Outlet) DiscRaw(m.At, 2.2f, C(Grey(Water, 1)), 10, site);
                         break;
                     case MarkKind.Pump:
-                        DiscRaw(m.At, 8, C(Edge), 18);
-                        DiscRaw(m.At, 6.6f, C(Grey(White, 1)), 18);
-                        Arrow(m.At, m.Dir, 5.2f, Ink);
+                        DiscRaw(m.At, 8, C(Edge), 18, site);
+                        DiscRaw(m.At, 6.6f, C(Grey(White, 1)), 18, site);
+                        Arrow(m.At, m.Dir, 5.2f, Ink, site);
                         break;
                     case MarkKind.OneWay:
                         // BB131 (HY-06 v3): a booster's one-way valve, smaller than a pump: the way the water may go.
-                        DiscRaw(m.At, 7.2f, C(Edge), 16);
-                        DiscRaw(m.At, 6, C(Grey(White, 1)), 16);
-                        Arrow(m.At, m.Dir, 4.8f, Ink);
+                        DiscRaw(m.At, 7.2f, C(Edge), 16, site);
+                        DiscRaw(m.At, 6, C(Grey(White, 1)), 16, site);
+                        Arrow(m.At, m.Dir, 4.8f, Ink, site);
                         break;
                     case MarkKind.House:
-                        Square(m.At, m.Dir, 9.5f, Edge);
-                        Square(m.At, m.Dir, 8, Grey(White, 1));
-                        Square(m.At, m.Dir, 5.6f, Ink);
+                        Square(m.At, m.Dir, 9.5f, Edge, site);
+                        Square(m.At, m.Dir, 8, Grey(White, 1), site);
+                        Square(m.At, m.Dir, 5.6f, Ink, site);
                         break;
                     case MarkKind.Gun:
                         break;   // task 4.16 commit 3: the gun's status pin marks it (SnowGunIconsView); only its hose here
@@ -434,17 +539,86 @@ namespace MountainPlanner.Presentation.Snowmaking
 
             if (_spotOn)
             {
-                Ring(_spot, 8.5f, 4.4f, Edge);
-                Ring(_spot, 8.5f, 2.2f, White);
+                Ring(_spot, 8.5f, 4.4f, Edge, -1);
+                Ring(_spot, 8.5f, 2.2f, White, -1);
             }
 
-            _mesh.Clear();
-            _mesh.SetVertices(_vertices);
-            _mesh.SetColors(_colours);
-            while (_track.Count < _vertices.Count) _track.Add(Vector4.zero);
-            _mesh.SetUVs(0, _track);
-            _mesh.SetTriangles(_triangles, 0, false);
-            _mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
+            Upload(_mesh);
+        }
+
+        void Upload(Mesh mesh)
+        {
+            mesh.Clear();
+            mesh.SetVertices(_vertices);
+            mesh.SetColors(_colours);
+            mesh.SetUVs(0, _track);
+            mesh.SetUVs(1, _shape);
+            mesh.SetUVs(2, _how);
+            mesh.SetTriangles(_triangles, 0, false);
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
+        }
+
+        /// <summary>BB137 round 2: the lit parts alone into their own mesh: each lit pipe's glow, then each lit mark's disc.</summary>
+        void BuildLit()
+        {
+            LitBuilds++;
+            Swap();
+            try
+            {
+                _vertices.Clear();
+                _colours.Clear();
+                _triangles.Clear();
+                _track.Clear();
+                _shape.Clear();
+                _how.Clear();
+                if (_lit.Count > 0)
+                {
+                    for (int i = 0; i < _pipes.Length; i++)
+                        if (_pipes[i].Points != null && _pipes[i].Points.Length >= 2 && _lit.Contains(_pipes[i].Id)) Line(i, Width(_pipes[i]) + 12, _litInk, false);
+                    for (int i = 0; i < _marks.Length; i++)
+                        if (_lit.Contains(_marks[i].Id)) DiscRaw(_marks[i].At, 13, C(_litInk), 20, _markSite + i);
+                }
+                LitVertexCount = _vertices.Count;
+                Upload(_litMesh);
+            }
+            finally { Swap(); }
+        }
+
+        // The builders write to the six lists; the lit mesh's are swapped in while it's built.
+        void Swap()
+        {
+            (_vertices, _litVertices) = (_litVertices, _vertices);
+            (_colours, _litColours) = (_litColours, _colours);
+            (_triangles, _litTriangles) = (_litTriangles, _triangles);
+            (_track, _litTrack) = (_litTrack, _track);
+            (_shape, _litShape) = (_litShape, _shape);
+            (_how, _litHow) = (_litHow, _how);
+        }
+
+        /// <summary>One vertex: its anchor, colour, pattern track (along in metres, side, half width px, pattern), its shape
+        /// (a line's other end and side; a corner's offset in pixels) and how the shader places it (kind, site, half width px).</summary>
+        void V(Vector3 at, Color32 c, Vector4 shape, float kind, int site, float halfPx, Vector4 track = default)
+        {
+            _vertices.Add(at);
+            _colours.Add(c);
+            _track.Add(track);
+            _shape.Add(shape);
+            _how.Add(new Vector4(kind, site, halfPx, 0));
+        }
+
+        /// <summary>The vertices drawn now: those whose site the ground doesn't hide (tests; the shader decides in the game).</summary>
+        public int VisibleVertexCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _how.Count; i++)
+                {
+                    int s = (int)_how[i].y;
+                    if (s < 0 || s >= _unseen.Length || !_unseen[s]) n++;
+                }
+                return n;
+            }
         }
 
         // Wider while a map is on: the colour is the reading, so it needs the pixels (and the width still says the pipe's size).
@@ -465,6 +639,15 @@ namespace MountainPlanner.Presentation.Snowmaking
             return c;
         }
 
+        /// <summary>The sight-test site nearest a pipe's point (its answer hides the point).</summary>
+        int SiteOf(int pipe, int point)
+        {
+            int sites = _pipeSites[pipe], last = _pipes[pipe].Points.Length - 1;
+            if (sites == 0) return -1;
+            int k = sites < 2 || last < 1 ? 0 : (point * (sites - 1) + last / 2) / last;
+            return _pipeSite[pipe] + k;
+        }
+
         /// <summary>A pipe as a screen-width line, its own colour or (<paramref name="byMap"/>) each point's colour on the map that
         /// is on, with the map's pattern (arrows the way the water flows, hatching over the pipe limit, dashes where no water
         /// reaches); nothing where the ground hides it, fading out over the stretch from a seen point to a hidden one.</summary>
@@ -473,8 +656,6 @@ namespace MountainPlanner.Presentation.Snowmaking
             var p = _pipes[pipe];
             var pts = p.Points;
             var values = _map == SnowMap.Pressure ? p.Psi : _map == SnowMap.Flow ? p.Gpm : _map == SnowMap.Friction ? p.Loss : null;
-            // BB104: each colour is worked out once (one for the line, or one a point on the map), not three times a
-            // stretch: this is built again every frame the camera moves and on every edit.
             bool each = byMap && values != null;
             // BB123: with a card's path lit, the lines off it fade back.
             float back = _path.Count > 0 && !_path.Contains(p.Id) ? OffPath : 1f;
@@ -497,25 +678,17 @@ namespace MountainPlanner.Presentation.Snowmaking
             j.a = (byte)(C(colour).a * back);
             for (int i = 0; i < pts.Length; i++)
             {
-                if (Unseen(pipe, i)) continue;
                 bool hatched = each && _map == SnowMap.Pressure && SnowMapColours.Band(values[i]) == PressureBand.Over;
                 bool none = each && float.IsNaN(values[i]);
                 if (none) continue;   // a dashed line has no round joints
-                PadTrack();
-                DiscRaw(pts[i], widthPx * 0.5f, each ? _pointColours[i] : byMap ? flat : j, 8);
-                if (hatched) for (int k = _track.Count; k < _vertices.Count; k++) _track.Add(new Vector4(0, 0, 0, Hatch));
+                DiscRaw(pts[i], widthPx * 0.5f, each ? _pointColours[i] : byMap ? flat : j, 8, SiteOf(pipe, i), hatched ? Hatch : 0);
             }
-            float along = 0;
+            float along = 0;   // metres; the shader turns it into pixels for the patterns
             for (int i = 0; i + 1 < pts.Length; i++)
             {
-                float px = Px((pts[i] + pts[i + 1]) * 0.5f);
-                float run = px > 0 ? Vector3.Distance(pts[i], pts[i + 1]) / px : 0;
-                bool ha = Unseen(pipe, i), hb = Unseen(pipe, i + 1);
-                if (ha && hb) { along += run; continue; }
+                float run = Vector3.Distance(pts[i], pts[i + 1]);
                 Color32 a = each ? _pointColours[i] : flat;
                 Color32 b = each ? _pointColours[i + 1] : flat;
-                if (ha) a.a = 0;
-                if (hb) b.a = 0;
                 float pattern = 0;
                 if (each)
                 {
@@ -531,7 +704,7 @@ namespace MountainPlanner.Presentation.Snowmaking
                         pattern = float.IsNaN(q) || Mathf.Abs(q) < least ? 0 : q > 0 ? Arrows : -Arrows;
                     }
                 }
-                Quad(pts[i], pts[i + 1], widthPx, a, b, along, run, pattern);
+                Quad(pts[i], pts[i + 1], widthPx, a, b, SiteOf(pipe, i), SiteOf(pipe, i + 1), along, run, pattern);
                 along += run;
             }
         }
@@ -547,12 +720,6 @@ namespace MountainPlanner.Presentation.Snowmaking
             _ => Water,
         };
 
-        /// <summary>The vertices so far with no pattern (a mark, a hose, a casing): plain in the shader.</summary>
-        void PadTrack()
-        {
-            while (_track.Count < _vertices.Count) _track.Add(Vector4.zero);
-        }
-
         static readonly Color PlumeShade = new Color(0, 0, 0, 0.25f), PlumeEdge = new Color(0, 0, 0, 0.85f);
 
         /// <summary>A gun's patch: black shading (a fan from its middle) and a dotted edge.</summary>
@@ -564,16 +731,15 @@ namespace MountainPlanner.Presentation.Snowmaking
             mid /= o.Length;
             var shade = C(PlumeShade);
             int centre = _vertices.Count;
-            _vertices.Add(mid);
-            _colours.Add(shade);
-            for (int k = 0; k < o.Length; k++) { _vertices.Add(o[k]); _colours.Add(shade); }
+            V(mid, shade, default, KindFixed, -1, 0);
+            for (int k = 0; k < o.Length; k++) V(o[k], shade, default, KindFixed, -1, 0);
             for (int k = 0; k < o.Length; k++)
             {
                 _triangles.Add(centre);
                 _triangles.Add(centre + 1 + k);
                 _triangles.Add(centre + 1 + (k + 1) % o.Length);
             }
-            for (int k = 0; k < o.Length; k++) Dashed(o[k], o[(k + 1) % o.Length], 1.6f, PlumeEdge, 2, 3);
+            for (int k = 0; k < o.Length; k++) Dashed(o[k], o[(k + 1) % o.Length], 1.6f, PlumeEdge, PatchDashes, -1);
         }
 
         Color32[] _pointColours = Array.Empty<Color32>();
@@ -598,82 +764,71 @@ namespace MountainPlanner.Presentation.Snowmaking
 
         static readonly Vector2[][] Circles = new Vector2[33][];
 
-        void Dashed(Vector3 a, Vector3 b, float widthPx, Color colour, float dash, float gap)
+        /// <summary>A dashed line (a hose, a patch's edge): one stretch, its dashes cut in the shader.</summary>
+        void Dashed(Vector3 a, Vector3 b, float widthPx, Color colour, float pattern, int site)
         {
             var c = C(colour);
             float len = Vector3.Distance(a, b);
             if (len < 1e-4f) return;
-            float px = Px((a + b) * 0.5f), on = Mathf.Max(dash * px, 1e-3f), period = on + Mathf.Max(gap * px, 1e-3f);
-            int count = Mathf.Min(256, Mathf.CeilToInt(len / period));
-            for (int k = 0; k < count; k++)
-            {
-                float s0 = k * period, s1 = Mathf.Min(len, s0 + on);
-                if (s1 > s0) Quad(Vector3.Lerp(a, b, s0 / len), Vector3.Lerp(a, b, s1 / len), widthPx, c, c);
-            }
+            Quad(a, b, widthPx, c, c, site, site, 0, len, pattern);
         }
 
-        void Quad(Vector3 a, Vector3 b, float widthPx, Color32 ca, Color32 cb, float alongPx = 0, float runPx = 0, float pattern = 0)
+        /// <summary>A stretch from a to b, <paramref name="widthPx"/> wide on the screen: four vertices on its ends, pushed
+        /// sideways by the shader (across the stretch as the camera sees it).</summary>
+        void Quad(Vector3 a, Vector3 b, float widthPx, Color32 ca, Color32 cb, int siteA, int siteB, float alongM = 0, float runM = 0, float pattern = 0)
         {
-            var mid = (a + b) * 0.5f;
-            var side = Vector3.Cross(b - a, _eye - mid);
-            float m = side.magnitude;
-            if (m < 1e-6f) return;
-            side *= widthPx * 0.5f * Px(mid) / m;
+            if ((b - a).sqrMagnitude < 1e-12f) return;
+            float hw = widthPx * 0.5f;
             int v = _vertices.Count;
-            _vertices.Add(a - side);
-            _vertices.Add(a + side);
-            _vertices.Add(b + side);
-            _vertices.Add(b - side);
-            _colours.Add(ca); _colours.Add(ca); _colours.Add(cb); _colours.Add(cb);
-            if (pattern != 0)
-            {
-                while (_track.Count < v) _track.Add(Vector4.zero);
-                float hw = widthPx * 0.5f;
-                _track.Add(new Vector4(alongPx, -1, hw, pattern));
-                _track.Add(new Vector4(alongPx, 1, hw, pattern));
-                _track.Add(new Vector4(alongPx + runPx, 1, hw, pattern));
-                _track.Add(new Vector4(alongPx + runPx, -1, hw, pattern));
-            }
+            // The shader's side at an end points along cross(other - here, eye - mid): from b it is the other way round.
+            V(a, ca, new Vector4(b.x, b.y, b.z, -1), KindLine, siteA, hw, new Vector4(alongM, -1, hw, pattern));
+            V(a, ca, new Vector4(b.x, b.y, b.z, 1), KindLine, siteA, hw, new Vector4(alongM, 1, hw, pattern));
+            V(b, cb, new Vector4(a.x, a.y, a.z, -1), KindLine, siteB, hw, new Vector4(alongM + runM, 1, hw, pattern));
+            V(b, cb, new Vector4(a.x, a.y, a.z, 1), KindLine, siteB, hw, new Vector4(alongM + runM, -1, hw, pattern));
             _triangles.Add(v); _triangles.Add(v + 1); _triangles.Add(v + 2);
             _triangles.Add(v); _triangles.Add(v + 2); _triangles.Add(v + 3);
         }
 
+        /// <summary>A vertex of a shape lying on the ground round <paramref name="at"/>: its offset in pixels (x, z).</summary>
+        void G(Vector3 at, Color32 c, Vector3 offsetPx, int site) => V(at, c, new Vector4(offsetPx.x, 0, offsetPx.z, 0), KindGround, site, 0);
+
         /// <summary>An arrow on the ground through <paramref name="at"/> pointing along <paramref name="dir"/>, its size in pixels.</summary>
-        void Arrow(Vector3 at, Vector2 dir, float sizePx, Color colour)
+        void Arrow(Vector3 at, Vector2 dir, float sizePx, Color colour, int site)
         {
             var c = C(Grey(colour, 1));
-            float px = Px(at);
             var u = new Vector3(dir.x, 0, dir.y);
             if (u.sqrMagnitude < 1e-8f) u = Vector3.forward;
             u.Normalize();
             var s = Vector3.Cross(Vector3.up, u);
-            var tip = at + u * (sizePx * px);
-            var back = at - u * (sizePx * 0.8f * px);
-            Quad(back, at + u * (sizePx * 0.2f * px), 1.8f, c, c);
+            // The shaft: 1.8 px wide, from 0.8 behind to 0.2 ahead.
             int v = _vertices.Count;
-            _vertices.Add(tip);
-            _vertices.Add(at - u * (sizePx * 0.15f * px) + s * (sizePx * 0.75f * px));
-            _vertices.Add(at - u * (sizePx * 0.15f * px) - s * (sizePx * 0.75f * px));
-            _colours.Add(c); _colours.Add(c); _colours.Add(c);
+            G(at, c, -u * (sizePx * 0.8f) - s * 0.9f, site);
+            G(at, c, -u * (sizePx * 0.8f) + s * 0.9f, site);
+            G(at, c, u * (sizePx * 0.2f) + s * 0.9f, site);
+            G(at, c, u * (sizePx * 0.2f) - s * 0.9f, site);
+            _triangles.Add(v); _triangles.Add(v + 1); _triangles.Add(v + 2);
+            _triangles.Add(v); _triangles.Add(v + 2); _triangles.Add(v + 3);
+            v = _vertices.Count;
+            G(at, c, u * sizePx, site);
+            G(at, c, -u * (sizePx * 0.15f) + s * (sizePx * 0.75f), site);
+            G(at, c, -u * (sizePx * 0.15f) - s * (sizePx * 0.75f), site);
             _triangles.Add(v); _triangles.Add(v + 1); _triangles.Add(v + 2);
             _triangles.Add(v); _triangles.Add(v + 2); _triangles.Add(v + 1);
         }
 
         /// <summary>A square on the ground turned along <paramref name="dir"/>, its half-side in pixels.</summary>
-        void Square(Vector3 at, Vector2 dir, float halfPx, Color colour)
+        void Square(Vector3 at, Vector2 dir, float halfPx, Color colour, int site)
         {
             var c = C(Grey(colour, 1));
-            float h = halfPx * Px(at);
             var u = new Vector3(dir.x, 0, dir.y);
             if (u.sqrMagnitude < 1e-8f) u = Vector3.forward;
             u.Normalize();
             var s = Vector3.Cross(Vector3.up, u);
             int v = _vertices.Count;
-            _vertices.Add(at + (u + s) * h);
-            _vertices.Add(at + (u - s) * h);
-            _vertices.Add(at + (-u - s) * h);
-            _vertices.Add(at + (-u + s) * h);
-            for (int k = 0; k < 4; k++) _colours.Add(c);
+            G(at, c, (u + s) * halfPx, site);
+            G(at, c, (u - s) * halfPx, site);
+            G(at, c, (-u - s) * halfPx, site);
+            G(at, c, (-u + s) * halfPx, site);
             // Both windings: seen from above or below.
             _triangles.Add(v); _triangles.Add(v + 1); _triangles.Add(v + 2);
             _triangles.Add(v); _triangles.Add(v + 2); _triangles.Add(v + 3);
@@ -681,19 +836,15 @@ namespace MountainPlanner.Presentation.Snowmaking
             _triangles.Add(v); _triangles.Add(v + 3); _triangles.Add(v + 2);
         }
 
-        void DiscRaw(Vector3 at, float radiusPx, Color32 c, int sides)
+        /// <summary>A disc facing the camera, its radius in pixels.</summary>
+        void DiscRaw(Vector3 at, float radiusPx, Color32 c, int sides, int site, float pattern = 0)
         {
-            float r = radiusPx * Px(at);
             int centre = _vertices.Count;
-            _vertices.Add(at);
-            _colours.Add(c);
+            var track = new Vector4(0, 0, 0, pattern);
+            V(at, c, default, KindFacing, site, 0, track);
             var circle = Circle(sides);
-            Vector3 right = _right * r, up = _up * r;
             for (int k = 0; k < sides; k++)
-            {
-                _vertices.Add(at + right * circle[k].x + up * circle[k].y);
-                _colours.Add(c);
-            }
+                V(at, c, new Vector4(circle[k].x * radiusPx, circle[k].y * radiusPx, 0, 0), KindFacing, site, 0, track);
             for (int k = 0; k < sides; k++)
             {
                 _triangles.Add(centre);
@@ -702,20 +853,18 @@ namespace MountainPlanner.Presentation.Snowmaking
             }
         }
 
-        void Ring(Vector3 at, float radiusPx, float widthPx, Color colour)
+        /// <summary>A ring facing the camera, its radius and width in pixels.</summary>
+        void Ring(Vector3 at, float radiusPx, float widthPx, Color colour, int site)
         {
             var c = C(colour);
             const int sides = 24;
-            float px = Px(at), outer = (radiusPx + widthPx * 0.5f) * px, inner = (radiusPx - widthPx * 0.5f) * px;
+            float outer = radiusPx + widthPx * 0.5f, inner = radiusPx - widthPx * 0.5f;
             int v0 = _vertices.Count;
             var circle = Circle(sides);
             for (int k = 0; k < sides; k++)
             {
-                var d = _right * circle[k].x + _up * circle[k].y;
-                _vertices.Add(at + d * outer);
-                _vertices.Add(at + d * inner);
-                _colours.Add(c);
-                _colours.Add(c);
+                V(at, c, new Vector4(circle[k].x * outer, circle[k].y * outer, 0, 0), KindFacing, site, 0);
+                V(at, c, new Vector4(circle[k].x * inner, circle[k].y * inner, 0, 0), KindFacing, site, 0);
             }
             for (int k = 0; k < sides; k++)
             {
@@ -782,6 +931,9 @@ namespace MountainPlanner.Presentation.Snowmaking
             Gone(_root);
             Gone(_mesh);
             Gone(_material);
+            Gone(_litMesh);
+            Gone(_litMaterial);
+            Gone(_seen);
         }
 
         static void Gone(Object o)
