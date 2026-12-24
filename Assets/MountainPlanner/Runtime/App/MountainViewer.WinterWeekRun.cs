@@ -66,6 +66,7 @@ namespace MountainPlanner.App
                         break;
                     case WinterWeek.Kind.Caption:
                         _weekCaption = step.Text.Length > 0 ? step.Text : null;
+                        ShowWeekCaption(_weekCaption != null);
                         break;
                     case WinterWeek.Kind.Push:
                         WeekPush(step.Text);
@@ -351,7 +352,23 @@ namespace MountainPlanner.App
             }
         }
 
-        void OnGUI()
+        WeekCaptionOverlay _weekCaptionOverlay;
+
+        /// <summary>BB139: the caption's OnGUI lives on its own component, enabled only while a caption shows (an enabled
+        /// OnGUI allocates every frame even when it draws nothing).</summary>
+        void ShowWeekCaption(bool on)
+        {
+            if (_weekCaptionOverlay == null)
+            {
+                if (!on) return;
+                _weekCaptionOverlay = gameObject.AddComponent<WeekCaptionOverlay>();
+                _weekCaptionOverlay.Viewer = this;
+            }
+            _weekCaptionOverlay.enabled = on;
+        }
+
+        /// <summary>The caption bar's drawing (<see cref="WeekCaptionOverlay"/> calls it from OnGUI).</summary>
+        internal void DrawWeekCaption()
         {
             if (_weekCaption == null) return;
             _weekCaptionStyle ??= new GUIStyle(GUI.skin.label) { fontSize = Mathf.Max(18, Screen.height / 36), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
