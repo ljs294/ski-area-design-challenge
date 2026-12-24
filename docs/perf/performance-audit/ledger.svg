@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 460" font-family="Segoe UI, Arial, sans-serif" font-size="12">
+<rect width="760" height="460" fill="#ffffff"/>
+<text x="16" y="24" font-size="15" font-weight="600" fill="#1f2933">Findings by batch and state</text>
+<rect x="16" y="36" width="10" height="10" rx="2" fill="#d9dde3"/><text x="30" y="45" fill="#3e4c59">Open</text>
+<rect x="70.4" y="36" width="10" height="10" rx="2" fill="#f2c14e"/><text x="84.4" y="45" fill="#3e4c59">In progress</text>
+<rect x="171" y="36" width="10" height="10" rx="2" fill="#2a9d8f"/><text x="185" y="45" fill="#3e4c59">Fixed</text>
+<rect x="232" y="36" width="10" height="10" rx="2" fill="#8d99ae"/><text x="246" y="45" fill="#3e4c59">No gain</text>
+<rect x="306.2" y="36" width="10" height="10" rx="2" fill="#b8c0cc"/><text x="320.2" y="45" fill="#3e4c59">Not real</text>
+<rect x="387" y="36" width="10" height="10" rx="2" fill="#e76f51"/><text x="401" y="45" fill="#3e4c59">Owner's call</text>
+<rect x="494.2" y="36" width="10" height="10" rx="2" fill="#6c757d"/><text x="508.2" y="45" fill="#3e4c59">Kept as is</text>
+<text x="240" y="77" text-anchor="end" fill="#1f2933">B0. Measuring tools</text>
+<rect x="250.0" y="64" width="89.9" height="18" rx="2" fill="#d9dde3"><title>B0 Open: 7</title></rect>
+<text x="347.9" y="77" fill="#3e4c59">7</text>
+<text x="240" y="103" text-anchor="end" fill="#1f2933">B1. Edit hitches</text>
+<rect x="250.0" y="90" width="116.1" height="18" rx="2" fill="#d9dde3"><title>B1 Open: 9</title></rect>
+<text x="374.1" y="103" fill="#3e4c59">9</text>
+<text x="240" y="129" text-anchor="end" fill="#1f2933">B2. Saves off the main thread</text>
+<rect x="250.0" y="116" width="76.8" height="18" rx="2" fill="#d9dde3"><title>B2 Open: 6</title></rect>
+<text x="334.8" y="129" fill="#3e4c59">6</text>
+<text x="240" y="155" text-anchor="end" fill="#1f2933">B3. First-use stalls</text>
+<rect x="250.0" y="142" width="24.3" height="18" rx="2" fill="#d9dde3"><title>B3 Open: 2</title></rect>
+<text x="282.3" y="155" fill="#3e4c59">2</text>
+<text x="240" y="181" text-anchor="end" fill="#1f2933">B4. Frame pacing and motion</text>
+<rect x="250.0" y="168" width="208.0" height="18" rx="2" fill="#d9dde3"><title>B4 Open: 16</title></rect>
+<text x="466.0" y="181" fill="#3e4c59">16</text>
+<text x="240" y="207" text-anchor="end" fill="#1f2933">B5. The screen at speed</text>
+<rect x="250.0" y="194" width="103.0" height="18" rx="2" fill="#d9dde3"><title>B5 Open: 8</title></rect>
+<text x="361.0" y="207" fill="#3e4c59">8</text>
+<text x="240" y="233" text-anchor="end" fill="#1f2933">B6. The hour edge on the worker</text>
+<rect x="250.0" y="220" width="116.1" height="18" rx="2" fill="#d9dde3"><title>B6 Open: 9</title></rect>
+<text x="374.1" y="233" fill="#3e4c59">9</text>
+<text x="240" y="259" text-anchor="end" fill="#1f2933">B7. Snow hour and grading maths</text>
+<rect x="250.0" y="246" width="234.3" height="18" rx="2" fill="#d9dde3"><title>B7 Open: 18</title></rect>
+<text x="492.3" y="259" fill="#3e4c59">18</text>
+<text x="240" y="285" text-anchor="end" fill="#1f2933">B8. Real play on the main thread</text>
+<rect x="250.0" y="272" width="194.9" height="18" rx="2" fill="#d9dde3"><title>B8 Open: 15</title></rect>
+<text x="452.9" y="285" fill="#3e4c59">15</text>
+<text x="240" y="311" text-anchor="end" fill="#1f2933">B9. Shadows and geometry</text>
+<rect x="250.0" y="298" width="234.3" height="18" rx="2" fill="#d9dde3"><title>B9 Open: 18</title></rect>
+<text x="492.3" y="311" fill="#3e4c59">18</text>
+<text x="240" y="337" text-anchor="end" fill="#1f2933">B10. Per pixel</text>
+<rect x="250.0" y="324" width="260.5" height="18" rx="2" fill="#d9dde3"><title>B10 Open: 20</title></rect>
+<text x="518.5" y="337" fill="#3e4c59">20</text>
+<text x="240" y="363" text-anchor="end" fill="#1f2933">B11. Simulation steady state and growth</text>
+<rect x="250.0" y="350" width="299.9" height="18" rx="2" fill="#d9dde3"><title>B11 Open: 23</title></rect>
+<text x="557.9" y="363" fill="#3e4c59">23</text>
+<text x="240" y="389" text-anchor="end" fill="#1f2933">B12. Open, load, memory and settings</text>
+<rect x="250.0" y="376" width="418.0" height="18" rx="2" fill="#d9dde3"><title>B12 Open: 32</title></rect>
+<text x="676.0" y="389" fill="#3e4c59">32</text>
+<text x="240" y="415" text-anchor="end" fill="#1f2933">B13. Guard rails closed</text>
+<rect x="250.0" y="402" width="37.4" height="18" rx="2" fill="#d9dde3"><title>B13 Open: 3</title></rect>
+<text x="295.4" y="415" fill="#3e4c59">3</text>
+<text x="16" y="446" fill="#52606d">0 of 186 closed</text>
+</svg>

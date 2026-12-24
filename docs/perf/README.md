@@ -9,6 +9,11 @@ budget, or that is slower than its baseline by more than 10% and 0.5 ms (run-to-
 node tools/perf/compare.mjs docs/perf/jackson-hole-5km-high.json <run.json>
 ```
 
+**The performance programme (task 4.36, from 2026-12-20).** [performance-audit.md](performance-audit.md) lists 186
+findings (PA-001 to PA-186) from a read-only audit of 8bf36e30; [performance-ledger.md](performance-ledger.md) tracks
+each one's batch, state and before-and-after numbers against a fixed v0.3.6 reference (`node tools/perf/ledger.mjs
+--check`).
+
 ## Files
 
 | File | Player | Command (all with `-benchres 1920x1080`) | Frame p95 | GPU p95 |
