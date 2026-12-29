@@ -14,34 +14,34 @@
         17.0
       ],
       "crownBase": 0.03,
-      "crownRadius": 0.165,
-      "crownExponent": 0.92,
-      "whorlSpacing": 0.45,
+      "crownRadius": 0.185,
+      "crownExponent": 0.88,
+      "whorlSpacing": 0.48,
       "branchesPerWhorl": [
         4,
         6
       ],
       "branchElevation": [
-        12.0,
-        -16.0
+        10.0,
+        -18.0
       ],
-      "droop": 0.24,
+      "droop": 0.28,
       "needles": "fir",
       "spray": [
         0.74,
-        0.44
+        0.48
       ],
-      "spraysPerMetre": 2.9,
-      "trunkRadius": 0.016,
+      "spraysPerMetre": 2.25,
+      "trunkRadius": 0.017,
       "nod": 0.0,
       "bark": [
         "fir",
-        "#8B8278"
+        "#8D8276"
       ],
       "foliage": [
-        "#214734",
-        "#2D5A42",
-        "#3A6E50"
+        "#225238",
+        "#306848",
+        "#3E7E58"
       ],
       "top": "spire"
     },
@@ -58,37 +58,37 @@
         25.0
       ],
       "crownBase": 0.04,
-      "crownRadius": 0.165,
-      "crownExponent": 0.92,
-      "whorlSpacing": 0.52,
+      "crownRadius": 0.195,
+      "crownExponent": 0.88,
+      "whorlSpacing": 0.54,
       "branchesPerWhorl": [
         4,
         6
       ],
       "branchElevation": [
-        8.0,
+        6.0,
         -26.0
       ],
       "droop": 0.36,
       "needles": "spruce",
       "spray": [
-        0.72,
-        0.44
+        0.76,
+        0.50
       ],
-      "spraysPerMetre": 2.35,
+      "spraysPerMetre": 2.0,
       "crossed": true,
-      "trunkRadius": 0.017,
+      "trunkRadius": 0.018,
       "nod": 0.0,
       "bark": [
         "scaly",
-        "#7D6250"
+        "#806350"
       ],
       "foliage": [
-        "#254C46",
-        "#326058",
-        "#407368"
+        "#245242",
+        "#316854",
+        "#427F66"
       ],
-      "sprayDensity": 0.88,
+      "sprayDensity": 0.82,
       "top": "spire"
     },
     {
@@ -424,65 +424,65 @@
       "form": "deciduous",
       "where": "Jackson NH 9%",
       "height": [
-        20.0,
-        26.0
+        19.0,
+        25.0
       ],
-      "crownBase": 0.5,
-      "crownShape": "ovoid",
-      "crownRadius": 0.2,
+      "crownBase": 0.3,
+      "crownShape": "dome",
+      "crownRadius": 0.26,
       "stems": [
         1,
         1
       ],
       "leaders": 3,
       "primaries": [
-        11,
-        15
+        12,
+        16
       ],
       "primaryAngle": [
-        25.0,
-        45.0
+        40.0,
+        68.0
       ],
-      "primaryLength": 0.31,
-      "upward": 0.35,
+      "primaryLength": 0.35,
+      "upward": 0.16,
       "secondaries": [
         6,
         8
       ],
-      "trunkRadius": 0.011,
+      "trunkRadius": 0.013,
       "leaf": "maple",
       "bark": [
         "furrowed",
-        "#7E756A"
+        "#7E7264"
       ],
-      "twig": "#5E4938",
+      "twig": "#5E4836",
       "summer": [
-        "#3E7229",
-        "#518634",
-        "#61953E"
+        "#3E7528",
+        "#528A34",
+        "#669C40"
       ],
       "autumn": [
         "#E86D18",
-        "#E5A81A",
-        "#CC371E",
-        "#F08E18"
+        "#E8B01C",
+        "#CC361C",
+        "#F29018"
       ],
       "winterCrown": true,
       "forest": true,
       "variantWidth": [
-        0.9,
+        0.92,
         1.0,
         1.1
       ],
       "variantBase": [
-        1.08,
+        1.12,
         1.0,
-        0.6
+        0.78
       ],
       "lowLimbs": [
-        1,
-        2,
-        5
+        0,
+        0,
+        0
       ]
     },
     {

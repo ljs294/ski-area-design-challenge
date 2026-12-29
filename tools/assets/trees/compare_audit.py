@@ -60,10 +60,12 @@ def summarize_model(entry):
             if float(lod.get("upperHalfCardShare", 0.0)) > 0.0:
                 errors.append(f"v{vi} LOD{li}: upperHalfCardShare={lod['upperHalfCardShare']}")
         fid = v.get("fidelity", {})
-        if isinstance(fid.get("LOD1"), dict) and fid["LOD1"]:
-            fid1.append(sum(fid["LOD1"].values()) / len(fid["LOD1"]))
-        if isinstance(fid.get("LOD2"), dict) and fid["LOD2"]:
-            fid2.append(sum(fid["LOD2"].values()) / len(fid["LOD2"]))
+        for key, bucket in (("LOD1", fid1), ("LOD2", fid2)):
+            vals = fid.get(key)
+            if isinstance(vals, dict) and vals:
+                bucket.append(sum(vals.values()) / len(vals))
+            elif isinstance(vals, list) and vals:
+                bucket.append(sum(vals) / len(vals))
 
     def mean(xs):
         return round(sum(xs) / len(xs), 2) if xs else 0.0

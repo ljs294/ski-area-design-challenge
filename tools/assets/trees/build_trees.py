@@ -282,12 +282,14 @@ def conifer_branch(b, sp, rng, lod, base, d, length, elev, h, reach, parity, swa
         # LOD2 has one card per branch: alternate a strong roll so the crown isn't edge-on from the side.
         roll = rng.uniform(-0.25, 0.25) + (0.0 if lod["cluster"] >= 2 else (0.6 if parity else -0.6))
         ends = [(sway(base.z), 0.0, phase, 0.4), (sway(pts[-1].z), 1.0 * flex, phase, 1.0)]
-        b.card(base, tan, horizontal_side(tan, roll), length * 1.08, span, ends, FOLIAGE, snow_scale=0.4)
+        sn_top = 0.92 if sp.get("style") == "t3" else 0.4
+        sn_side = 0.35 if sp.get("style") == "t3" else 0.25
+        b.card(base, tan, horizontal_side(tan, roll), length * 1.08, span, ends, FOLIAGE, snow_scale=sn_top)
         if lod["cluster"] >= 2 and reach == 1.0:
             # clusterRoll: the second card's roll (white pine: flatter, as its horizontal plumes are thin from the side).
             b.card(base + tan * length * 0.08, tan, horizontal_side(tan, roll + rng.choice((-1, 1)) * sp.get("clusterRoll", 1.15)), length * 0.95,
                    span * 0.8,
-                   ends, FOLIAGE, snow_scale=0.25)
+                   ends, FOLIAGE, snow_scale=sn_side)
         return
     if lod["branchSides"] and reach == 1.0:
         # Conifer branches are mostly hidden by their sprays: a 3-sided tube through every
@@ -326,15 +328,17 @@ def conifer_branch(b, sp, rng, lod, base, d, length, elev, h, reach, parity, swa
             # Near the top only, shoots are no longer than their branch, so the crown closes smoothly to the tip.
             short = lerp(1.0, min(1.0, max(0.12, length / (spray_len * 1.5))), smoothstep(0.8, 0.97, h))
             ln, wd = ln * short, wd * short
-        roll = rng.uniform(-0.6, 0.6)
+        roll = rng.uniform(-0.45, 0.45) if sp.get("style") == "t3" else rng.uniform(-0.6, 0.6)
         wn = [(sway(p.z), t * flex, phase, 0.5), (sway(p.z), min(1.0, t + 0.2) * flex, phase, 1.0)]
-        b.card(p, dirn, horizontal_side(dirn, roll), ln, wd, wn, FOLIAGE, snow_scale=0.38)
+        sn_main = 0.95 if sp.get("style") == "t3" else 0.38
+        sn_cross = 0.32 if sp.get("style") == "t3" else 0.25
+        b.card(p, dirn, horizontal_side(dirn, roll), ln, wd, wn, FOLIAGE, snow_scale=sn_main)
         if sp.get("crossed") or sp.get("tufts"):
             # crossRoll: how far the crossed card is rolled (white pine: less, so its plumes hold snow from above).
-            b.card(p, dirn, horizontal_side(dirn, roll + sp.get("crossRoll", 1.4)), ln * 0.9, wd * 0.9, wn, FOLIAGE, snow_scale=0.25)
+            b.card(p, dirn, horizontal_side(dirn, roll + sp.get("crossRoll", 1.4)), ln * 0.9, wd * 0.9, wn, FOLIAGE, snow_scale=sn_cross)
         elif lod["cards"] >= 1.0 and i % 2 == 0:
             # A tilted second spray every other station gives flat sprays volume from the side.
-            b.card(p, dirn, horizontal_side(dirn, roll + rng.choice((-1, 1)) * 1.1), ln * 0.75, wd * 0.8, wn, FOLIAGE, snow_scale=0.2)
+            b.card(p, dirn, horizontal_side(dirn, roll + rng.choice((-1, 1)) * 1.1), ln * 0.75, wd * 0.8, wn, FOLIAGE, snow_scale=sn_cross)
     tip = pts[-1]
     tan = branch_tangent(0.97)
     if "top" in sp:
@@ -415,6 +419,9 @@ def build_conifer(sp, rng, lod, height):
                 continue
             az = k * GOLDEN + j * 2 * math.pi / count + rng.uniform(-0.25, 0.25) + (0.0 if reach == 1.0 else math.pi / count)
             length = max(0.35 if top_style is None else lerp(0.35, 0.08, smoothstep(0.85, 1.0, h)), crown_radius(z) * rng.uniform(*sp.get("limbJitter", (0.85, 1.1))) * reach)
+            if sp.get("style") == "t3":
+                # Sculpted bough-tier rhythm so conifers read as layered snow shelves rather than stiff cones.
+                length *= 0.92 + 0.14 * math.sin(k * 1.35 + h * 9.0)
             elev = math.radians(lerp(sp["branchElevation"][1], sp["branchElevation"][0], h))
             if top_style is not None:
                 elev += math.radians(sp.get("topUpsweep", 20.0)) * smoothstep(0.75, 1.0, h)   # the top whorls turn up
@@ -624,8 +631,8 @@ def crown_envelope(shape, h):
 
 
 # Forest-grown crown shapes: (relative height of the widest point, fullness (lower = fuller), floor at the base).
-# column: aspen, birches, cherry; ovoid: maples, yellow birch; dome: beech and oak's rounded, flatter tops.
-FOREST_SHAPES = {"column": (0.55, 1.3, 0.3), "ovoid": (0.55, 1.0, 0.35), "dome": (0.6, 0.7, 0.4)}
+# column: aspen, birches, cherry; ovoid: maples, yellow birch; dome: broad rounded tycoon maple/beech/oak crowns.
+FOREST_SHAPES = {"column": (0.55, 1.3, 0.3), "ovoid": (0.55, 1.0, 0.35), "dome": (0.52, 0.55, 0.52)}
 
 
 def build_deciduous(sp, rng, lod, height):
@@ -709,11 +716,14 @@ def build_deciduous(sp, rng, lod, height):
                 # keeps LOD0's cover (the denser forest LOD0 made it pop).
                 size *= 1.12 if lod["cards"] >= 1.0 else 1.3
             if i % 2 == 0:
-                tw = 1.3 if winter_crown else 1.0   # winterCrown: larger twig cards carry the denser twig texture
-                if forest and lod["cards"] < 1.0:
-                    tw *= 1.15   # forest LOD1: its fewer twig cards hold the bare crown's cover
+                if sp.get("style") == "t3":
+                    tw = 0.92 if lod["cards"] >= 1.0 else 1.05   # keep winter twigs tucked cleanly inside summer leaf clusters
+                else:
+                    tw = 1.3 if winter_crown else 1.0   # winterCrown: larger twig cards carry the denser twig texture
+                    if forest and lod["cards"] < 1.0:
+                        tw *= 1.15   # forest LOD1: its fewer twig cards hold the bare crown's cover
                 b.card(p, dirn, horizontal_side(dirn, rng.uniform(-0.8, 0.8)), 1.5 * size * tw, 1.2 * size * tw,
-                       [(sway(p.z), 0.7, phase, 0.6), (sway(p.z), 1.0, phase, 1.0)], TWIGS, snow_scale=0.35)
+                       [(sway(p.z), 0.7, phase, 0.6), (sway(p.z), 1.0, phase, 1.0)], TWIGS, snow_scale=0.55 if sp.get("style") == "t3" else 0.35)
             # LOD1, and every LOD with winterCrown: one larger leaf card per twig (the same summer cover for fewer
             # cards; leaf cards are still drawn in winter, only hidden).
             leaves = 2 if lod["cards"] >= 1.0 and not winter_crown else 1
@@ -740,7 +750,10 @@ def build_deciduous(sp, rng, lod, height):
         s_height = height * (1.0 if stem == 0 else rng.uniform(0.8, 0.95))
         split = 0.55 if sp["leaders"] > 1 else 0.92
         if forest and sp["leaders"] > 1:
-            split = max(split, sp["crownBase"] + 0.18)   # a forest tree's leaders fork above a long clear bole
+            if sp.get("style") == "t3":
+                split = max(0.36, sp["crownBase"] + 0.08)  # T3 sculpted maple/broadleaf dome: limbs fork naturally
+            else:
+                split = max(split, sp["crownBase"] + 0.18)   # a forest tree's leaders fork above a long clear bole
         trunk = curve(offset - Vector((0, 0, 0.3)), lean, s_height * split + 0.3, 1.0, 8)
         tr = trunk_r * (1.0 if stem == 0 else 0.75)
         ph = rng.random()
@@ -773,22 +786,23 @@ def build_deciduous(sp, rng, lod, height):
                 out = Vector((math.cos(a), math.sin(a), rng.uniform(-0.25, 0.15))).normalized()
                 p1 = p0 + out * (tr * 0.8 + rng.uniform(0.2, 0.6))
                 b.tube([p0, p1], [tr * 0.16, 0.012], 3, [(sway(p0.z), 0.0, ph, 0.0), (sway(p1.z), 0.1, ph, 0.0)], snow_scale=0.4)
-            # A few live lower limbs below the crown (suppressed, short, leafy at their tips), so the bole isn't bare.
-            for k in range(sp.get("lowLimbs", 0) + rng.randint(0, 1)):
-                z = rng.uniform(max(2.5, 0.6 * crown_base), crown_base - 0.3)
-                a = rng.uniform(0, 2 * math.pi)
-                ang = math.radians(rng.uniform(55, 75))
-                d = Vector((math.cos(a) * math.sin(ang), math.sin(a) * math.sin(ang), math.cos(ang)))
-                length = r_crown * rng.uniform(0.6, 0.9)
-                p0 = trunk_at(z)
-                pts = curve(p0, d, length, sp["upward"], 3, crook)
-                k_fit = fit(pts[-1])
-                if k_fit < 1:
-                    pts = curve(p0, d, length * k_fit, sp["upward"], 3, crook)
-                phase = rng.random()
-                r0 = max(0.015, tr * 0.22)
-                b.tube(pts, [r0, r0 * 0.6, r0 * 0.3, 0.0], 3, [(sway(q.z), s3 / 3, phase, 0.2) for s3, q in enumerate(pts)])
-                dress(pts, phase)
+            # A few live lower limbs below the crown (skipped when lowLimbs == 0 so no goofy orphan sprigs).
+            if sp.get("lowLimbs", 0) > 0:
+                for k in range(sp.get("lowLimbs", 0) + rng.randint(0, 1)):
+                    z = rng.uniform(max(2.5, 0.6 * crown_base), crown_base - 0.3)
+                    a = rng.uniform(0, 2 * math.pi)
+                    ang = math.radians(rng.uniform(55, 75))
+                    d = Vector((math.cos(a) * math.sin(ang), math.sin(a) * math.sin(ang), math.cos(ang)))
+                    length = r_crown * rng.uniform(0.6, 0.9)
+                    p0 = trunk_at(z)
+                    pts = curve(p0, d, length, sp["upward"], 3, crook)
+                    k_fit = fit(pts[-1])
+                    if k_fit < 1:
+                        pts = curve(p0, d, length * k_fit, sp["upward"], 3, crook)
+                    phase = rng.random()
+                    r0 = max(0.015, tr * 0.22)
+                    b.tube(pts, [r0, r0 * 0.6, r0 * 0.3, 0.0], 3, [(sway(q.z), s3 / 3, phase, 0.2) for s3, q in enumerate(pts)])
+                    dress(pts, phase)
 
         # Leaders continue the trunk (maples, beech and yellow birch fork into several).
         leaders = []
@@ -953,7 +967,7 @@ def material(name, img, snow_load=1.0, cutout=False, leaf=False, img2=None, norm
             msep = node("ShaderNodeSeparateColor")
             link(mtex.outputs["Color"], msep.inputs["Color"])
             pillow = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
-            pillow.inputs["From Min"].default_value, pillow.inputs["From Max"].default_value = 0.12, 0.58
+            pillow.inputs["From Min"].default_value, pillow.inputs["From Max"].default_value = 0.08, 0.42
             link(msep.outputs["Red"], pillow.inputs["Value"])
             snow = math_node("MULTIPLY", snow, pillow.outputs["Result"])
         else:
@@ -977,7 +991,7 @@ def material(name, img, snow_load=1.0, cutout=False, leaf=False, img2=None, norm
             snow = math_node("MULTIPLY", snow, pattern.outputs["Result"])
     snow = math_node("MINIMUM", snow, 1.0)
     mix = node("ShaderNodeMix", data_type="RGBA")
-    mix.inputs["B"].default_value = (0.90, 0.93, 0.95, 1)
+    mix.inputs["B"].default_value = (0.95, 0.97, 1.0, 1)
     link(tex.outputs["Color"], mix.inputs["A"])
     link(snow, mix.inputs["Factor"])
     link(mix.outputs["Result"], bsdf.inputs["Base Color"])
@@ -1077,10 +1091,13 @@ def species_materials(sp, out_dir):
         if "marcescent" in sp:
             kept_alb, _, _ = bake_cards.bake_leaf_card(sp["leaf"], sp["marcescent"], seed + 1, TEX, sp["twig"])
             seasons["kept"] = image(f"{sp['id']}_leaves_kept", kept_alb, out_dir)
-        twigs = image(f"{sp['id']}_twigs", textures.twig_card(seed, TEX, sp["twig"], dense=sp.get("winterCrown", False)), out_dir)
+        tw_alb, tw_nrm, tw_msk = bake_cards.bake_twig_card(sp["twig"], seed, TEX, dense=sp.get("winterCrown", False))
+        twigs = image(f"{sp['id']}_twigs", tw_alb, out_dir)
+        twigs_n = image(f"{sp['id']}_twigs_normal", tw_nrm, out_dir, data=True)
+        twigs_m = image(f"{sp['id']}_twigs_mask", tw_msk, out_dir, data=True)
         mats = [bark,
                 material(f"{sp['id']}_Leaves", seasons["summer"], 0.0, cutout=True, leaf=True, img2=seasons["autumn"], normal=leaf_n, mask=leaf_m),
-                material(f"{sp['id']}_Twigs", twigs, 0.55, cutout=True),
+                material(f"{sp['id']}_Twigs", twigs, 0.55, cutout=True, normal=twigs_n, mask=twigs_m),
                 material(f"{sp['id']}_LeavesKept", seasons.get("kept", seasons["autumn"]), 0.0, cutout=True, leaf=True, normal=leaf_n, mask=leaf_m)]
         return mats, mats, seasons
 
