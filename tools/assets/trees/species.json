@@ -4,6 +4,8 @@
     {
       "id": "subalpine_fir",
       "name": "Subalpine fir",
+      "style": "t3",
+      "gladeLimbHeight": 0.0,
       "bigmapSpcd": 19,
       "form": "conifer",
       "where": "Jackson Hole 18%, Crystal 7%",
@@ -12,40 +14,42 @@
         17.0
       ],
       "crownBase": 0.03,
-      "crownRadius": 0.13,
-      "crownExponent": 1.0,
-      "whorlSpacing": 0.45,
+      "crownRadius": 0.165,
+      "crownExponent": 0.92,
+      "whorlSpacing": 0.42,
       "branchesPerWhorl": [
-        4,
-        6
+        5,
+        7
       ],
       "branchElevation": [
         12.0,
-        -14.0
+        -16.0
       ],
-      "droop": 0.2,
+      "droop": 0.24,
       "needles": "fir",
       "spray": [
-        0.6,
-        0.34
+        0.68,
+        0.40
       ],
-      "spraysPerMetre": 3.2,
-      "trunkRadius": 0.013,
+      "spraysPerMetre": 3.4,
+      "trunkRadius": 0.016,
       "nod": 0.0,
       "bark": [
         "fir",
-        "#8E8B85"
+        "#8B8278"
       ],
       "foliage": [
-        "#243F33",
-        "#2E4C3E",
-        "#39594A"
+        "#214734",
+        "#2D5A42",
+        "#3A6E50"
       ],
       "top": "spire"
     },
     {
       "id": "engelmann_spruce",
       "name": "Engelmann spruce",
+      "style": "t3",
+      "gladeLimbHeight": 0.0,
       "bigmapSpcd": 93,
       "form": "conifer",
       "where": "Jackson Hole 20%, Crystal 3%",
@@ -54,37 +58,37 @@
         25.0
       ],
       "crownBase": 0.04,
-      "crownRadius": 0.135,
-      "crownExponent": 1.0,
-      "whorlSpacing": 0.5,
+      "crownRadius": 0.17,
+      "crownExponent": 0.92,
+      "whorlSpacing": 0.48,
       "branchesPerWhorl": [
         5,
         7
       ],
       "branchElevation": [
         8.0,
-        -28.0
+        -26.0
       ],
-      "droop": 0.38,
+      "droop": 0.36,
       "needles": "spruce",
       "spray": [
-        0.55,
-        0.32
+        0.64,
+        0.38
       ],
-      "spraysPerMetre": 3.0,
+      "spraysPerMetre": 3.2,
       "crossed": true,
-      "trunkRadius": 0.014,
+      "trunkRadius": 0.017,
       "nod": 0.0,
       "bark": [
         "scaly",
-        "#7A6558"
+        "#7D6250"
       ],
       "foliage": [
-        "#2B4643",
-        "#365551",
-        "#41625D"
+        "#254C46",
+        "#326058",
+        "#407368"
       ],
-      "sprayDensity": 1.05,
+      "sprayDensity": 1.08,
       "top": "spire"
     },
     {
@@ -414,6 +418,8 @@
     {
       "id": "sugar_maple",
       "name": "Sugar maple",
+      "style": "t3",
+      "gladeLimbHeight": 0.0,
       "bigmapSpcd": 318,
       "form": "deciduous",
       "where": "Jackson NH 9%",
@@ -430,35 +436,36 @@
       ],
       "leaders": 3,
       "primaries": [
-        10,
-        14
+        11,
+        15
       ],
       "primaryAngle": [
         25.0,
         45.0
       ],
-      "primaryLength": 0.3,
+      "primaryLength": 0.31,
       "upward": 0.35,
       "secondaries": [
-        5,
+        6,
         8
       ],
-      "trunkRadius": 0.009,
+      "trunkRadius": 0.011,
       "leaf": "maple",
       "bark": [
         "furrowed",
-        "#7D776E"
+        "#7E756A"
       ],
-      "twig": "#5E4A3A",
+      "twig": "#5E4938",
       "summer": [
-        "#3F6B2A",
-        "#4F7A32"
+        "#3E7229",
+        "#518634",
+        "#61953E"
       ],
       "autumn": [
-        "#E0701E",
-        "#D9A21B",
-        "#C23B22",
-        "#E88A1A"
+        "#E86D18",
+        "#E5A81A",
+        "#CC371E",
+        "#F08E18"
       ],
       "winterCrown": true,
       "forest": true,

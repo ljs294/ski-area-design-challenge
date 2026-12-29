@@ -953,7 +953,10 @@ def main():
     if "species" in opts:
         species = [s for s in species if s["id"] in opts["species"].split(",")]
     # Build into the audit folder (not out/, the import source).
-    sys.argv = [sys.argv[0], "--", "--out", os.path.join(out_dir, "build"), "--species", ",".join(s["id"] for s in species)]
+    bt_args = [sys.argv[0], "--", "--out", os.path.join(out_dir, "build"), "--species", ",".join(s["id"] for s in species)]
+    if "bake-cards" in opts:
+        bt_args += ["--bake-cards", opts["bake-cards"]]
+    sys.argv = bt_args
     over = bt.main()
     built = {sp["id"]: [[bpy.data.objects[f"{sp['id']}_v{v}_LOD{l}"] for l in range(3)] for v in range(3)] for sp in species}
     for o in bpy.data.objects:

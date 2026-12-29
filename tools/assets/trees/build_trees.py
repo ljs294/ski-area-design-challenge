@@ -903,9 +903,9 @@ def image(name, pixels, out_dir, data=False):
     return img
 
 
-def material(name, img, snow_load=1.0, cutout=False, leaf=False, img2=None, normal=None):
-    """Preview material: texture, snow from UV1.x on up-facing fronts, winter hide from UV1.y, and an
-    optional tangent-space normal map (bark)."""
+def material(name, img, snow_load=1.0, cutout=False, leaf=False, img2=None, normal=None, mask=None):
+    """Preview material: texture, snow from UV1.x on up-facing fronts (using baked pillowy mask when present),
+    winter hide from UV1.y, and an optional tangent-space normal map (bark and T3 foliage cards)."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -946,24 +946,35 @@ def material(name, img, snow_load=1.0, cutout=False, leaf=False, img2=None, norm
     facing = math_node("ADD", math_node("MULTIPLY", shading_normal.outputs["Z"], 1.6), 0.1, clamp=True)
     snow = math_node("MULTIPLY", math_node("MULTIPLY", sep.outputs["X"], load.outputs[0]), facing)
     if cutout:
-        uv = node("ShaderNodeSeparateXYZ")
-        link(node("ShaderNodeUVMap", uv_map="UVMap").outputs["UV"], uv.inputs[0])
-        seed = node("ShaderNodeSeparateXYZ")
-        link(node("ShaderNodeUVMap", uv_map="Season").outputs["UV"], seed.inputs[0])
-        core = math_node("SUBTRACT", 1.0, math_node("MULTIPLY", math_node("ABSOLUTE", math_node("SUBTRACT", uv.outputs["Y"], 0.5)), 3.0))
-        along = math_node("SUBTRACT", 1.1, math_node("MULTIPLY", uv.outputs["X"], 0.55))
-        at = node("ShaderNodeCombineXYZ")
-        link(math_node("ADD", math_node("MULTIPLY", uv.outputs["X"], 9.0), math_node("MULTIPLY", seed.outputs["X"], 41.0)), at.inputs[0])
-        link(math_node("ADD", math_node("MULTIPLY", uv.outputs["Y"], 7.0), math_node("MULTIPLY", seed.outputs["X"], 41.0)), at.inputs[1])
-        clumps = node("ShaderNodeTexNoise", noise_dimensions="2D")
-        clumps.inputs["Scale"].default_value = 1.0
-        clumps.inputs["Detail"].default_value = 0.0
-        link(at.outputs["Vector"], clumps.inputs["Vector"])
-        pattern = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
-        pattern.inputs["From Min"].default_value, pattern.inputs["From Max"].default_value = 0.3, 0.5
-        link(math_node("ADD", math_node("MULTIPLY", core, along), math_node("MULTIPLY", math_node("SUBTRACT", clumps.outputs["Fac"], 0.5), 0.45)),
-             pattern.inputs["Value"])
-        snow = math_node("MULTIPLY", snow, pattern.outputs["Result"])
+        if mask is not None:
+            # T3 baked pillowy snow cushion mask (mask.R, AS5 v2) modulated gently by per-card seed.
+            mtex = node("ShaderNodeTexImage", name="Mask")
+            mtex.image = mask
+            msep = node("ShaderNodeSeparateColor")
+            link(mtex.outputs["Color"], msep.inputs["Color"])
+            pillow = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
+            pillow.inputs["From Min"].default_value, pillow.inputs["From Max"].default_value = 0.12, 0.58
+            link(msep.outputs["Red"], pillow.inputs["Value"])
+            snow = math_node("MULTIPLY", snow, pillow.outputs["Result"])
+        else:
+            uv = node("ShaderNodeSeparateXYZ")
+            link(node("ShaderNodeUVMap", uv_map="UVMap").outputs["UV"], uv.inputs[0])
+            seed = node("ShaderNodeSeparateXYZ")
+            link(node("ShaderNodeUVMap", uv_map="Season").outputs["UV"], seed.inputs[0])
+            core = math_node("SUBTRACT", 1.0, math_node("MULTIPLY", math_node("ABSOLUTE", math_node("SUBTRACT", uv.outputs["Y"], 0.5)), 3.0))
+            along = math_node("SUBTRACT", 1.1, math_node("MULTIPLY", uv.outputs["X"], 0.55))
+            at = node("ShaderNodeCombineXYZ")
+            link(math_node("ADD", math_node("MULTIPLY", uv.outputs["X"], 9.0), math_node("MULTIPLY", seed.outputs["X"], 41.0)), at.inputs[0])
+            link(math_node("ADD", math_node("MULTIPLY", uv.outputs["Y"], 7.0), math_node("MULTIPLY", seed.outputs["X"], 41.0)), at.inputs[1])
+            clumps = node("ShaderNodeTexNoise", noise_dimensions="2D")
+            clumps.inputs["Scale"].default_value = 1.0
+            clumps.inputs["Detail"].default_value = 0.0
+            link(at.outputs["Vector"], clumps.inputs["Vector"])
+            pattern = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
+            pattern.inputs["From Min"].default_value, pattern.inputs["From Max"].default_value = 0.3, 0.5
+            link(math_node("ADD", math_node("MULTIPLY", core, along), math_node("MULTIPLY", math_node("SUBTRACT", clumps.outputs["Fac"], 0.5), 0.45)),
+                 pattern.inputs["Value"])
+            snow = math_node("MULTIPLY", snow, pattern.outputs["Result"])
     snow = math_node("MINIMUM", snow, 1.0)
     mix = node("ShaderNodeMix", data_type="RGBA")
     mix.inputs["B"].default_value = (0.90, 0.93, 0.95, 1)
@@ -974,6 +985,7 @@ def material(name, img, snow_load=1.0, cutout=False, leaf=False, img2=None, norm
         ntex = node("ShaderNodeTexImage", name="Normal")
         ntex.image = normal
         nmap = node("ShaderNodeNormalMap", uv_map="UVMap")
+        nmap.inputs["Strength"].default_value = 0.75 if cutout else 1.0
         link(ntex.outputs["Color"], nmap.inputs["Color"])
         link(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
@@ -1028,10 +1040,50 @@ def material(name, img, snow_load=1.0, cutout=False, leaf=False, img2=None, norm
     return m
 
 
+BAKE_CARDS_MODE = "auto"   # "auto" (style == "t3"), "on" (force 3D bake), or "off" (legacy numpy sprites)
+
+
 def species_materials(sp, out_dir):
     """Returns (materials by submesh for LOD0, for LOD1-2, season images) for a species."""
     seed = zlib.crc32(sp["id"].encode())
     style, colour = sp["bark"]
+    use_3d = BAKE_CARDS_MODE == "on" or (BAKE_CARDS_MODE == "auto" and sp.get("style") == "t3")
+    if use_3d:
+        import bake_cards
+        b_alb, b_nrm = bake_cards.bark_t3(style, colour, seed, TEX)
+        bark = material(f"{sp['id']}_Bark", image(f"{sp['id']}_bark", b_alb, out_dir), 0.65,
+                        normal=image(f"{sp['id']}_bark_normal", b_nrm, out_dir, data=True))
+        if sp["form"] != "deciduous":
+            sheen = sp.get("sheen")
+            s_alb, s_nrm, s_msk = bake_cards.bake_conifer_card(sp["needles"], sp["foliage"], seed, TEX, cluster=False, sheen=sheen)
+            c_alb, c_nrm, c_msk = bake_cards.bake_conifer_card(sp["needles"], sp["foliage"], seed, TEX, cluster=True, sheen=sheen)
+            spray = image(f"{sp['id']}_spray", s_alb, out_dir)
+            spray_n = image(f"{sp['id']}_spray_normal", s_nrm, out_dir, data=True)
+            spray_m = image(f"{sp['id']}_spray_mask", s_msk, out_dir, data=True)
+            cluster = image(f"{sp['id']}_cluster", c_alb, out_dir)
+            cluster_n = image(f"{sp['id']}_cluster_normal", c_nrm, out_dir, data=True)
+            cluster_m = image(f"{sp['id']}_cluster_mask", c_msk, out_dir, data=True)
+            near = [bark, material(f"{sp['id']}_Foliage", spray, 1.0, cutout=True, leaf=True, normal=spray_n, mask=spray_m)]
+            far = [bark, material(f"{sp['id']}_Cluster", cluster, 1.0, cutout=True, leaf=True, normal=cluster_n, mask=cluster_m)]
+            return near, far, {}
+        sum_alb, sum_nrm, sum_msk = bake_cards.bake_leaf_card(sp["leaf"], sp["summer"], seed, TEX, sp["twig"])
+        aut_alb, _, _ = bake_cards.bake_leaf_card(sp["leaf"], sp["autumn"], seed, TEX, sp["twig"])
+        seasons = {
+            "summer": image(f"{sp['id']}_leaves_summer", sum_alb, out_dir),
+            "autumn": image(f"{sp['id']}_leaves_autumn", aut_alb, out_dir),
+        }
+        leaf_n = image(f"{sp['id']}_leaves_normal", sum_nrm, out_dir, data=True)
+        leaf_m = image(f"{sp['id']}_leaves_mask", sum_msk, out_dir, data=True)
+        if "marcescent" in sp:
+            kept_alb, _, _ = bake_cards.bake_leaf_card(sp["leaf"], sp["marcescent"], seed + 1, TEX, sp["twig"])
+            seasons["kept"] = image(f"{sp['id']}_leaves_kept", kept_alb, out_dir)
+        twigs = image(f"{sp['id']}_twigs", textures.twig_card(seed, TEX, sp["twig"], dense=sp.get("winterCrown", False)), out_dir)
+        mats = [bark,
+                material(f"{sp['id']}_Leaves", seasons["summer"], 0.0, cutout=True, leaf=True, img2=seasons["autumn"], normal=leaf_n, mask=leaf_m),
+                material(f"{sp['id']}_Twigs", twigs, 0.55, cutout=True),
+                material(f"{sp['id']}_LeavesKept", seasons.get("kept", seasons["autumn"]), 0.0, cutout=True, leaf=True, normal=leaf_n, mask=leaf_m)]
+        return mats, mats, seasons
+
     albedo, height, strength = textures.bark(style, colour, seed, TEX)
     bark = material(f"{sp['id']}_Bark", image(f"{sp['id']}_bark", albedo, out_dir), 0.6,
                     normal=image(f"{sp['id']}_bark_normal", textures.bark_normal(height, strength), out_dir, data=True))
@@ -1124,8 +1176,10 @@ def build_species(sp, out_dir):
 
 
 def main():
+    global BAKE_CARDS_MODE
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     opts = {argv[i][2:]: argv[i + 1] for i in range(0, len(argv) - 1, 2) if argv[i].startswith("--")}
+    BAKE_CARDS_MODE = opts.get("bake-cards", "auto").lower()
     out_dir = os.path.abspath(opts.get("out", os.path.join(HERE, "out")))
     os.makedirs(out_dir, exist_ok=True)
     species = json.load(open(os.path.join(HERE, "species.json"), encoding="utf-8"))["species"]
@@ -1153,6 +1207,7 @@ def main():
 
     if "render" in opts:
         import render_preview
+        render_preview.GRADE = opts.get("grade", "bluebird").lower() != "plain"
         render_preview.render_all(species, built, seasons, opts["render"], opts.get("shots"))
     return over
 

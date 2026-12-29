@@ -22,6 +22,11 @@ from mathutils import Vector
 
 SNOW = (0.90, 0.93, 0.95, 1)
 
+# Review grade matching Presentation/LookStyle.cs "Bluebird" and tools/assets/lifts/render_review.py (AS9).
+GRADE = False
+BLUEBIRD = {"exposure": 0.2, "sun": 1.15, "saturation": 1.10, "vignette": 0.16}
+_LAST_SUN = None
+
 
 def srgb(hex_colour):
     return tuple((int(hex_colour[i:i + 2], 16) / 255) ** 2.2 for i in (1, 3, 5)) + (1,)
@@ -63,12 +68,37 @@ def setup_render(width, height, samples=64):
     s.render.image_settings.file_format = "PNG"
     s.view_settings.view_transform = "AgX"
     s.view_settings.look = "AgX - Medium High Contrast"
+    s.view_settings.exposure = BLUEBIRD["exposure"] if GRADE else 0.0
     world = bpy.data.worlds.get("Sky") or bpy.data.worlds.new("Sky")
     world.use_nodes = True
     bg = world.node_tree.nodes["Background"]
-    bg.inputs["Color"].default_value = srgb("#C9DCEE")
-    bg.inputs["Strength"].default_value = 0.9
+    bg.inputs["Color"].default_value = srgb("#B5D0EC" if GRADE else "#C9DCEE")
+    bg.inputs["Strength"].default_value = 0.85 if GRADE else 0.9
     s.world = world
+
+
+def grade_file(path):
+    """Apply Bluebird saturation (+10%) and soft vignette (0.16) to a written PNG (AS9)."""
+    import numpy as np
+    if not GRADE or not os.path.exists(path):
+        return
+    img = bpy.data.images.load(path, check_existing=False)
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    rgb = px[..., :3]
+    luma = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    rgb = luma[..., None] + (rgb - luma[..., None]) * BLUEBIRD["saturation"]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.hypot((xx - w / 2) / (w / 2), (yy - h / 2) / (h / 2)) / np.sqrt(2.0)
+    rgb *= (1.0 - BLUEBIRD["vignette"] * np.clip(r, 0, 1) ** 2.2)[..., None]
+    px[..., :3] = np.clip(rgb, 0.0, 1.0)
+    img.pixels.foreach_set(px.ravel())
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
 
 
 def clear_scene(keep):
@@ -89,13 +119,16 @@ def place(obj, loc, rot=0.0, scale=1.0):
 
 
 def sun(elevation=32, azimuth=-35, strength=3.4):
+    global _LAST_SUN
     d = bpy.data.lights.new("Sun", "SUN")
-    d.energy = strength
+    d.energy = strength * (BLUEBIRD["sun"] if GRADE else 1.0)
     d.angle = math.radians(2.0)
     d.color = srgb("#FFF1E0")[:3]
     o = bpy.data.objects.new("Sun", d)
     o.rotation_euler = (math.radians(90 - elevation), 0, math.radians(azimuth))
     bpy.context.scene.collection.objects.link(o)
+    _LAST_SUN = o
+    return o
 
 
 def slab(x0, x1, y0, y1, depth=1.6, top=SNOW):
@@ -155,9 +188,11 @@ def persp_camera(target, distance, elevation, azimuth, lens=40):
     bpy.context.scene.camera = o
 
 
-def render(path):
+def render(path, grade=True):
     bpy.context.scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
+    if grade and GRADE and bpy.context.view_layer.material_override is None:
+        grade_file(path)
     print("rendered", path, flush=True)
 
 
@@ -373,6 +408,89 @@ def render_all(species, built, seasons, out_dir, shots=None):
 
     render_task09(species, built, seasons, out_dir, want, originals)
     render_phase2(species, built, seasons, out_dir, want, originals)
+    if want("pilot"):
+        render_pilot(species, built, seasons, out_dir, originals)
+
+
+PILOT_IDS = ("engelmann_spruce", "subalpine_fir", "sugar_maple")
+
+
+def render_pilot(species, built, seasons, out_dir, originals):
+    """Gate 1 pilot review suite (Bluebird-graded): lineup, close-up, tycoon grove (winter/summer/autumn), LODs, textures."""
+    by_id = {sp["id"]: sp for sp in species}
+    present = [sid for sid in PILOT_IDS if sid in built] or [sp["id"] for sp in species[:3]]
+    if not present:
+        return
+
+    def lod0(sid, v=0):
+        return built[sid][v]["objects"][0]
+
+    # 1. Winter lineup: all 3 variants per pilot species + skier for scale.
+    entries = [(lod0(sid, v), by_id[sid]["name"] if v == 1 else "") for sid in present for v in range(3)]
+    lineup_shot(entries, os.path.join(out_dir, "pilot-lineup-winter.png"), "winter", species, seasons, originals, label_size=1.15)
+
+    # 2. Eye-level close-up: conifer needles, snow caps, bark, and deciduous twigs/bark.
+    set_season(species, seasons, "winter")
+    for i, sid in enumerate(present[:3]):
+        place(lod0(sid, 0), ((i - 1) * 6.5, 0, 0), rot=0.5 + i * 0.8)
+    skier(3.2, -3.5)
+    slab(-16, 16, -12, 12, top=SNOW)
+    sun(elevation=24, azimuth=-55)
+    setup_render(2400, 1350, samples=96)
+    persp_camera((0, 0, 4.5), 18.0, 9, -18, lens=38)
+    render(os.path.join(out_dir, "pilot-closeup-winter.png"))
+    clear_scene(originals)
+
+    # 3. Tycoon camera grove (40-90 m elevated 3/4 view): winter, summer, autumn.
+    mix = [(sid, 1) for sid in present]
+    grounds = {"winter": SNOW, "summer": srgb("#5E6B3A"), "autumn": srgb("#6B5A45")}
+    for season in ("winter", "summer", "autumn"):
+        set_season(species, seasons, season)
+        rng = random.Random(17)
+        spots = []
+        while len(spots) < 42:
+            p = Vector((rng.uniform(-24, 24), rng.uniform(-24, 24), 0))
+            if all((p - q).length > 4.2 for q in spots):
+                spots.append(p)
+        for p in spots:
+            sid = rng.choice(present)
+            v = rng.choice(built[sid])
+            place(v["objects"][0], p, rot=rng.uniform(0, 6.28), scale=rng.uniform(0.85, 1.12))
+        skier(3, -18)
+        slab(-28, 28, -28, 28, depth=3.5, top=grounds[season])
+        sun(elevation=28, azimuth=-48)
+        setup_render(2400, 1350, samples=96)
+        persp_camera((0, 0, 6), 82, 30, -24, lens=40)
+        render(os.path.join(out_dir, f"pilot-tycoon-{season}.png"))
+        clear_scene(originals)
+
+    # 4. Deciduous seasonal strip (winter / summer / autumn).
+    broad = [sid for sid in present if by_id[sid]["form"] == "deciduous"]
+    if broad:
+        for season in ("winter", "summer", "autumn"):
+            entries = [(lod0(sid, v), f"{by_id[sid]['name']} ({season})" if v == 1 else "") for sid in broad for v in range(3)]
+            lineup_shot(entries, os.path.join(out_dir, f"pilot-deciduous-{season}.png"), season, species, seasons, originals,
+                        top=grounds[season], label_size=1.1)
+
+    # 5. LOD strip with triangle counts.
+    lod_entries = []
+    for sid in present:
+        m = built[sid][0]
+        lod_entries += [(o, f"LOD{li} · {m['triangles'][li]:,}") for li, o in enumerate(m["objects"])]
+    lineup_shot(lod_entries, os.path.join(out_dir, "pilot-lods.png"), "winter", species, seasons, originals, label_size=1.0)
+
+    # 6. Texture sheets (albedo + optional normal/mask + bark).
+    con = [sid for sid in present if by_id[sid]["form"] != "deciduous"]
+    if con:
+        cols = ["spray", "cluster", "bark", "bark_normal"]
+        if any(bpy.data.images.get(f"{sid}_spray_normal") for sid in con):
+            cols = ["spray", "spray_normal", "spray_mask", "cluster", "bark", "bark_normal"]
+        texture_sheet(con, os.path.join(out_dir, "pilot-textures-conifers.png"), cols=tuple(cols))
+    if broad:
+        cols = ["leaves_summer", "leaves_autumn", "twigs", "bark", "bark_normal"]
+        if any(bpy.data.images.get(f"{sid}_leaves_normal") for sid in broad):
+            cols = ["leaves_summer", "leaves_autumn", "leaves_normal", "leaves_mask", "twigs", "bark", "bark_normal"]
+        texture_sheet(broad, os.path.join(out_dir, "pilot-textures-broadleaves.png"), cols=tuple(cols))
 
 
 # ---------------------------------------------------------------------------------------------
