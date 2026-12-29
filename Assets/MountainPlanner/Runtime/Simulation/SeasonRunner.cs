@@ -178,7 +178,7 @@ namespace MountainPlanner.Simulation
         }
 
         /// <summary>SI-08's pinned fold of the golden script over two label years. A behaviour change re-pins it, approved.</summary>
-        public const ulong GoldenFoldValue = 0xC126C32BF0EA93C4UL;   // re-pinned at Option 1a Milestone 1 (Pacing v21: unified 1:1 day clock, TickMs 250, DayHourRealSeconds 3600, RideCompression 1, SkierSpeedFactor 1, PresetSpeeds/MaxNightSpeed/MaxVisualChairSpeed, sidecar v19 day-record seconds); before: 0xA41C55F474DD3D56UL (task 4.37, Pacing v20)
+        public const ulong GoldenFoldValue = 0x88DF0539E46762BEUL;   // re-pinned at Option 1a Milestone 2 (Pacing v22: GU-06 v3 target departure time stays, 1:1 demand/wait/snow-wear rebalance, sidecar v20); before: 0xC126C32BF0EA93C4UL (Option 1a M1, Pacing v21)
 
         /// <summary>
         /// One fold of every face-hour hash of the golden run to the given face day (the pinned value). Task 4.05: the golden

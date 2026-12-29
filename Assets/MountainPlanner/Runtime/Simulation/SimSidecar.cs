@@ -64,10 +64,15 @@ namespace MountainPlanner.Simulation
     /// v19 (unified 1:1 clock, Pacing v21) keeps v18's byte layout and changes each skier's day-record offsets
     /// (<c>RecEntry</c>/<c>RecExit</c>, u16) from tick offsets to whole motion seconds since <c>_dayStartTick</c>, so an
     /// 8-hour 1:1 day (28,800 s) fits without overflowing ushort. Older v4–v18 saves read their raw u16 records as saved.
+    /// v20 (Option 1a Milestone 2, Pacing v22) adds each live skier's target departure minute (<c>DepartFaceMin</c>, i16,
+    /// minutes since midnight) to the guest block and permits opening older sidecars saved with a smaller <c>SkierCap</c>
+    /// (freeing the extra slots up to the current <c>Pacing.SkierCap</c>).
     /// </summary>
     public static class SimSidecar
     {
-        public const int Version = 19;
+        public const int Version = 20;
+        /// <summary>First version whose guest block stores per-skier DepartFaceMin (Option 1a Milestone 2).</summary>
+        public const int DepartFaceMinVersion = 20;
         /// <summary>First version whose guest day-record RecEntry/RecExit hold whole seconds from day start (Option 1a).</summary>
         public const int DayRecordSecondsVersion = 19;
         /// <summary>The first version where a push is a job kept with its trail (task 4.37, SN-23 v9; 0.0 2026-12-07). An older

@@ -198,11 +198,11 @@ namespace MountainPlanner.Simulation
             return (int)((long)cap * 1000 / (cap + on));
         }
 
-        /// <summary>GU-07: 1 ÷ (1 + the wait ÷ five minutes), from LO-04's readout.</summary>
+        /// <summary>GU-07: 1 ÷ (1 + the wait ÷ WaitHalfScoreSeconds), from LO-04's readout.</summary>
         int WaitFactor(long waitMs)
         {
-            const long FiveMinutesMs = 5 * 60 * 1000;
-            return (int)(FiveMinutesMs * 1000 / (FiveMinutesMs + Math.Max(0, waitMs)));
+            long halfMs = (long)Pacing.WaitHalfScoreSeconds * 1000L;
+            return (int)(halfMs * 1000 / (halfMs + Math.Max(0, waitMs)));
         }
 
         /// <summary>GU-02: the factors behind the inspected skier's last choice, for the card's "why".</summary>

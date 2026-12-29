@@ -14,7 +14,8 @@ namespace MountainPlanner.Simulation
     public sealed class Pacing
     {
         /// <summary>The table's layout version: a new or renamed entry bumps it.</summary>
-        public const int Version = 21;   // 21: unified 1:1 operating day clock (Option 1a: TM-02 v3, TM-03 v2, TM-04 v2, SI-04 v2; TickMs 250, DayHourRealSeconds 3600, PresetSpeeds, MaxNightSpeed, MaxVisualChairSpeed, ChairSpeedFactor/SkierSpeedFactor/RideCompression = 1)
+        public const int Version = 22;   // 22: Option 1a Milestone 2 (GU-06 v3 target departure time stays: StayMinutesMin/Max, DepartNudgeGoodMin/BadMin, ReturnBufferMinutes; WaitHalfScoreSeconds; 1:1 demand/wait/snow-wear rebalance)
+                                        // 21: unified 1:1 operating day clock (Option 1a: TM-02 v3, TM-03 v2, TM-04 v2, SI-04 v2; TickMs 250, DayHourRealSeconds 3600, PresetSpeeds, MaxNightSpeed, MaxVisualChairSpeed, ChairSpeedFactor/SkierSpeedFactor/RideCompression = 1)
                                         // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
                                         // 4: task 4.13's confidence speed (GU-10 v2)
                                         // 5: task 4.05's weather (WX-17 v2, WX-28 v2, WX-29, WX-34 v2, WX-35, WX-36 v2, WX-39)
@@ -205,8 +206,16 @@ namespace MountainPlanner.Simulation
         public readonly int[] ArrivalWeights;
         /// <summary>GU-06: the arrival window closes this many face minutes before last chair.</summary>
         public readonly int ArrivalEndsBeforeLastChairMinutes;
-        /// <summary>GU-06: the fewest and most laps a skier plans to ski (<see cref="LapsTarget"/> is the mean).</summary>
+        /// <summary>GU-06: the fewest and most laps a skier plans to ski (<see cref="LapsTarget"/> is the mean; kept for compatibility).</summary>
         public readonly int StayLapsMin, StayLapsMax;
+        /// <summary>GU-06 v3 (Option 1a M2): planned stay duration range in face minutes (e.g. 180–420 = 3–7 hours).</summary>
+        public readonly int StayMinutesMin, StayMinutesMax;
+        /// <summary>GU-06 v3: dynamic post-run departure nudges in face minutes (+good run extension, -bad run shortening).</summary>
+        public readonly int DepartNudgeGoodMin, DepartNudgeBadMin;
+        /// <summary>GU-06 v3: extra face minutes added to _dist return-home travel time before flipping Homeward.</summary>
+        public readonly int ReturnBufferMinutes;
+        /// <summary>GU-07 / LO-04 v2: lift wait duration (seconds at 1×) at which WaitFactor halves a lift's choice score.</summary>
+        public readonly int WaitHalfScoreSeconds;
         /// <summary>GU-02: the share of parties of one, two, three and four, permille.</summary>
         public readonly int[] PartyMix;
 
@@ -622,6 +631,12 @@ namespace MountainPlanner.Simulation
             ArrivalEndsBeforeLastChairMinutes = Int(map, nameof(ArrivalEndsBeforeLastChairMinutes), 0, 12 * 60);
             StayLapsMin = Int(map, nameof(StayLapsMin), 1, 200);
             StayLapsMax = Int(map, nameof(StayLapsMax), StayLapsMin, 200);
+            StayMinutesMin = Int(map, nameof(StayMinutesMin), 15, 720);
+            StayMinutesMax = Int(map, nameof(StayMinutesMax), StayMinutesMin, 720);
+            DepartNudgeGoodMin = Int(map, nameof(DepartNudgeGoodMin), 0, 180);
+            DepartNudgeBadMin = Int(map, nameof(DepartNudgeBadMin), 0, 180);
+            ReturnBufferMinutes = Int(map, nameof(ReturnBufferMinutes), 0, 120);
+            WaitHalfScoreSeconds = Int(map, nameof(WaitHalfScoreSeconds), 10, 7200);
             PartyMix = Ints(map, nameof(PartyMix), 0, 1000);
             if (PartyMix.Length < 1) throw new FormatException("PartyMix needs at least one size.");
             LeaveWaitSeconds = Int(map, nameof(LeaveWaitSeconds), 1, 100_000);
@@ -972,9 +987,9 @@ namespace MountainPlanner.Simulation
             E(nameof(ForecastPullBluebird), "1100"),
             E(nameof(ForecastPullColdSnap), "700"),
             E(nameof(MaxTrails), "1024"),
-            // GU-01…GU-18 (task 4.12). The crowd:
-            E(nameof(SkierCap), "3000"),
-            E(nameof(LocationDraw), "800"),
+            // GU-01…GU-18 (task 4.12; rebalanced for unified 1:1 clock in Pacing v22). The crowd:
+            E(nameof(SkierCap), "12000"),
+            E(nameof(LocationDraw), "4000"),
             E(nameof(ArchetypeMix), "200, 400, 300, 100"),
             E(nameof(RepFloor), "200"),
             E(nameof(StartRep), "500"),
@@ -990,10 +1005,16 @@ namespace MountainPlanner.Simulation
             E(nameof(ArrivalEndsBeforeLastChairMinutes), "45"),
             E(nameof(StayLapsMin), "12"),
             E(nameof(StayLapsMax), "20"),
+            E(nameof(StayMinutesMin), "180"),
+            E(nameof(StayMinutesMax), "420"),
+            E(nameof(DepartNudgeGoodMin), "20"),
+            E(nameof(DepartNudgeBadMin), "25"),
+            E(nameof(ReturnBufferMinutes), "10"),
+            E(nameof(WaitHalfScoreSeconds), "600"),
             E(nameof(PartyMix), "400, 350, 150, 100"),
             // Lines and choosing:
-            E(nameof(LeaveWaitSeconds), "240"),
-            E(nameof(BalkWaitSeconds), "180"),
+            E(nameof(LeaveWaitSeconds), "1800"),
+            E(nameof(BalkWaitSeconds), "900"),
             E(nameof(FitFloor), "100"),
             E(nameof(TasteExpertPowder), "1200"),
             E(nameof(TasteBeginnerMoguls), "500"),
@@ -1005,8 +1026,8 @@ namespace MountainPlanner.Simulation
             // Satisfaction:
             E(nameof(StartSatisfaction), "800"),
             E(nameof(LapQualityWeight), "100"),
-            E(nameof(WaitPenaltyPerMinute), "50"),
-            E(nameof(WaitFreeMinutes), "2"),
+            E(nameof(WaitPenaltyPerMinute), "15"),
+            E(nameof(WaitFreeMinutes), "5"),
             E(nameof(MisratePenalty), "100"),
             E(nameof(MarginalPenalty), "50"),
             E(nameof(MarginalPhase), "1, 2"),
@@ -1110,11 +1131,11 @@ namespace MountainPlanner.Simulation
             E(nameof(TargetRestartPermille), "650"),
             E(nameof(FineCellCap), "2000000"),
             E(nameof(PackedMeltFloor), "750"),
-            E(nameof(WearPerPassUm), "5"),
+            E(nameof(WearPerPassUm), "1"),
             E(nameof(WearGradeRef), "20"),
             E(nameof(WearFactorMin), "500"),
             E(nameof(WearFactorMax), "2000"),
-            E(nameof(MogulsPerKPasses), "6500"),
+            E(nameof(MogulsPerKPasses), "1200"),
             E(nameof(MogulGradeMin), "20"),
             E(nameof(MogulGradeSlow), "30"),
             E(nameof(MogulSlowPermille), "250"),
@@ -1131,10 +1152,10 @@ namespace MountainPlanner.Simulation
             E(nameof(MogulGroomedPermille), "250"),
             E(nameof(MogulBuryMm), "300"),
             E(nameof(MogulTrackMm), "4000"),
-            E(nameof(PackedPasses), "200"),
-            E(nameof(HardPasses), "800"),
-            E(nameof(CrustPasses), "200"),
-            E(nameof(IcePasses), "800"),
+            E(nameof(PackedPasses), "1000"),
+            E(nameof(HardPasses), "4500"),
+            E(nameof(CrustPasses), "1000"),
+            E(nameof(IcePasses), "4500"),
             E(nameof(GroomReachMm), "60960"),
             E(nameof(GroomBlend), "1000"),
             E(nameof(GroomedDensity), "400"),
@@ -1200,7 +1221,7 @@ namespace MountainPlanner.Simulation
             E(nameof(LateWalkStartFt), "60"),
             E(nameof(LateWalkEndFt), "250"),
             E(nameof(WalkSpeedMmS), "1341"),
-            E(nameof(QualityPassTenths), "3"),
+            E(nameof(QualityPassTenths), "1"),
             E(nameof(QualityPassFloor), "500"),
             E(nameof(QualityMogulPermille), "300"),
             E(nameof(TasteExpert), "1200"),

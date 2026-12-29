@@ -50,7 +50,7 @@ namespace MountainPlanner.Simulation
         // GU-02: the selected skier. Serial 0 means nobody is selected.
         public int SelectedSerial;
         public byte SelectedBand, SelectedArch, SelectedState;
-        public int SelectedAbility, SelectedLaps, SelectedSatisfaction, SelectedWaitSeconds, SelectedStayLaps;
+        public int SelectedAbility, SelectedLaps, SelectedSatisfaction, SelectedWaitSeconds, SelectedStayLaps, SelectedDepartFaceMin;
         public int SelectedPartySize;
         public long SelectedHereSinceTick;
         /// <summary>GU-07: the factors behind its last choice, permille, by <see cref="ChoiceFactor"/> id.</summary>

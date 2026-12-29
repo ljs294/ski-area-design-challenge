@@ -196,14 +196,79 @@ namespace MountainPlanner.Tests
         public void GU06_ASkierWhoWaitsTooLongGoesHomeFromTheLine()
         {
             // One lift, one run, and a crowd far past what it can carry: the line must empty itself, not grow for ever.
-            var p = Pacing.Parse("LocationDraw = 6000");
+            var p = Pacing.Parse("LocationDraw = 24000\nLeaveWaitSeconds = 600");
             var w = PlayDayOne(out _, 1, GuestFixture.OneLift(), p);
             var g = w.GuestLedger();
-            Assert.That(g.wentHome, Is.GreaterThan(0), "GU-06: a four-minute line sends people home");
+            Assert.That(g.wentHome, Is.GreaterThan(0), "GU-06: an excessive line sends people home");
             Assert.That(g.arrived, Is.EqualTo(g.left), "and they are counted as having left");
             long waitCost = 0;
             for (int a = 0; a < Pacing.Archetypes; a++) waitCost += w.ReasonSum(a, SatisfactionReason.Wait);
             Assert.That(waitCost, Is.LessThan(0), "GU-13: the waiting cost them");
+        }
+
+        [Test]
+        public void GU06_MultiStageWhistlerStayAndReturnMargin()
+        {
+            // 3-stage Whistler-style lift chain: Base (0) -> Mid (1) -> Alpine (2) -> Summit (3).
+            const int Base = 0, Mid = 1, Alpine = 2, Summit = 3;
+            var trails = new ulong[] { 11, 12, 13, 14, 15, 16 };
+            var edges = new List<(int from, int to, int trail)>
+            {
+                (Mid, Base, 0),      // Valley green ski-out
+                (Alpine, Mid, 1),    // Mid blue cruiser
+                (Alpine, Mid, 2),    // Mid green bypass
+                (Summit, Alpine, 3), // Alpine black bowl
+                (Summit, Alpine, 4), // Alpine blue ridge
+                (Summit, Mid, 5),    // Top-to-mid black
+            };
+            TrailEdgeFacts F(byte band, int widthFt, int lengthM)
+            {
+                int tenths = band == 0 ? 130 : band == 1 ? 200 : band == 2 ? 250 : 270;
+                int widthCm = (int)(widthFt * 30.48);
+                int areaM2 = (int)(lengthM * (widthFt * 0.3048));
+                int skiMs = (int)(lengthM * 10_000L / (tenths * 447L / 100));
+                return TrailEdgeFacts.SteadyPitch(band, band, widthCm, areaM2, skiMs);
+            }
+            var facts = new List<TrailEdgeFacts>
+            {
+                F(0, 140, 3200), F(1, 120, 1800), F(0, 110, 2100),
+                F(2, 160, 1600), F(1, 130, 1900), F(2, 100, 3000),
+            };
+            var lengths = new List<int> { 3_200_000, 1_800_000, 2_100_000, 1_600_000, 1_900_000, 3_000_000 };
+            var net = SimNetwork.Of(4, edges, trails, facts, lengths);
+            var lifts = new[]
+            {
+                new LiftInput(101, true, LiftSchedule.Daily, null, LiftKind.Gondola, 8, 8000, 720_000, Mid, Base),
+                new LiftInput(202, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 6, 7200, 420_000, Alpine, Mid),
+                new LiftInput(303, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 4, 6000, 360_000, Summit, Alpine),
+            };
+            var design = new SimDesign(1, 0xCAFE_0001UL, 0x5EED_0099UL, DayHours.Default, lifts, trails.Length, net);
+            var p = Pacing.Parse("SkierCap = 2000\nLocationDraw = 800");
+            var w = Opened(design, p);
+            long open = Day + DayHours.Default.OpenSecond * 1000L;
+            long midDay = open + 4 * Hour;
+            long stop = Day + DayHours.Default.StopSecond * 1000L;
+            RunTo(w, midDay, 4);
+            // Inspect an active skier at midday to verify DepartFaceMin is populated in snapshots.
+            w.ApplyNow(SimCommand.Of(SimCommandKind.InspectSkier, -1));
+            var snap = new SimSnapshot(p);
+            w.Write(snap);
+            Assert.That(snap.Guests.SelectedSerial, Is.GreaterThan(0), "active skier at midday");
+            Assert.That(snap.Guests.SelectedDepartFaceMin, Is.InRange(DayHours.Default.OpenSecond / 60, DayHours.Default.LastChairSecond / 60),
+                "target departure minute is within the operating day");
+            RunTo(w, stop, 4);
+            w.Step(1);
+            var g = w.GuestLedger();
+            long baseRides = w.LiftMetric(0, SimMetric.Boardings);
+            long midRides = w.LiftMetric(1, SimMetric.Boardings);
+            long summitRides = w.LiftMetric(2, SimMetric.Boardings);
+            Assert.That(g.arrived, Is.GreaterThan(100));
+            Assert.That(midRides, Is.GreaterThan(g.arrived), "guests climb past the 12-min base gondola into mid-mountain");
+            Assert.That(summitRides, Is.GreaterThan(g.arrived / 2), "guests reach and lap the 3rd-stage summit pod");
+            Assert.That(baseRides + midRides + summitRides, Is.GreaterThan(g.arrived * 6L), "multi-stage guests get a full ski day");
+            Assert.That(g.stranded, Is.Zero, "_dist return-home margin clears the summit before closing");
+            Assert.That(g.left, Is.EqualTo(g.arrived));
+            Assert.That(w.SkierCount, Is.Zero);
         }
 
         // ---------- GU-13, GU-18: satisfaction and reputation ----------
@@ -211,10 +276,10 @@ namespace MountainPlanner.Tests
         [Test]
         public void GU13_TheWaitFormulaIsFiveHundredthsAMinuteOverTwo()
         {
-            // The owner's 7:30 line: 7.5 real minutes, 5.5 of them chargeable, at 0.05 a minute is 0.275.
-            long over = (long)(7 * 60 + 30) - P.WaitFreeMinutes * 60;
+            // A 20-minute line past WaitFreeMinutes (5 min) = 15 chargeable minutes at WaitPenaltyPerMinute (15) = 225.
+            long over = (long)(20 * 60) - P.WaitFreeMinutes * 60;
             int cost = (int)(over * 1000 * P.WaitPenaltyPerMinute / 60_000);
-            Assert.That(cost, Is.EqualTo(275), "GU-13 v2: a 7:30 line costs 0.275 of satisfaction and reads");
+            Assert.That(cost, Is.EqualTo(225), "GU-13 v3: a 20-min 1:1 line costs 0.225 of satisfaction");
         }
 
         [Test]
@@ -401,7 +466,7 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>The pinned fold of a whole day on the fixture: every skier's record and the day's ledgers (SI-08).</summary>
-        const ulong GuestDayFold = 0x03E20ADA0822649BUL;   // re-pinned at Option 1a Milestone 1 (Pacing v21: unified 1:1 day clock, TickMs 250, RideCompression 1, SkierSpeedFactor 1, StayLaps 12..20, sidecar v19 day-record seconds); before: 0xD0AAB908A473AD55UL (task 4.37, Pacing v20)
+        const ulong GuestDayFold = 0xCF2F752E2D061E20UL;   // re-pinned at Option 1a Milestone 2 (Pacing v22: GU-06 v3 target departure time stays, post-run nudges, _dist return-home margin, WaitHalfScoreSeconds, 1:1 demand/wait/wear rebalance, sidecar v20); before: 0x03E20ADA0822649BUL (Option 1a M1, Pacing v21)
 
         [Test]
         public void GU02_DayRecordDoesNotOverflowOverFullEightHourDay()

@@ -815,6 +815,8 @@ namespace MountainPlanner.Simulation
         public const ulong ChoiceTag = Base + 9;
         /// <summary>LK-01 v2 (task 4.09): a lake's id, keyed from its centroid's 8 m cell (seed 0: the place's, not the resort's).</summary>
         public const ulong WaterBodyTag = Base + 10;
+        /// <summary>GU-06 v3 (Option 1a M2): dynamic post-run departure nudge draw.</summary>
+        public const ulong DepartNudgeTag = Base + 20;
         /// <summary>SN-23 v3 (task 4.07 B1 part 2a; Base + 11 is 4.14's): a trail's grooming hour within the night window.</summary>
 
         public static ulong Hash(ulong seed, ulong tag, ulong a) => DesignKey.Hash(seed, tag, a);

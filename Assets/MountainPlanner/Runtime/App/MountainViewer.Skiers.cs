@@ -582,7 +582,8 @@ namespace MountainPlanner.App
             }
             if (answered)
             {
-                card.Today = $"Lap {g.SelectedLaps} of {g.SelectedStayLaps} · waited {WaitClock(g.SelectedWaitSeconds)}";
+                string until = g.SelectedDepartFaceMin > 0 ? $" · until {FaceMinuteClock(g.SelectedDepartFaceMin)}" : "";
+                card.Today = $"Lap {g.SelectedLaps}{until} · waited {WaitClock(g.SelectedWaitSeconds)}";
                 card.Mood = $"{Math.Max(0, Math.Min(100, g.SelectedSatisfaction / 10))}% happy";
                 card.Why = TopWhy(g);
                 int n = 0;
@@ -601,6 +602,15 @@ namespace MountainPlanner.App
         static string BandWords(int band) => band == 0 ? "Beginner (green)" : band == 1 ? "Intermediate (blue)" : band == 2 ? "Advanced (black)" : "Expert";
 
         static string WaitClock(int seconds) => seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:D2}:{seconds % 60:D2}" : $"{seconds / 60}:{seconds % 60:D2}";
+
+        static string FaceMinuteClock(int faceMin)
+        {
+            int h24 = (faceMin / 60) % 24;
+            int m = faceMin % 60;
+            int h12 = h24 % 12;
+            if (h12 == 0) h12 = 12;
+            return $"{h12}:{m:D2} {(h24 < 12 ? "AM" : "PM")}";
+        }
 
         string NowWords(in SkierRender r, SimDesign design, DesignDocument doc)
         {
