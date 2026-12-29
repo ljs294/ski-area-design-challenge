@@ -59,8 +59,10 @@ namespace MountainPlanner.Simulation
         public readonly short[] Ability;
         /// <summary>GU-06: the arrival node it came in at, and goes home to by preference.</summary>
         public readonly int[] Home;
-        /// <summary>GU-06: the laps it means to ski before leaving.</summary>
+        /// <summary>GU-06: the laps it means to ski before leaving (legacy stat; stays use <see cref="DepartFaceMin"/>).</summary>
         public readonly byte[] StayLaps;
+        /// <summary>GU-06 v3 (Option 1a M2): target departure time, face minutes since midnight (e.g. 840 = 2:00 PM).</summary>
+        public readonly short[] DepartFaceMin;
         /// <summary>The tick it reached the mountain (the skier card's "here since").</summary>
         public readonly long[] ArriveTick;
 
@@ -158,7 +160,7 @@ namespace MountainPlanner.Simulation
             RecordSegments = p.RecordSegments;
             int n = Cap;
             Serial = new int[n]; Band = new byte[n]; Arch = new byte[n]; Ability = new short[n];
-            Home = new int[n]; StayLaps = new byte[n]; ArriveTick = new long[n];
+            Home = new int[n]; StayLaps = new byte[n]; DepartFaceMin = new short[n]; ArriveTick = new long[n];
             PartyId = new int[n]; Lead = new int[n]; Member = new int[n]; PartySize = new byte[n]; PartyHere = new byte[n];
             State = new byte[n]; Homeward = new byte[n];
             Node = new int[n]; Edge = new int[n]; Lift = new int[n];
@@ -196,7 +198,7 @@ namespace MountainPlanner.Simulation
         {
             if (_freeCount == 0) return -1;
             int s = _free[--_freeCount];
-            Serial[s] = 0; Band[s] = 0; Arch[s] = 0; Ability[s] = 0; Home[s] = -1; StayLaps[s] = 0;
+            Serial[s] = 0; Band[s] = 0; Arch[s] = 0; Ability[s] = 0; Home[s] = -1; StayLaps[s] = 0; DepartFaceMin[s] = 0;
             PartyId[s] = 0; Lead[s] = s; Member[s] = -1; PartySize[s] = 1; PartyHere[s] = 0;
             State[s] = (byte)GuestState.Arriving; Homeward[s] = 0;
             Node[s] = -1; Edge[s] = -1; Lift[s] = -1;

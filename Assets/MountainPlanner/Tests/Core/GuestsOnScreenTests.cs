@@ -358,13 +358,14 @@ namespace MountainPlanner.Tests
         [Test]
         public void GU10v2_AnExpertTakesAGreenFasterThanItsOwnBlack()
         {
-            // The fixture's black and the green are the same length; an expert's time on each, per metre, from the column.
+            // The fixture's black and the green are the same length; sample distinct expert runs so individual speed variance averages out.
             var w = Busy(3 * 3600);
             var net = GuestFixture.Network();
             double greenRate = 0, blackRate = 0;
             int greens = 0, blacks = 0;
+            var seen = new HashSet<ulong>();
             int guard = 0;
-            while ((greens < 3 || blacks < 3) && guard++ < 20_000)
+            while ((greens < 25 || blacks < 25) && guard++ < 40_000)
             {
                 w.Step(1);
                 var f = Published(w);
@@ -372,9 +373,11 @@ namespace MountainPlanner.Tests
                 {
                     var r = f.Skiers[i];
                     if (r.OnALift || r.State != (byte)GuestState.Skiing || r.Band != 3) continue;
+                    ulong runKey = ((ulong)r.Serial << 32) | r.EntryTick;
+                    if (!seen.Add(runKey)) continue;
                     double perMetre = (r.ExitTick - (double)r.EntryTick) / Math.Max(1, net.EdgeBaseMs[r.Index]);
-                    if (net.EdgeTrueBand[r.Index] == 0 && greens < 3) { greenRate += perMetre; greens++; }
-                    if (net.EdgeTrueBand[r.Index] == 2 && blacks < 3) { blackRate += perMetre; blacks++; }
+                    if (net.EdgeTrueBand[r.Index] == 0 && greens < 25) { greenRate += perMetre; greens++; }
+                    if (net.EdgeTrueBand[r.Index] == 2 && blacks < 25) { blackRate += perMetre; blacks++; }
                 }
             }
             if (greens == 0 || blacks == 0) Assert.Inconclusive("the fixture's experts didn't ski both");

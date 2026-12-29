@@ -1568,7 +1568,18 @@ the chairs carry **decorative riders** (LO-05).
     trail. A built trail can be unposted only in an older save the player changed before the game posted it; how
     guests read one is 4.12's to plan (the suggestion: its true rating for both, with no misrate penalty).
     `TrailRating.Harder` is the gate's helper.
-- **GU-06 v2, arrivals and the stay (rescaled to the 12-minute day; MapLibre's real-minute constants were inert in
+- **GU-06 v3, target departure time stays and `_dist` return-home margin (Option 1a Milestone 2, Pacing v22,
+  sidecar v20).** Under the unified 1:1 clock, each arriving party draws a planned stay duration from
+  `Pacing.StayMinutesMin..StayMinutesMax` (`180–420` face min = 3–7 hours, half-day and full-day spread) and stores
+  `DepartFaceMin = min(arriveMin + stayMin, lastChairMin)` on all members (saved in sidecar v20). Lift boardings
+  still count `Laps` as a stat, but no longer trigger departure, so multi-stage climbs (Whistler Base Gondola → Mid
+  Chair → Summit Chair) never cut a visit short. At each choice node, a party computes its ski-out time from
+  `GuestRouting._dist` plus `Pacing.ReturnBufferMinutes` (`10` min) and flips `Homeward` when
+  `nowFaceMin + returnMin >= DepartFaceMin` (or past last chair), clearing distant alpine bowls before closing.
+  After each lap (`CloseLap`), great runs (`quality >= 850`, no flags, `sat >= 750`) have a keyed chance to extend
+  the party's `DepartFaceMin` by `+Pacing.DepartNudgeGoodMin` (`20` min), while poor runs shorten it by
+  `-Pacing.DepartNudgeBadMin` (`25` min).
+- **GU-06 v2 (superseded by v3), arrivals and the stay (rescaled to the 12-minute day; MapLibre's real-minute constants were inert in
   it).** Skiers arrive at **arrival nodes** (an entity; in Phase 4 one per base station, a lift-bottom station no
   trail leaves downhill, or the lowest lift bottom if none qualifies; parking, lodges and a village add nodes later,
   not a rewrite), split between nodes by their lifts' capacity, over the **seven face hours 8:30–3:30** with
@@ -1593,6 +1604,13 @@ the chairs carry **decorative riders** (LO-05).
   rebuilt by a reverse search per band over open edges at every open/close/design event (4 × O(edges),
   microseconds), so a beginner never takes a green into a pod whose only ways out are blue; the one-step lookahead
   of v1 wasn't enough. The pick is a keyed weighted draw (SI-06). Weights are the snow doc §5.1's, tuned at 4.12.
+- **GU-08 v2, balking and wait tolerance (Option 1a Milestone 2, Pacing v22).** Rebalanced for 1:1 operating hours:
+  `Pacing.SkierCap = 12000`, `Pacing.LocationDraw = 4000`, `Pacing.WaitFreeMinutes = 5`,
+  `Pacing.BalkWaitSeconds = 900` (15 min), `Pacing.LeaveWaitSeconds = 1800` (30 min),
+  `Pacing.WaitPenaltyPerMinute = 15`, `Pacing.WaitHalfScoreSeconds = 600` (10 min in `WaitFactor`). Snow wear and
+  mogul thresholds scale proportionally for 1:1 daily skier-pass volume (`PackedPasses = 1000`,
+  `HardPasses = 4500`, `IcePasses = 4500`, `CrustPasses = 1000`, `MogulsPerKPasses = 1200`, `WearPerPassUm = 1`,
+  `QualityPassTenths = 1`).
 - **GU-08, balking.** A skier whose best lift wait exceeds `Pacing.BalkWait = 3 min` (real, at 1×) with another lift
   reachable goes there; with none, waits and loses satisfaction (GU-13) until GU-06's `LeaveWait`.
 - **GU-09, walking.** Inside an Area (NW-15) a skier walks between lift bottoms at 3 mph × `Pacing.SkierSpeedFactor`;

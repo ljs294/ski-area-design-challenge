@@ -350,6 +350,9 @@ namespace MountainPlanner.Simulation
             if (node < 0) { _arrivedClosed[arch] += size; return; }
             int lead = -1, last = -1;
             int party = ++_partyCounter;
+            int arriveMin = (int)((FaceMs % DayMs) / 60_000L);
+            int lastChairMin = _todayLastChair / 60;
+            short departMin = (short)Math.Min(lastChairMin, arriveMin + StayMinutesOf(party));
             for (int k = 0; k < size; k++)
             {
                 int s = _guests.Take();
@@ -361,6 +364,7 @@ namespace MountainPlanner.Simulation
                 _guests.Home[s] = node;
                 _guests.Node[s] = node;
                 _guests.StayLaps[s] = (byte)StayLapsOf(serial);
+                _guests.DepartFaceMin[s] = departMin;
                 _guests.Sat[s] = (short)Pacing.StartSatisfaction;
                 _guests.Speed[s] = (short)SpeedOf(_guests.Ability[s], serial);
                 _guests.ArriveTick[s] = t;
@@ -423,6 +427,14 @@ namespace MountainPlanner.Simulation
             return Pacing.StayLapsMin + (int)(key % (ulong)span);
         }
 
+        /// <summary>GU-06 v3: planned stay length for a party, face minutes (StayMinutesMin..StayMinutesMax).</summary>
+        int StayMinutesOf(int partyId)
+        {
+            ulong key = SimKey.Hash(SeasonSeed, SimKey.StayTag, (ulong)(uint)partyId, 1UL);
+            int span = Pacing.StayMinutesMax - Pacing.StayMinutesMin + 1;
+            return Pacing.StayMinutesMin + (int)(key % (ulong)span);
+        }
+
         /// <summary>
         /// GU-10: (0.6 + 0.8 × ability) × (1 + 0.15 × Z), permille, Z a keyed near-normal clipped to ±3. Twelve keyed
         /// uniforms make Z, so there is no transcendental on the path and Mono, IL2CPP and CoreCLR agree exactly (SI-08).
@@ -480,8 +492,19 @@ namespace MountainPlanner.Simulation
             int node = _guests.Node[lead];
             if (node < 0) { Depart(lead, t); return; }
             long sod = FaceMs % DayMs;
-            // GU-06, GU-11: past last chair everyone heads home, whatever the stay said.
-            if (sod >= _todayLastChair * 1000L) _guests.Homeward[lead] = 1;
+            int nowFaceMin = (int)(sod / 60_000L);
+            // GU-06 v3, GU-11: past last chair everyone heads home; otherwise flip Homeward when now + return margin
+            // reaches the party's target departure time (at a base, dist == 0 so no travel margin is needed).
+            int departMin = _guests.DepartFaceMin[lead];
+            int returnMin = 0;
+            if (!IsBase(node) && _guestsNetwork != null && node < _guestsNetwork.NodeCount)
+            {
+                int distTicks = _dist[PartyBand(lead) * _guestsNetwork.NodeCount + node];
+                if (distTicks != NoWayHome && distTicks > 0)
+                    returnMin = (int)(((long)distTicks * Pacing.TickMs + 59_999L) / 60_000L) + Pacing.ReturnBufferMinutes;
+            }
+            if (sod >= _todayLastChair * 1000L || (departMin > 0 && nowFaceMin + returnMin >= departMin))
+                _guests.Homeward[lead] = 1;
             if (_guests.Homeward[lead] != 0 && IsBase(node)) { Depart(lead, t); return; }
             int opt = _guests.Homeward[lead] != 0 ? HomeOption(lead, node) : BestOption(lead, node, t);
             if (opt == NoOption)
@@ -806,7 +829,6 @@ namespace MountainPlanner.Simulation
             ChargeWait(s, Tick);
             CloseLap(s);
             if (_guests.Laps[s] < byte.MaxValue) _guests.Laps[s]++;
-            if (_guests.Laps[s] >= _guests.StayLaps[s]) _guests.Homeward[_guests.Lead[s]] = 1;
         }
 
         /// <summary>RD-2: a skier has boarded at the top. A ride down is not a lap; its wait costs what any wait costs (GU-13).</summary>

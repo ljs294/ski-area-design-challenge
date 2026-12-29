@@ -84,6 +84,7 @@ namespace MountainPlanner.Simulation
             v.SelectedAbility = _guests.Ability[slot];
             v.SelectedLaps = _guests.Laps[slot];
             v.SelectedStayLaps = _guests.StayLaps[slot];
+            v.SelectedDepartFaceMin = _guests.DepartFaceMin[slot];
             v.SelectedSatisfaction = _guests.Sat[slot];
             v.SelectedWaitSeconds = (int)((long)_guests.WaitTicks[slot] * Pacing.TickMs / 1000);
             v.SelectedPartySize = _guests.PartySize[_guests.Lead[slot]];
@@ -108,6 +109,7 @@ namespace MountainPlanner.Simulation
             to.SelectedAbility = from.SelectedAbility;
             to.SelectedLaps = from.SelectedLaps;
             to.SelectedStayLaps = from.SelectedStayLaps;
+            to.SelectedDepartFaceMin = from.SelectedDepartFaceMin;
             to.SelectedSatisfaction = from.SelectedSatisfaction;
             to.SelectedWaitSeconds = from.SelectedWaitSeconds;
             to.SelectedPartySize = from.SelectedPartySize;
@@ -263,7 +265,7 @@ namespace MountainPlanner.Simulation
                 if (_guests.State[s] == (byte)GuestState.Free) continue;
                 // Every number that decides what this skier does next, and the running hash of what it has already done.
                 h.Add(s); h.Add(_guests.Serial[s]); h.Add(_guests.Band[s]); h.Add(_guests.Arch[s]); h.Add(_guests.Ability[s]);
-                h.Add(_guests.Home[s]); h.Add(_guests.StayLaps[s]); h.Add(_guests.ArriveTick[s]);
+                h.Add(_guests.Home[s]); h.Add(_guests.StayLaps[s]); h.Add(_guests.DepartFaceMin[s]); h.Add(_guests.ArriveTick[s]);
                 h.Add(_guests.PartyId[s]); h.Add(_guests.Lead[s]); h.Add(_guests.Member[s]);
                 h.Add(_guests.PartySize[s]); h.Add(_guests.PartyHere[s]);
                 h.Add(_guests.State[s]); h.Add(_guests.Homeward[s]);
@@ -316,7 +318,7 @@ namespace MountainPlanner.Simulation
                     if (_guests.State[s] == (byte)GuestState.Free) continue;
                     o.I32(s);
                     o.I32(_guests.Serial[s]); o.U8(_guests.Band[s]); o.U8(_guests.Arch[s]); o.U16(_guests.Ability[s]);
-                    o.I32(_guests.Home[s]); o.U8(_guests.StayLaps[s]); o.I64(_guests.ArriveTick[s]);
+                    o.I32(_guests.Home[s]); o.U8(_guests.StayLaps[s]); o.U16((ushort)_guests.DepartFaceMin[s]); o.I64(_guests.ArriveTick[s]);
                     o.I32(_guests.PartyId[s]); o.I32(_guests.Lead[s]); o.I32(_guests.Member[s]);
                     o.U8(_guests.PartySize[s]); o.U8(_guests.PartyHere[s]);
                     o.U8(_guests.State[s]); o.U8(_guests.Homeward[s]);
@@ -366,7 +368,7 @@ namespace MountainPlanner.Simulation
         {
             int cap = r.Count(1 << 20);
             int record = r.Count(4096);
-            if (cap != Pacing.SkierCap || record != Pacing.RecordSegments)
+            if (cap > Pacing.SkierCap || record != Pacing.RecordSegments)
                 throw new InvalidDataException("The save's skier cap or day record doesn't match this Pacing table.");
             _serialCounter = r.I32(); _partyCounter = r.I32(); _demandDay = r.I32();
             _arrivalFromTick = r.I64(); _arrivalWindowTicks = r.I32(); _arrivalWeightTotal = r.I64(); _dayStartTick = r.I64();
@@ -387,7 +389,9 @@ namespace MountainPlanner.Simulation
                 int s = r.Slot(Pacing.SkierCap);
                 _guests.Serial[s] = r.I32(); _guests.Band[s] = r.Enum(0, Pacing.Bands - 1, "A skier's band");
                 _guests.Arch[s] = r.U8(); _guests.Ability[s] = (short)r.U16();
-                _guests.Home[s] = r.I32(); _guests.StayLaps[s] = r.U8(); _guests.ArriveTick[s] = r.I64();
+                _guests.Home[s] = r.I32(); _guests.StayLaps[s] = r.U8();
+                _guests.DepartFaceMin[s] = version >= SimSidecar.DepartFaceMinVersion ? (short)r.U16() : (short)(_todayLastChair / 60);
+                _guests.ArriveTick[s] = r.I64();
                 _guests.PartyId[s] = r.I32(); _guests.Lead[s] = r.Slot(Pacing.SkierCap); _guests.Member[s] = r.SlotOrNone(Pacing.SkierCap);
                 _guests.PartySize[s] = r.U8(); _guests.PartyHere[s] = r.U8();
                 _guests.State[s] = r.Enum(1, version >= SimSidecar.RideDownVersion ? 9 : 7, "A skier's state"); _guests.Homeward[s] = r.Enum(0, 1, "A skier's way home");
@@ -408,9 +412,11 @@ namespace MountainPlanner.Simulation
                     _guests.RecSeg[at] = (ushort)r.U16(); _guests.RecEntry[at] = (ushort)r.U16(); _guests.RecExit[at] = (ushort)r.U16();
                 }
             }
-            int free = r.Count(Pacing.SkierCap);
-            _guests.SetFree(free);
-            for (int k = 0; k < free; k++) _guests.SetFreeAt(k, r.Slot(Pacing.SkierCap));
+            int free = r.Count(cap);
+            int extra = Pacing.SkierCap - cap;
+            _guests.SetFree(free + extra);
+            for (int k = 0; k < free; k++) _guests.SetFreeAt(k, r.Slot(cap));
+            for (int k = 0; k < extra; k++) _guests.SetFreeAt(free + k, Pacing.SkierCap - 1 - k);
             int buckets = r.Count(_guests.BucketCount);
             for (int k = 0; k < buckets; k++)
             {
