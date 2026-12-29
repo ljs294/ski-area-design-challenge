@@ -118,8 +118,14 @@ namespace MountainPlanner.Simulation
         public bool DayRate;
 
         // The host's
-        /// <summary>The speed, 1–4 (1×, 2×, 4×, 8×), and the ticks per real tick it asks for.</summary>
+        /// <summary>The active HUD preset (1–4, or 0 for a custom fine speed), and the effective ticks per real tick.</summary>
         public int Speed, TicksPerRealTick;
+        /// <summary>TM-03 v2: requested multiplier (1..64, or 0 for Max live-skip speed).</summary>
+        public int RequestedMultiplier;
+        /// <summary>TM-03 v2: true while Preset 4 Max live-skip speed is active.</summary>
+        public bool MaxSpeedMode;
+        /// <summary>TM-02 v3: true while night/off-day auto-normalization is clamping finite speed to MaxNightSpeed.</summary>
+        public bool NightRateCapped;
         public bool Paused;
         /// <summary>The host is held (the weather's inputs are being built): nothing steps until it's released.</summary>
         public bool Held;

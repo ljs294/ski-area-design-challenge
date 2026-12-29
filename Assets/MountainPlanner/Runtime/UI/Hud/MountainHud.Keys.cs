@@ -32,7 +32,13 @@ namespace MountainPlanner.UI
             if (_root == null) return;
             SetTip("bar-toolbox", "Toolbox", GameAction.Toolbox);
             SetTip("bar-analysis", "Analysis", GameAction.Analysis);
-            for (int i = 0; i < 4; i++) SetTip("bar-speed-" + (i + 1), "Speed " + (1 << i) + "×", GameAction.Speed1 + i);   // 1×, 2×, 4×, 8× (task 4.03)
+            var presets = MountainPlanner.Simulation.Pacing.Default.PresetSpeeds;
+            for (int i = 0; i < 4; i++)
+            {
+                int m = i < presets.Length ? presets[i] : 0;
+                string label = m == 0 ? "Max skip speed" : m == 1 ? "Real time (1×)" : "Speed " + m + "×";
+                SetTip("bar-speed-" + (i + 1), label, GameAction.Speed1 + i);
+            }
             _pauseKey = KeyBindings.Caption(GameAction.Pause);
             _shownPaused = -1;   // the pause tooltip redraws with the next clock update
             foreach (var (row, action) in LayerKeys)

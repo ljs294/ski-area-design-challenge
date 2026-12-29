@@ -122,13 +122,55 @@
 .hud .wxline { margin-top: 2px; font-size: 11.5px; color: var(--wx-text); -unity-text-outline-color: var(--wx-text); }
 .hud .wxline.nodata { color: var(--faint); -unity-text-outline-color: var(--faint); }
 
-/* the four speeds (.spd) */
+/* the four speeds (.spd) and fine-grained speed pill (.spd__fine) */
 .hud .spd { flex-direction: row; }
 .hud .spd__b { width: 17px; height: 26px; align-items: center; justify-content: center; border-radius: 3px; }
 .hud .spd__b:hover { background-color: var(--hover); }
 .hud .spd__icon { width: 11px; height: 13px; color: var(--spd-off); -unity-text-outline-color: var(--spd-off); }
 .hud .spd__b--on .spd__icon { color: var(--text); -unity-text-outline-color: var(--text); }
 .hud .bar--paused .spd__b--on .spd__icon { color: var(--dim); -unity-text-outline-color: var(--dim); }
+.hud .spd__fine {
+    margin: 0 0 0 6px;
+    padding: 0 6px;
+    height: 24px;
+    min-width: 38px;
+    border-width: 1px;
+    border-color: var(--hair);
+    border-radius: 4px;
+    background-color: var(--chip);
+    font-size: 11.5px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    color: var(--text);
+    -unity-text-outline-color: var(--text);
+}
+.hud .spd__fine:hover { background-color: var(--hover); }
+.hud .spd__fine--max { background-color: var(--on-bg); border-color: var(--on-bg); color: var(--on-fg); -unity-text-outline-color: var(--on-fg); }
+.hud .spd__fine--max:hover { background-color: var(--on-bg); color: var(--on-fg); -unity-text-outline-color: var(--on-fg); }
+.hud .spd__fine--night { color: var(--soft); -unity-text-outline-color: var(--soft); }
+.hud .bar--paused .spd__fine { color: var(--dim); -unity-text-outline-color: var(--dim); }
+.hud .spdp {
+    position: absolute;
+    bottom: 58px;
+    left: 420px;
+    flex-direction: row;
+    padding: 4px;
+}
+.hud .spdp__opt {
+    margin: 0 2px;
+    padding: 0 7px;
+    height: 26px;
+    border-width: 0;
+    border-radius: 4px;
+    background-color: rgba(0, 0, 0, 0);
+    font-size: 12px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    color: var(--text);
+    -unity-text-outline-color: var(--text);
+}
+.hud .spdp__opt:hover { background-color: var(--hover); }
+.hud .spdp__opt--on, .hud .spdp__opt--on:hover { background-color: var(--on-bg); color: var(--on-fg); -unity-text-outline-color: var(--on-fg); }
 
 /* figures that open their Analysis tab (.stat), greyed until their phase */
 .hud .stat { flex-direction: row; align-items: center; height: 36px; padding: 0 5px; border-radius: 5px; }

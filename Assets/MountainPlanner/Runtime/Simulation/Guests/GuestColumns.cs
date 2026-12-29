@@ -114,7 +114,7 @@ namespace MountainPlanner.Simulation
         // ---- the day record (GU-02), a ring of RecordSegments, packed to 6 bytes ----
         /// <summary>The segment, as an edge index, or a lift index with <see cref="LiftMark"/> set.</summary>
         public readonly ushort[] RecSeg;
-        /// <summary>Ticks from the face day's start, so a day's record needs no more than a ushort.</summary>
+        /// <summary>Whole motion seconds from the face day's start (SimSidecar v19; holds up to 18.2 hours in a ushort).</summary>
         public readonly ushort[] RecEntry, RecExit;
         public readonly byte[] RecCount, RecHead;
 
@@ -293,13 +293,14 @@ namespace MountainPlanner.Simulation
         // ================= the day record (GU-02) =================
 
         /// <summary>
-        /// Writes a finished segment into the skier's record and folds it into the running hash. Ticks are offsets from the
-        /// face day's start, which a ushort holds (a face day is about 8,900 ticks).
+        /// Writes a finished segment into the skier's record and folds it into the running hash. Offsets are stored as
+        /// whole motion seconds from the face day's start (SimSidecar v19), so a full 1:1 ski day (28,800 s, up to 18.2 h)
+        /// fits in a ushort without overflow.
         /// </summary>
-        public void Record(int s, ushort segment, long entryTick, long exitTick, long dayStartTick)
+        public void Record(int s, ushort segment, long entryTick, long exitTick, long dayStartTick, int tickMs)
         {
             int at = s * RecordSegments + (RecHead[s] + RecCount[s]) % RecordSegments;
-            ushort a = Offset(entryTick, dayStartTick), b = Offset(exitTick, dayStartTick);
+            ushort a = OffsetSeconds(entryTick, dayStartTick, tickMs), b = OffsetSeconds(exitTick, dayStartTick, tickMs);
             RecSeg[at] = segment; RecEntry[at] = a; RecExit[at] = b;
             if (RecCount[s] < RecordSegments) RecCount[s]++;
             else RecHead[s] = (byte)((RecHead[s] + 1) % RecordSegments);
@@ -309,10 +310,12 @@ namespace MountainPlanner.Simulation
             RecHash[s] = h;
         }
 
-        static ushort Offset(long tick, long dayStartTick)
+        static ushort OffsetSeconds(long tick, long dayStartTick, int tickMs)
         {
             long d = tick - dayStartTick;
-            return d <= 0 ? (ushort)0 : d >= ushort.MaxValue ? ushort.MaxValue : (ushort)d;
+            if (d <= 0) return 0;
+            long sec = d * tickMs / 1000L;
+            return sec >= ushort.MaxValue ? ushort.MaxValue : (ushort)sec;
         }
 
         static ulong Fold(ulong h, ulong v)

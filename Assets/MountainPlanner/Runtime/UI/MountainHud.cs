@@ -41,8 +41,10 @@ namespace MountainPlanner.UI
         public event Action CreditsChosen;
         /// <summary>The bar's pause button (Space does the same).</summary>
         public event Action PauseChosen;
-        /// <summary>A speed arrow, 1 to 4 (the number keys do the same).</summary>
+        /// <summary>A speed preset arrow, 1 to 4 (the number keys do the same).</summary>
         public event Action<int> SpeedChosen;
+        /// <summary>TM-03 v2: an exact speed multiplier from the fine-speed popover (1..64, or 0 for Max).</summary>
+        public event Action<int> SpeedMultiplierChosen;
 
         /// <summary>Where the contour labels go (behind the panels); <see cref="ContourLabelOverlay"/> fills it.</summary>
         public VisualElement ContourLabelLayer => _root.Q("contour-labels");

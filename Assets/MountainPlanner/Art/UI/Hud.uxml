@@ -13,6 +13,7 @@
         <ui:VisualElement name="tool-strip" class="tool-strip hidden" picking-mode="Ignore" />
 
         <!-- Toolbox tray (Phase 3 fills it): tabs, the tool label, and a tile per tool -->
+        <ui:VisualElement name="bar-speed-popover" class="drop spdp panel-shadowed hidden" />
         <ui:VisualElement name="toolbox" class="box panel-shadowed hidden">
             <ui:VisualElement class="tabs">
                 <ui:Button name="toolbox-tab-lifts" class="tab tab--on" text="Lifts" />
@@ -100,11 +101,12 @@
             <ui:VisualElement class="cell cell--speed">
                 <ui:VisualElement class="sep" picking-mode="Ignore" />
                 <ui:VisualElement name="bar-speed" class="spd">
-                    <ui:Button name="bar-speed-1" class="spd__b spd__b--on" tooltip="Speed 1×"><hud:HudIcon icon="s-speed" class="spd__icon" picking-mode="Ignore" /></ui:Button>
-                    <ui:Button name="bar-speed-2" class="spd__b" tooltip="Speed 2×"><hud:HudIcon icon="s-speed" class="spd__icon" picking-mode="Ignore" /></ui:Button>
-                    <ui:Button name="bar-speed-3" class="spd__b" tooltip="Speed 4×"><hud:HudIcon icon="s-speed" class="spd__icon" picking-mode="Ignore" /></ui:Button>
-                    <ui:Button name="bar-speed-4" class="spd__b" tooltip="Speed 8×"><hud:HudIcon icon="s-speed" class="spd__icon" picking-mode="Ignore" /></ui:Button>
+                    <ui:Button name="bar-speed-1" class="spd__b spd__b--on" tooltip="Real time (1×)"><hud:HudIcon icon="s-speed" class="spd__icon" picking-mode="Ignore" /></ui:Button>
+                    <ui:Button name="bar-speed-2" class="spd__b" tooltip="Speed 18×"><hud:HudIcon icon="s-speed" class="spd__icon" picking-mode="Ignore" /></ui:Button>
+                    <ui:Button name="bar-speed-3" class="spd__b" tooltip="Speed 32×"><hud:HudIcon icon="s-speed" class="spd__icon" picking-mode="Ignore" /></ui:Button>
+                    <ui:Button name="bar-speed-4" class="spd__b" tooltip="Max skip speed"><hud:HudIcon icon="s-speed" class="spd__icon" picking-mode="Ignore" /></ui:Button>
                 </ui:VisualElement>
+                <ui:Button name="bar-speed-fine" class="spd__fine mono" text="1×" tooltip="Fine speed (1×–64×)" />
             </ui:VisualElement>
             <ui:VisualElement class="grow" picking-mode="Ignore" />
             <!-- Task P2-06: a background download (the mockup's demo=dl); hidden unless one runs, waits or stopped. -->
