@@ -579,7 +579,9 @@ def main():
 
     if "render" in opts:
         import render_flora
+        import render_preview
         render_flora.GRADE = opts.get("grade", "bluebird").lower() != "plain"
+        render_preview.FAST = opts.get("fast", "0").lower() in ("1", "true", "on")
         render_flora.render_all(models, built, opts["render"])
     return over
 

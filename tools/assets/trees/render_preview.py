@@ -24,8 +24,10 @@ SNOW = (0.90, 0.93, 0.95, 1)
 
 # Review grade matching Presentation/LookStyle.cs "Bluebird" and tools/assets/lifts/render_review.py (AS9).
 GRADE = False
+FAST = False
 BLUEBIRD = {"exposure": 0.2, "sun": 1.15, "saturation": 1.10, "vignette": 0.16}
 _LAST_SUN = None
+_DEVICE_LOGGED = False
 
 
 def srgb(hex_colour):
@@ -45,24 +47,35 @@ def flat_material(name, rgba, emission=False):
 
 
 def setup_render(width, height, samples=64):
+    global _DEVICE_LOGGED
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     prefs = bpy.context.preferences.addons["cycles"].preferences
-    for kind in ("OPTIX", "CUDA"):
+    picked = "CPU"
+    for kind in ("CUDA", "OPTIX"):
         try:
             prefs.compute_device_type = kind
             prefs.get_devices()
-            if any(d.type == kind for d in prefs.devices):
+            gpus = [d for d in prefs.devices if d.type == kind]
+            if gpus:
                 for d in prefs.devices:
                     d.use = d.type == kind
                 s.cycles.device = "GPU"
+                picked = f"GPU ({kind}: {gpus[0].name})"
                 break
         except TypeError:
             continue
+    if not _DEVICE_LOGGED:
+        print(f"[render] Cycles device: {picked} (fast={FAST})", flush=True)
+        _DEVICE_LOGGED = True
+    if FAST:
+        width = max(640, int(width * 0.55))
+        height = max(360, int(height * 0.55))
+        samples = min(samples, 24)
     s.cycles.samples = samples
     s.cycles.use_denoising = True
-    s.cycles.transparent_max_bounces = 128
-    s.cycles.max_bounces = 8
+    s.cycles.transparent_max_bounces = 32 if FAST else 64
+    s.cycles.max_bounces = 4 if FAST else 8
     s.render.resolution_x, s.render.resolution_y = width, height
     s.render.resolution_percentage = 100
     s.render.image_settings.file_format = "PNG"

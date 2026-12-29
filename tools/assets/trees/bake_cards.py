@@ -86,11 +86,12 @@ def _setup_bake_scene(size, samples=24):
     sc = bpy.data.scenes.new("CardBakeScene")
     sc.render.engine = "CYCLES"
     prefs = bpy.context.preferences.addons["cycles"].preferences
-    for kind in ("OPTIX", "CUDA"):
+    for kind in ("CUDA", "OPTIX"):
         try:
             prefs.compute_device_type = kind
             prefs.get_devices()
-            if any(d.type == kind for d in prefs.devices):
+            gpus = [d for d in prefs.devices if d.type == kind]
+            if gpus:
                 for d in prefs.devices:
                     d.use = d.type == kind
                 sc.cycles.device = "GPU"

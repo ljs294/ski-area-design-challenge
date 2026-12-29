@@ -1208,6 +1208,7 @@ def main():
     if "render" in opts:
         import render_preview
         render_preview.GRADE = opts.get("grade", "bluebird").lower() != "plain"
+        render_preview.FAST = opts.get("fast", "0").lower() in ("1", "true", "on")
         render_preview.render_all(species, built, seasons, opts["render"], opts.get("shots"))
     return over
 
