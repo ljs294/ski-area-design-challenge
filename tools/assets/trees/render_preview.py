@@ -232,8 +232,10 @@ def set_season(species, seasons, season):
             nodes["SnowLoad"].outputs[0].default_value = base if winter else 0.0
         if "LeafShow" in nodes:
             nodes["LeafShow"].outputs[0].default_value = stage["show"]
-            nodes["ColourMix"].outputs[0].default_value = stage["colour"]
-            nodes["Tint"].outputs[0].default_value = stage["tint"]
+            if "ColourMix" in nodes:
+                nodes["ColourMix"].outputs[0].default_value = stage["colour"]
+            if "Tint" in nodes:
+                nodes["Tint"].outputs[0].default_value = stage["tint"]
     for sp in species:
         imgs = seasons.get(sp["id"]) or {}
         if not imgs:
