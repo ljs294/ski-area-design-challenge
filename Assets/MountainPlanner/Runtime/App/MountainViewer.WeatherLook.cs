@@ -116,11 +116,11 @@ namespace MountainPlanner.App
             Toast("Demo 108: looking for a big storm in this season's forecast…");
             bool big = false;
             for (int k = 0; k < 40 && !(big = BigStormAhead()); k++) yield return SkipAndWait(SimCommandKind.SkipToMorning);
-            SendSim(SimCommandKind.SetSpeed, Pacing.Default.Speeds.Length);
+            SendSim(SimCommandKind.SetSpeed, Pacing.Default.PresetSpeeds.Length);
             float give = Time.unscaledTime + 600;
             while (_simNow.WeatherHour.State < 1 && _simNow.WeatherHour.Liquid <= 0 && Time.unscaledTime < give) yield return null;
             SendSim(SimCommandKind.SetSpeed, 3);
-            Toast(big ? "A big storm is building: watch it cross the mountain at 4×" : "A storm is building (no big one this month): 4×");
+            Toast(big ? "A big storm is building: watch it cross the mountain at 32×" : "A storm is building (no big one this month): 32×");
         }
 
         bool BigStormAhead()

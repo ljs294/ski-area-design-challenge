@@ -783,12 +783,13 @@ namespace MountainPlanner.App
         {
             var s = _simNow;
             if (s == null || !_simClock.Now.IsValid) return;
-            Hud.SetClock(_simClock.Now, s.Speed, s.Paused, HudText.SimDay(s.Phase, s.SeasonDay), HudText.SimDate(s.Month, s.Third, s.DayType));
+            Hud.SetClock(_simClock.Now, s.Speed, s.RequestedMultiplier, s.MaxSpeedMode, s.NightRateCapped, s.Paused,
+                HudText.SimDay(s.Phase, s.SeasonDay), HudText.SimDate(s.Month, s.Third, s.DayType));
             SetHudWeather();
         }
 
-        /// <summary>A lift's chairs' time: its rope's travel from the simulation, or the review movie's own step.</summary>
-        double ChairSeconds(LiftId id) => _chairsOverride ? _chairOverrideSeconds : _ropes != null ? _ropes.Seconds(id.Value) : 0;
+        /// <summary>A lift's chairs' time: its presentation visual rope travel (capped at MaxVisualChairSpeed), or the review movie's own step.</summary>
+        double ChairSeconds(LiftId id) => _chairsOverride ? _chairOverrideSeconds : _ropes != null ? _ropes.VisualSeconds(id.Value) : 0;
 
         /// <summary>The F1 panel's Simulation rows: open or closed, the skips, the seed and the tick's cost (BG-01).</summary>
         void DrawSimulationRows(ref float y, float row, float x0, float w, Action<string> caption, Func<int, string, bool> button,

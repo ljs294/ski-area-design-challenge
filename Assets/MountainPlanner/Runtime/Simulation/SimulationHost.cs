@@ -42,7 +42,9 @@ namespace MountainPlanner.Simulation
         // ---- the worker's own ----
         long _lastMicros;
         long _accMicros;          // motion microseconds owed
-        int _speed = 1;
+        int _speed = 1;           // active HUD preset (1..4, or 0 for custom fine speed)
+        int _requestedMultiplier; // 1..64, or 0 for uncapped Max live-skip speed
+        bool _wasDayRate;
         bool _paused = true;
         /// <summary>Held (<see cref="SimCommandKind.Hold"/>): nothing steps, not even a skip, until the release.</summary>
         bool _held;
@@ -63,6 +65,10 @@ namespace MountainPlanner.Simulation
         public const int SkipBatchMicros = 50_000;
         /// <summary>A skip batch's tick cap, for a real-time source that doesn't move (tests).</summary>
         public const int SkipBatchMaxSteps = 20_000;
+        /// <summary>TM-03 v2: the longest a Max live-skip batch runs before publishing a live snapshot, real µs.</summary>
+        public const int MaxSpeedBatchMicros = 25_000;
+        /// <summary>TM-03 v2: a Max live-skip batch's step cap, for a fake clock that doesn't advance during a pass (tests).</summary>
+        public const int MaxSpeedBatchMaxSteps = 2_000;
 
         /// <summary>
         /// Task 4.34: a quiet skip stages no snow or fine tiles for the screen while it runs (the screen shows a dialog, not the
@@ -103,6 +109,8 @@ namespace MountainPlanner.Simulation
             _world = world ?? throw new ArgumentNullException(nameof(world));
             _time = time ?? throw new ArgumentNullException(nameof(time));
             Pacing = world.Pacing;
+            _requestedMultiplier = Pacing.PresetSpeeds[0];
+            _wasDayRate = _world.DayRateNow;
             _queue = new CommandQueue(512);
             _buffers = new SnapshotBuffers(Pacing);
             _lastMicros = _windowStart = _time.Microseconds;
@@ -179,6 +187,11 @@ namespace MountainPlanner.Simulation
                 RunSkipBatch();
                 wait = _skip != SkipKind.None ? 0 : NextWait();
             }
+            else if (!_paused && MaxSpeedMode)
+            {
+                RunMaxBatch();
+                wait = (!_paused && !_held && MaxSpeedMode) ? 0 : NextWait();
+            }
             else
             {
                 if (!_paused) RunOwed(dt);
@@ -203,13 +216,39 @@ namespace MountainPlanner.Simulation
             return wait;
         }
 
+        bool MaxSpeedMode => _requestedMultiplier == 0;
+
+        int EffectiveMultiplier(out bool nightCapped)
+        {
+            if (MaxSpeedMode)
+            {
+                nightCapped = false;
+                return Pacing.Speeds[Pacing.Speeds.Length - 1];
+            }
+            if (!_world.DayRateNow && _requestedMultiplier > Pacing.MaxNightSpeed)
+            {
+                nightCapped = true;
+                return Pacing.MaxNightSpeed;
+            }
+            nightCapped = false;
+            return _requestedMultiplier;
+        }
+
+        int PresetForMultiplier(int mult)
+        {
+            for (int i = 0; i < Pacing.PresetSpeeds.Length; i++)
+                if (Pacing.PresetSpeeds[i] == mult) return i + 1;
+            return 0;
+        }
+
         int NextWait()
         {
             if (_paused) return -1;
+            if (MaxSpeedMode) return 0;
             long tickMicros = Pacing.TickMs * 1000L;
             long need = tickMicros - _accMicros;
-            int perSecond = Pacing.Speeds[_speed - 1];
-            long realMicros = need <= 0 ? 0 : need / perSecond;
+            int perSecond = EffectiveMultiplier(out _);
+            long realMicros = need <= 0 ? 0 : need / Math.Max(1, perSecond);
             return (int)Math.Max(1, Math.Min(20, realMicros / 1000));
         }
 
@@ -231,9 +270,19 @@ namespace MountainPlanner.Simulation
             switch (c.Kind)
             {
                 case SimCommandKind.SetSpeed:
-                    _speed = (int)Math.Max(1, Math.Min(Pacing.Speeds.Length, c.A));
+                    _speed = (int)Math.Max(1, Math.Min(Pacing.PresetSpeeds.Length, c.A));
+                    _requestedMultiplier = Pacing.PresetSpeeds[_speed - 1];
                     _paused = false;
                     break;
+                case SimCommandKind.SetSpeedMultiplier:
+                {
+                    int maxMult = Pacing.Speeds[Pacing.Speeds.Length - 1];
+                    int m = (int)Math.Max(0, Math.Min(maxMult, c.A));
+                    _requestedMultiplier = m;
+                    _speed = PresetForMultiplier(m);
+                    _paused = false;
+                    break;
+                }
                 case SimCommandKind.Pause:
                     _paused = true;
                     break;
@@ -274,26 +323,54 @@ namespace MountainPlanner.Simulation
             }
         }
 
-        /// <summary>Ticks the real time owes at the speed, each step timed (BG-01); the backlog is capped (honest slowdown).</summary>
+        /// <summary>Ticks the real time owes at the effective speed, each step timed (BG-01); the backlog is capped (honest slowdown).</summary>
         void RunOwed(long realMicros)
         {
-            long perSecond = Pacing.Speeds[_speed - 1];
+            bool isDay = _world.DayRateNow;
+            if (isDay != _wasDayRate)
+            {
+                _wasDayRate = isDay;
+                _accMicros = 0;   // never carry a high-speed day backlog into the 240x night clock (or vice versa)
+            }
+            long perSecond = EffectiveMultiplier(out _);
             long tickMicros = Pacing.TickMs * 1000L;
             long asked = realMicros * perSecond;
             _windowAsked += asked;
             _accMicros += asked;
             long cap = perSecond * Pacing.MaxBacklogRealTicks * tickMicros;
             if (_accMicros > cap) _accMicros = cap;
-            while (_accMicros >= tickMicros && !_stop && !_held)
+            while (_accMicros >= tickMicros && !_stop && !_held && !_paused && !MaxSpeedMode)
             {
                 long owed = _accMicros / tickMicros;
                 int k = RunStep((int)Math.Min(owed, Pacing.IdleTickFactor));
                 _accMicros -= k * tickMicros;
                 _windowRan += k * tickMicros;
+                // Entering night from a high-speed day clears leftover backlog immediately so night stays normalized.
+                if (_world.DayRateNow != _wasDayRate)
+                {
+                    bool nowDay = _world.DayRateNow;
+                    _wasDayRate = nowDay;
+                    if (!nowDay) { _accMicros = 0; break; }
+                }
                 // A command arriving mid-backlog takes effect at the next tick, not after the whole backlog.
                 if (_queue.Count > 0) TakeCommands();
                 if (_skip != SkipKind.None) break;
             }
+        }
+
+        /// <summary>TM-03 v2: Preset 4 Max live-skip mode runs bounded worker batches while publishing live snapshots.</summary>
+        void RunMaxBatch()
+        {
+            long start = _time.Microseconds;
+            int steps = 0;
+            _accMicros = 0;
+            while (!_stop && !_held && !_paused && MaxSpeedMode && _skip == SkipKind.None)
+            {
+                RunStep(Pacing.IdleTickFactor);
+                if (++steps >= MaxSpeedBatchMaxSteps || _time.Microseconds - start >= MaxSpeedBatchMicros) break;
+                if (_queue.Count > 0) { TakeCommands(); if (_skip != SkipKind.None || _held || _paused || !MaxSpeedMode) break; }
+            }
+            _wasDayRate = _world.DayRateNow;
         }
 
         void RunSkipBatch()
@@ -372,9 +449,13 @@ namespace MountainPlanner.Simulation
             _world.Write(s);
             // GU-16 v2 (4.13): the skiers' places go over with every snapshot, beside it, so the screen draws the same tick.
             _world.PublishSkierRender();
+            int eff = EffectiveMultiplier(out bool nightCapped);
             s.Seq = ++_published;
             s.Speed = _speed;
-            s.TicksPerRealTick = Pacing.Speeds[_speed - 1];
+            s.TicksPerRealTick = eff;
+            s.RequestedMultiplier = _requestedMultiplier;
+            s.MaxSpeedMode = MaxSpeedMode;
+            s.NightRateCapped = nightCapped;
             s.Paused = _paused;
             s.Held = _held;
             s.SustainedPermille = _sustained;
@@ -494,27 +575,42 @@ namespace MountainPlanner.Simulation
     }
 
     /// <summary>
-    /// RP-07 v2's render clock: chairs drawn between the two newest snapshots, never ahead of the newest (no guessing). The
-    /// drawn tick moves on at the speed's rate in real time and stops at the newest; each lift's rope travel is interpolated
-    /// between the two snapshots by ID. Engine-free and allocation-free after construction.
+    /// RP-07 v2/v3's render clock: maintains two synchronized tracks per lift — exact sim rope travel
+    /// (<see cref="SimSeconds"/> / <see cref="Seconds"/>) interpolated between the two newest snapshots, and a
+    /// presentation-only visual rope clock (<see cref="VisualSeconds"/>) capped at <see cref="Pacing.MaxVisualChairSpeed"/>
+    /// that stops immediately on pause/hold/closing and smoothly phase-locks back (modulo carrier interval, forward-only)
+    /// when speed drops back to or below the cap. Engine-free and allocation-free after construction.
     /// </summary>
     public sealed class RopeClock
     {
-        readonly ulong[] _newIds, _oldIds;
+        readonly ulong[] _newIds, _oldIds, _visIds;
         readonly long[] _newMs, _oldMs;
-        int _newCount, _oldCount;
+        readonly LiftRunState[] _newState;
+        readonly int[] _newIntervalMs;
+        readonly double[] _visMs, _visScratch, _prevSimMs, _prevSimScratch;
+        readonly int _maxVisualChairSpeed;
+        int _newCount, _oldCount, _visCount;
         long _newTick = -1, _oldTick = -1, _seq = -1;
         double _drawTick;
         int _ticksPerSecond;
+        bool _paused, _held, _maxMode;
 
         public RopeClock(Pacing p)
         {
-            _newIds = new ulong[p.MaxLifts]; _oldIds = new ulong[p.MaxLifts];
+            _maxVisualChairSpeed = Math.Max(1, p.MaxVisualChairSpeed);
+            _newIds = new ulong[p.MaxLifts]; _oldIds = new ulong[p.MaxLifts]; _visIds = new ulong[p.MaxLifts];
             _newMs = new long[p.MaxLifts]; _oldMs = new long[p.MaxLifts];
+            _newState = new LiftRunState[p.MaxLifts];
+            _newIntervalMs = new int[p.MaxLifts];
+            _visMs = new double[p.MaxLifts]; _visScratch = new double[p.MaxLifts];
+            _prevSimMs = new double[p.MaxLifts]; _prevSimScratch = new double[p.MaxLifts];
         }
 
-        /// <summary>The tick the chairs are drawn at.</summary>
+        /// <summary>The tick the simulation layer is drawn at.</summary>
         public double DrawTick => _drawTick;
+
+        /// <summary>True when visual chair motion is currently capped below the simulation speed.</summary>
+        public bool VisualCapped { get; private set; }
 
         /// <summary>Once a frame: the newest snapshot and the real seconds since the last frame.</summary>
         public void Advance(SimSnapshot s, double realSeconds, int tickMs)
@@ -528,34 +624,117 @@ namespace MountainPlanner.Simulation
                     _oldCount = _newCount; _oldTick = _newTick;
                     _newCount = s.LiftCount;
                     Array.Copy(s.LiftIds, _newIds, _newCount); Array.Copy(s.RunMs, _newMs, _newCount);
+                    Array.Copy(s.LiftStates, _newState, _newCount); Array.Copy(s.IntervalMs, _newIntervalMs, _newCount);
                     _newTick = s.Tick;
-                    if (_oldTick < 0) { _oldTick = _newTick; Array.Copy(_newIds, _oldIds, _newCount); Array.Copy(_newMs, _oldMs, _newCount); _oldCount = _newCount; _drawTick = _newTick; }
+                    if (_oldTick < 0)
+                    {
+                        _oldTick = _newTick;
+                        Array.Copy(_newIds, _oldIds, _newCount); Array.Copy(_newMs, _oldMs, _newCount);
+                        _oldCount = _newCount;
+                        _drawTick = _newTick;
+                    }
                 }
                 else
                 {
                     // Same tick, a new design (lifts added or gone): take the newest ropes as they are.
                     _newCount = s.LiftCount;
                     Array.Copy(s.LiftIds, _newIds, _newCount); Array.Copy(s.RunMs, _newMs, _newCount);
+                    Array.Copy(s.LiftStates, _newState, _newCount); Array.Copy(s.IntervalMs, _newIntervalMs, _newCount);
                 }
-                _ticksPerSecond = s.Paused ? 0 : s.TicksPerRealTick * (1000 / Math.Max(1, tickMs));
+                // Reconcile per-lift visual clocks by ID without allocating.
+                for (int i = 0; i < _newCount; i++)
+                {
+                    int prev = Find(_visIds, _visCount, _newIds[i]);
+                    if (prev >= 0)
+                    {
+                        _visScratch[i] = _visMs[prev];
+                        _prevSimScratch[i] = _prevSimMs[prev];
+                    }
+                    else
+                    {
+                        double init = SimMsAtIndex(i);
+                        _visScratch[i] = init;
+                        _prevSimScratch[i] = init;
+                    }
+                }
+                Array.Copy(_newIds, _visIds, _newCount);
+                Array.Copy(_visScratch, _visMs, _newCount);
+                Array.Copy(_prevSimScratch, _prevSimMs, _newCount);
+                _visCount = _newCount;
+
+                _paused = s.Paused;
+                _held = s.Held;
+                _maxMode = s.MaxSpeedMode;
+                _ticksPerSecond = (_paused || _held) ? 0 : s.TicksPerRealTick * (1000 / Math.Max(1, tickMs));
+                VisualCapped = !_paused && !_held && (_maxMode || s.TicksPerRealTick > _maxVisualChairSpeed);
             }
             if (_newTick < 0) return;
+            if (realSeconds < 0) realSeconds = 0;
             _drawTick += realSeconds * _ticksPerSecond;
             if (_drawTick > _newTick) _drawTick = _newTick;
             if (_drawTick < _oldTick) _drawTick = _oldTick;   // fell behind (a skip, a hitch): catch up to the older snapshot
+
+            // Advance visual rope track per lift: capped at MaxVisualChairSpeed, stops immediately on pause/hold/closing,
+            // and eases smoothly (forward-only, modulo carrier interval) into phase lock when dropping below the cap.
+            for (int i = 0; i < _newCount; i++)
+            {
+                double targetMs = SimMsAtIndex(i);
+                double simStep = Math.Max(0.0, targetMs - _prevSimMs[i]);
+                _prevSimMs[i] = targetMs;
+                if (_paused || _held) continue;
+                bool running = _newState[i] == LiftRunState.Running || (_newState[i] == LiftRunState.Planned && simStep > 0);
+                if (!running) continue;
+                if (VisualCapped)
+                {
+                    _visMs[i] += realSeconds * 1000.0 * _maxVisualChairSpeed;
+                }
+                else if (simStep > 0)
+                {
+                    double iv = _newIntervalMs[i] > 0 ? _newIntervalMs[i] : 6000.0;
+                    double proposed = _visMs[i] + simStep;
+                    double err = ((targetMs - proposed) % iv + iv) % iv;
+                    if (err > iv * 0.5) err -= iv;
+                    if (Math.Abs(err) < 0.5) _visMs[i] = proposed + err;
+                    else if (err > 0)
+                    {
+                        double ease = Math.Min(err, Math.Max(simStep * 0.6, realSeconds * 1500.0));
+                        _visMs[i] = proposed + ease;
+                    }
+                    else
+                    {
+                        // Strictly forward-only: slow down to at most 0.5x sim rate so chairs never roll backwards.
+                        double ease = Math.Min(-err, simStep * 0.5);
+                        _visMs[i] = proposed - ease;
+                    }
+                }
+            }
         }
 
-        /// <summary>A lift's rope travel at the drawn tick, seconds; 0 for a lift no snapshot has yet.</summary>
-        public double Seconds(ulong liftId)
+        double SimMsAtIndex(int n)
         {
-            int n = Find(_newIds, _newCount, liftId);
-            if (n < 0) return 0;
             long newMs = _newMs[n];
-            int o = Find(_oldIds, _oldCount, liftId);
-            if (o < 0 || _newTick <= _oldTick) return newMs / 1000.0;
+            int o = Find(_oldIds, _oldCount, _newIds[n]);
+            if (o < 0 || _newTick <= _oldTick) return newMs;
             long oldMs = _oldMs[o];
             double f = (_drawTick - _oldTick) / (_newTick - _oldTick);
-            return (oldMs + (newMs - oldMs) * f) / 1000.0;
+            return oldMs + (newMs - oldMs) * f;
+        }
+
+        /// <summary>A lift's exact simulation rope travel at the drawn tick, seconds; 0 for a lift no snapshot has yet.</summary>
+        public double SimSeconds(ulong liftId)
+        {
+            int n = Find(_newIds, _newCount, liftId);
+            return n < 0 ? 0 : SimMsAtIndex(n) / 1000.0;
+        }
+
+        /// <summary>Alias for <see cref="SimSeconds"/> (exact simulation rope travel).</summary>
+        public double Seconds(ulong liftId) => SimSeconds(liftId);
+
+        /// <summary>A lift's presentation visual rope travel (capped at MaxVisualChairSpeed), seconds; 0 if unknown.</summary>
+        public double VisualSeconds(ulong liftId)
+        {
+            int n = Find(_visIds, _visCount, liftId);
+            return n < 0 ? 0 : _visMs[n] / 1000.0;
         }
 
         static int Find(ulong[] ids, int count, ulong id)

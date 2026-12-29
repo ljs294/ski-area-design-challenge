@@ -121,8 +121,6 @@ namespace MountainPlanner.App
             // The snapshot's lifts are the design's, by id (both sorted), as the dots match them.
             if (_designToSnapshot.Length != design.Lifts.Length) _designToSnapshot = new int[design.Lifts.Length];
             if (_trafficLabelText.Length != design.Lifts.Length) _trafficLabelText = new string[design.Lifts.Length];
-            var speeds = Pacing.Default.Speeds;
-            int factor = s.Paused || s.Speed < 1 || s.Speed > speeds.Length ? 1 : speeds[s.Speed - 1];
             bool relabel = _trafficLabels == null || _trafficLabels.Count != design.Lifts.Length || !ReferenceEquals(_trafficLabelsFor, paths);
             int k = 0;
             for (int i = 0; i < design.Lifts.Length; i++)
@@ -135,7 +133,7 @@ namespace MountainPlanner.App
                 float boarded = at < 0 || at >= f.LiftCount ? 0 : today ? s.RidesToday[at] / hours : f.LiftLastHour[at];
                 float capacity = at >= 0 && at < f.LiftCount ? f.LiftHourCapacity[at] : 0;
                 _traffic.SetLift(i, TrafficView.LoadStep(boarded, capacity), line);
-                _trafficLabelText[i] = line > 0 ? LineText(line, (int)(s.WaitMs[at] / 1000 / factor)) : "";
+                _trafficLabelText[i] = line > 0 ? LineText(line, s.WaitMs[at] / 1000) : "";
                 if (!relabel) _trafficLabels.SetText(i, _trafficLabelText[i]);
             }
             if (relabel) { LabelTrafficLines(); _trafficLabelsFor = paths; }
@@ -197,9 +195,7 @@ namespace MountainPlanner.App
                 int at = lift < _designToSnapshot.Length ? _designToSnapshot[lift] : -1;
                 if (at < 0 || at >= f.LiftCount) { NoTrafficReadout(); return; }
                 int line = s.LineCount[at];
-                var speeds = Pacing.Default.Speeds;
-                int factor = s.Paused || s.Speed < 1 || s.Speed > speeds.Length ? 1 : speeds[s.Speed - 1];
-                int wait = (int)(s.WaitMs[at] / 1000 / factor);
+                int wait = s.WaitMs[at] / 1000;
                 float boarded = today ? s.RidesToday[at] / HoursOpen(s) : f.LiftLastHour[at];
                 int full = f.LiftHourCapacity[at] <= 0 ? 0 : Mathf.RoundToInt(boarded * 100f / f.LiftHourCapacity[at]);
                 long key = 1L << 62 | (long)lift << 44 | (long)Math.Min(line, 65535) << 28 | (long)Math.Min(wait, 65535) << 12 | (long)Math.Min(full, 999) << 2 | (today ? 1L : 0);

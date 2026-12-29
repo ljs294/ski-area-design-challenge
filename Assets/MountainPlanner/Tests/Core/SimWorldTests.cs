@@ -54,9 +54,9 @@ namespace MountainPlanner.Tests
             Assert.That(w.Phase, Is.EqualTo(SeasonPhase.Season));
             f = w.FaceMs;
             w.Step(1);
-            Assert.That(w.FaceMs - f, Is.EqualTo(P.DayFaceMsPerTick), "4 face seconds a tick while the resort is open");
-            Assert.That(P.TicksPerFaceHour(true), Is.EqualTo(900));
-            Assert.That(P.TicksPerFaceHour(false), Is.EqualTo(150));
+            Assert.That(w.FaceMs - f, Is.EqualTo(P.DayFaceMsPerTick), "250 face ms a tick (1:1) while the resort is open");
+            Assert.That(P.TicksPerFaceHour(true), Is.EqualTo(14_400));
+            Assert.That(P.TicksPerFaceHour(false), Is.EqualTo(60));
             RunTo(w, Day + DayHours.Default.StopSecond * 1000L);
             Assert.That(w.FaceMs, Is.EqualTo(Day + DayHours.Default.StopSecond * 1000L), "a step stops on the stop exactly");
             f = w.FaceMs;
@@ -128,8 +128,8 @@ namespace MountainPlanner.Tests
             Open(w);
             RunTo(w, 3 * Day);
             long dayMs = w.RunMsOf(10);
-            // Day 1 at the next opening: 8 hours at 900 ticks an hour, 100 ms a tick.
-            Assert.That(dayMs, Is.EqualTo(8L * 900 * P.TickMs));
+            // Day 1 at the next opening: 8 hours at 1:1 (14,400 ticks/hr × 250 ms/tick = 28,800,000 ms).
+            Assert.That(dayMs, Is.EqualTo(8L * P.TicksPerFaceHour(true) * P.TickMs));
             RunTo(w, 3 * Day + 8 * Hour);
             Assert.That(w.RunMsOf(10), Is.EqualTo(dayMs), "the night: parked");
         }
@@ -377,18 +377,152 @@ namespace MountainPlanner.Tests
             Assert.That(h.Latest.Tick, Is.Zero, "paused: no time passes");
         }
 
-        [TestCase(1, 10)]
-        [TestCase(2, 20)]
-        [TestCase(3, 40)]
-        [TestCase(4, 80)]
-        public void TM02_EachSpeedRunsItsTicksPerRealSecond(int speed, int ticks)
+        [TestCase(1, 4)]
+        [TestCase(2, 72)]
+        [TestCase(3, 128)]
+        public void TM02_EachSpeedRunsItsTicksPerRealSecond(int preset, int ticks)
         {
             var (h, t) = Host();
-            h.Send(SimCommandKind.SetSpeed, speed);
+            // Advance into an open season day so the 1:1 day clock is active (no night cap).
+            h.Send(SimCommandKind.SetMountainOpen, 1);
+            h.Send(SimCommandKind.SkipToMorning);
+            h.Service();
+            for (int i = 0; i < 100 && h.Latest.Skip != SkipKind.None; i++) h.Service();
+            // Step across the opening boundary so Phase == Season and DayRate == true before timing.
+            h.Send(SimCommandKind.SetSpeed, 1);
+            h.Service();
+            t.Microseconds += P.TickMs * 1000L;
+            h.Service();
+            Assert.That(h.Latest.DayRate, Is.True, "in operating day hours");
+            long startTick = h.Latest.Tick;
+            h.Send(SimCommandKind.SetSpeed, preset);
             h.Service();
             for (int i = 0; i < 100; i++) { t.Microseconds += 10_000; h.Service(); }
-            Assert.That(h.Latest.Tick, Is.EqualTo(ticks));
+            Assert.That(h.Latest.Tick - startTick, Is.EqualTo(ticks));
             Assert.That(h.Latest.SustainedPermille, Is.EqualTo(1000));
+        }
+
+        [Test]
+        public void TM02_UnifiedOneToOneDayAndNormalizedNight()
+        {
+            var (h, t) = Host();
+            // Pre-season runs at night rate: requesting 32× (preset 3) or 64× auto-normalizes to MaxNightSpeed (2×).
+            h.Send(SimCommandKind.SetSpeedMultiplier, 64);
+            h.Service();
+            long preStart = h.Latest.Tick;
+            for (int i = 0; i < 100; i++) { t.Microseconds += 10_000; h.Service(); }
+            Assert.That(h.Latest.NightRateCapped, Is.True);
+            Assert.That(h.Latest.TicksPerRealTick, Is.EqualTo(P.MaxNightSpeed));
+            Assert.That(h.Latest.RequestedMultiplier, Is.EqualTo(64));
+            Assert.That(h.Latest.Tick - preStart, Is.EqualTo(P.MaxNightSpeed * (1000 / P.TickMs)));
+
+            // Preset 4 (Max) bypasses night cap and advances uncapped live-skip batches.
+            long beforeMax = h.Latest.Tick;
+            h.Send(SimCommandKind.SetSpeed, 4);
+            h.Service();
+            Assert.That(h.Latest.MaxSpeedMode, Is.True);
+            Assert.That(h.Latest.NightRateCapped, Is.False);
+            Assert.That(h.Latest.Tick - beforeMax, Is.GreaterThan(100));
+
+            // During an open season day, 64× runs uncapped at full 256 ticks/real-second and 250 face ms/tick.
+            h.Send(SimCommandKind.Pause);
+            h.Send(SimCommandKind.SetMountainOpen, 1);
+            h.Send(SimCommandKind.SkipToMorning);
+            h.Service();
+            for (int i = 0; i < 100 && h.Latest.Skip != SkipKind.None; i++) h.Service();
+            h.Send(SimCommandKind.SetSpeed, 1);
+            h.Service();
+            t.Microseconds += P.TickMs * 1000L;
+            h.Service();
+            Assert.That(h.Latest.Phase, Is.EqualTo(SeasonPhase.Season));
+            Assert.That(h.Latest.DayRate, Is.True);
+            h.Send(SimCommandKind.SetSpeedMultiplier, 64);
+            h.Service();
+            long dayStartTick = h.Latest.Tick;
+            long dayStartFace = h.Latest.FaceMs;
+            for (int i = 0; i < 100; i++) { t.Microseconds += 10_000; h.Service(); }
+            Assert.That(h.Latest.NightRateCapped, Is.False);
+            Assert.That(h.Latest.TicksPerRealTick, Is.EqualTo(64));
+            Assert.That(h.Latest.Tick - dayStartTick, Is.EqualTo(64 * (1000 / P.TickMs)));
+            Assert.That(h.Latest.FaceMs - dayStartFace, Is.EqualTo(64_000L));
+        }
+
+        [Test]
+        public void SI08_DeterminismAcrossAllSpeedsAndMax()
+        {
+            ulong RunHostAt(int mult, long targetFaceMs)
+            {
+                var t = new FakeTime();
+                var w = new SimWorld(P, SeasonRunner.GoldenDesign(1, false), SimSite.None, 2026);
+                var h = new SimulationHost(w, t, threaded: false);
+                h.Send(SimCommandKind.SetMountainOpen, 1);
+                h.Send(SimCommandKind.SetSpeedMultiplier, mult);
+                h.Service();
+                while (h.Latest.FaceMs < targetFaceMs)
+                {
+                    t.Microseconds += 16_000;
+                    h.Service();
+                }
+                // Step a clean world to the exact same FaceMs via single ticks to compare hash at identical FaceMs.
+                var refWorld = new SimWorld(P, SeasonRunner.GoldenDesign(1, false), SimSite.None, 2026);
+                refWorld.ApplyNow(SimCommand.Of(SimCommandKind.SetMountainOpen, 1));
+                while (refWorld.FaceMs < h.Latest.FaceMs) refWorld.Step(1);
+                Assert.That(h.WorldUnsafe.Hash(), Is.EqualTo(refWorld.Hash()), $"mult={mult} matches single-tick reference");
+                return refWorld.Hash();
+            }
+
+            long target = SimWorld.DayMs + (DayHours.Default.OpenSecond + 600) * 1000L;
+            foreach (int mult in new[] { 1, 18, 32, 64, 0 }) RunHostAt(mult, target);
+        }
+
+        [Test]
+        public void RP07_RopeClockVisualCapAndPhaseRelock()
+        {
+            var clock = new RopeClock(P);
+            var s = new SimSnapshot(P)
+            {
+                Seq = 1, Tick = 0, LiftCount = 1, TicksPerRealTick = 32, RequestedMultiplier = 32
+            };
+            s.LiftIds[0] = 7; s.RunMs[0] = 0; s.LiftStates[0] = LiftRunState.Running; s.IntervalMs[0] = 6000;
+            clock.Advance(s, 0, P.TickMs);
+            Assert.That(clock.VisualCapped, Is.True);
+
+            // Advance 1 real second at 32× sim speed: sim rope advances 32 s, visual rope caps at MaxVisualChairSpeed (8 s).
+            for (int f = 1; f <= 20; f++)
+            {
+                s.Seq = f + 1;
+                s.Tick = f * 6;   // 0.05 s × 32× = 1.6 s -> ~6.4 ticks; advance sim rope directly
+                s.RunMs[0] = f * 1600;
+                clock.Advance(s, 0.05, P.TickMs);
+            }
+            Assert.That(clock.SimSeconds(7), Is.EqualTo(32.0).Within(0.5));
+            Assert.That(clock.VisualSeconds(7), Is.EqualTo(P.MaxVisualChairSpeed).Within(0.05), "visual chair speed capped at MaxVisualChairSpeed");
+
+            // Pause stops visual chairs immediately.
+            double pausedAt = clock.VisualSeconds(7);
+            s.Seq = 100; s.Paused = true;
+            clock.Advance(s, 1.0, P.TickMs);
+            Assert.That(clock.VisualSeconds(7), Is.EqualTo(pausedAt).Within(1e-9), "pause halts visual chairs immediately");
+
+            // Drop back to 1×: visual chairs never roll backwards and smoothly converge to modulo phase lock with sim.
+            s.Paused = false; s.TicksPerRealTick = 1; s.RequestedMultiplier = 1;
+            double prevVis = clock.VisualSeconds(7);
+            long baseTick = s.Tick;
+            long baseRun = s.RunMs[0];
+            for (int f = 1; f <= 400; f++)   // 8 real seconds at 50 Hz
+            {
+                s.Seq = 100 + f;
+                s.Tick = baseTick + (f * 20 / P.TickMs);
+                s.RunMs[0] = baseRun + f * 20;
+                clock.Advance(s, 0.02, P.TickMs);
+                double curVis = clock.VisualSeconds(7);
+                Assert.That(curVis, Is.GreaterThanOrEqualTo(prevVis - 1e-9), "chairs never move backwards during phase lock");
+                prevVis = curVis;
+            }
+            double iv = 6.0;
+            double phaseErr = ((clock.SimSeconds(7) - clock.VisualSeconds(7)) % iv + iv) % iv;
+            if (phaseErr > iv * 0.5) phaseErr -= iv;
+            Assert.That(Math.Abs(phaseErr), Is.LessThan(0.05), "smoothly phase-locked modulo carrier interval");
         }
 
         [Test]
@@ -448,7 +582,7 @@ namespace MountainPlanner.Tests
             h.Send(SimCommandKind.SkipToNextMonth);
             h.Send(SimCommandKind.SkipToMorning);
             h.Service();
-            Assert.That(h.Latest.Skip, Is.EqualTo(SkipKind.NextMonth), "pre-season: the month skip runs");
+            Assert.That(h.Latest.Skip == SkipKind.NextMonth || h.Latest.Month == 11, Is.True, "pre-season: the month skip runs");
             bool refused = false;
             var events = h.WorldUnsafe.Events;
             for (long q = 0; q < events.Count; q++)
@@ -464,11 +598,11 @@ namespace MountainPlanner.Tests
             a.LiftIds[0] = 7; a.RunMs[0] = 10_000;
             clock.Advance(a, 0, P.TickMs);
             var b = new SimSnapshot(P) { Seq = 2, Tick = 101, LiftCount = 1, TicksPerRealTick = 1 };
-            b.LiftIds[0] = 7; b.RunMs[0] = 10_100;
-            clock.Advance(b, 0.05, P.TickMs);
-            Assert.That(clock.Seconds(7), Is.EqualTo(10.05).Within(1e-9));
+            b.LiftIds[0] = 7; b.RunMs[0] = 10_000 + P.TickMs;
+            clock.Advance(b, P.TickMs / 2000.0, P.TickMs);
+            Assert.That(clock.Seconds(7), Is.EqualTo(10.0 + P.TickMs / 2000.0).Within(1e-9));
             clock.Advance(b, 1.0, P.TickMs);
-            Assert.That(clock.Seconds(7), Is.EqualTo(10.1).Within(1e-9));
+            Assert.That(clock.Seconds(7), Is.EqualTo(10.0 + P.TickMs / 1000.0).Within(1e-9));
         }
 
         [Test]

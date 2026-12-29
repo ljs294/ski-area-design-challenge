@@ -11,7 +11,7 @@ namespace MountainPlanner.Simulation
     {
         None = 0,
         // ---- the host's (never change a result, TM-03) ----
-        /// <summary>A = the speed, 1–4 (1×, 2×, 4×, 8×); also starts the clock, as the bar's buttons do.</summary>
+        /// <summary>A = the HUD preset, 1–4 (Pacing.PresetSpeeds: 1×, 18×, 32×, Max); also starts the clock.</summary>
         SetSpeed = 1,
         Pause = 2,
         Resume = 3,
@@ -32,6 +32,8 @@ namespace MountainPlanner.Simulation
         /// </summary>
         Hold = 10,
         Release = 11,
+        /// <summary>TM-03 v2: A = exact speed multiplier (1..64, or 0 for uncapped Max live-skip speed); also starts the clock.</summary>
+        SetSpeedMultiplier = 12,
         // ---- the world's (stamped and logged) ----
         /// <summary>TM-11 v2: A = 1 Open, 0 Closed.</summary>
         SetMountainOpen = 20,
@@ -105,7 +107,7 @@ namespace MountainPlanner.Simulation
         public long Tick;
         public long Seq;
 
-        public bool IsHosts => Kind >= SimCommandKind.SetSpeed && Kind <= SimCommandKind.Release;
+        public bool IsHosts => Kind >= SimCommandKind.SetSpeed && Kind <= SimCommandKind.SetSpeedMultiplier;
 
         public static SimCommand Of(SimCommandKind kind, long a = 0, object payload = null, long issuedAgainstTick = -1) =>
             new SimCommand { Kind = kind, A = a, Payload = payload, IssuedAgainstTick = issuedAgainstTick };

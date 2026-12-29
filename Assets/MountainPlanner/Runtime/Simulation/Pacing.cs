@@ -14,7 +14,8 @@ namespace MountainPlanner.Simulation
     public sealed class Pacing
     {
         /// <summary>The table's layout version: a new or renamed entry bumps it.</summary>
-        public const int Version = 20;   // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
+        public const int Version = 21;   // 21: unified 1:1 operating day clock (Option 1a: TM-02 v3, TM-03 v2, TM-04 v2, SI-04 v2; TickMs 250, DayHourRealSeconds 3600, PresetSpeeds, MaxNightSpeed, MaxVisualChairSpeed, ChairSpeedFactor/SkierSpeedFactor/RideCompression = 1)
+                                        // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
                                         // 4: task 4.13's confidence speed (GU-10 v2)
                                         // 5: task 4.05's weather (WX-17 v2, WX-28 v2, WX-29, WX-34 v2, WX-35, WX-36 v2, WX-39)
                                         // 6: task 4.05 PR B2's weather over the map (WX-35, WX-39) and PR C's forecast (WX-05 v3, WX-41)
@@ -46,14 +47,20 @@ namespace MountainPlanner.Simulation
 
         // ---- The tick and the clocks (SI-04, TM-01–TM-03) ----
 
-        /// <summary>SI-04: real milliseconds per motion tick at 1×.</summary>
+        /// <summary>SI-04 v2: real milliseconds per motion tick at 1×.</summary>
         public readonly int TickMs;
-        /// <summary>TM-02 v2: real seconds a face hour takes from the resort's opening to its stop (90: a 12-minute 8:30–4:30 day).</summary>
+        /// <summary>TM-02 v3: real seconds a face hour takes from the resort's opening to its stop (3600: unified 1:1 day).</summary>
         public readonly int DayHourRealSeconds;
-        /// <summary>TM-02 v2: real seconds every other face hour takes (15: a 4-minute night at the default hours).</summary>
+        /// <summary>TM-02 v3: real seconds every other face hour takes (15: a 4-minute night at 1×, 2-minute night at MaxNightSpeed 2).</summary>
         public readonly int NightHourRealSeconds;
-        /// <summary>TM-03: ticks per real tick at the four speeds, 1× to 8× (the bar's buttons and keys 1–4).</summary>
+        /// <summary>TM-03 v2: fine-grained speed ladder (ticks per real tick: 1× to 64×).</summary>
         public readonly int[] Speeds;
+        /// <summary>TM-03 v2: the four HUD speed presets (bar buttons and keys 1–4; 0 = uncapped Max live-skip speed).</summary>
+        public readonly int[] PresetSpeeds;
+        /// <summary>TM-02 v3: caps finite speeds during night/pre-season/summer so overnight operations stay watchable (Max and Skip bypass).</summary>
+        public readonly int MaxNightSpeed;
+        /// <summary>TM-03 v2: Presentation-only visual chair velocity cap in RopeClock (SimWorld stays uncapped).</summary>
+        public readonly int MaxVisualChairSpeed;
         /// <summary>SI-11 v2: motion ticks one idle step may cover, when no skier exists and no lift runs.</summary>
         public readonly int IdleTickFactor;
         /// <summary>SI-03 v2: a command issued against a snapshot more than this many ticks old is rejected.</summary>
@@ -503,7 +510,11 @@ namespace MountainPlanner.Simulation
             DayHourRealSeconds = Int(map, nameof(DayHourRealSeconds), 1, 36_000);
             NightHourRealSeconds = Int(map, nameof(NightHourRealSeconds), 1, 36_000);
             Speeds = Ints(map, nameof(Speeds), 1, 64);
-            if (Speeds.Length != 4) throw new FormatException("Speeds needs four entries (the bar's 1–4).");
+            if (Speeds.Length < 4) throw new FormatException("Speeds needs at least four entries.");
+            PresetSpeeds = Ints(map, nameof(PresetSpeeds), 0, 64);
+            if (PresetSpeeds.Length != 4) throw new FormatException("PresetSpeeds needs four entries (the bar's 1–4; 0 = Max).");
+            MaxNightSpeed = Int(map, nameof(MaxNightSpeed), 1, 64);
+            MaxVisualChairSpeed = Int(map, nameof(MaxVisualChairSpeed), 1, 64);
             IdleTickFactor = Int(map, nameof(IdleTickFactor), 1, 1000);
             StaleCommandTicks = Int(map, nameof(StaleCommandTicks), 1, 100_000);
             MaxBacklogRealTicks = Int(map, nameof(MaxBacklogRealTicks), 1, 100);
@@ -866,7 +877,7 @@ namespace MountainPlanner.Simulation
             return new Pacing(overrides);
         }
 
-        /// <summary>A face hour's ticks by day or night: 900 and 150 at the defaults.</summary>
+        /// <summary>A face hour's ticks by day or night: 14,400 and 60 at the defaults.</summary>
         public int TicksPerFaceHour(bool day) => 3_600_000 / (day ? DayFaceMsPerTick : NightFaceMsPerTick);
 
         int FaceMsPerTick(int hourRealSeconds, string name)
@@ -879,12 +890,15 @@ namespace MountainPlanner.Simulation
 
         static readonly KeyValuePair<string, string>[] DefaultEntries =
         {
-            E(nameof(TickMs), "100"),
-            E(nameof(DayHourRealSeconds), "90"),
+            E(nameof(TickMs), "250"),
+            E(nameof(DayHourRealSeconds), "3600"),
             E(nameof(NightHourRealSeconds), "15"),
-            E(nameof(Speeds), "1, 2, 4, 8"),
+            E(nameof(Speeds), "1, 2, 4, 8, 16, 32, 64"),
+            E(nameof(PresetSpeeds), "1, 18, 32, 0"),
+            E(nameof(MaxNightSpeed), "2"),
+            E(nameof(MaxVisualChairSpeed), "8"),
             E(nameof(IdleTickFactor), "10"),
-            E(nameof(StaleCommandTicks), "20"),
+            E(nameof(StaleCommandTicks), "8"),
             E(nameof(MaxBacklogRealTicks), "3"),
             E(nameof(SeasonDays), "42"),
             E(nameof(SeasonCalendarDays), "121"),
@@ -894,12 +908,12 @@ namespace MountainPlanner.Simulation
             E(nameof(Holidays), "11-24 x1, 12-24 x2, 01-01 x1, 01-17 x1, 02-18 x1, 03-07 x1, 03-14 x1, 03-21 x1, 03-28 x1"),
             E(nameof(SkipLandsBeforeOpenMinutes), "0"),
             E(nameof(ChairSpeedFactor), "1"),
-            E(nameof(SkierSpeedFactor), "2"),
-            E(nameof(RideCompression), "8"),
+            E(nameof(SkierSpeedFactor), "1"),
+            E(nameof(RideCompression), "1"),
             E(nameof(ConfidenceStepPermille), "200"),
             E(nameof(ConfidenceMinPermille), "700"),
             E(nameof(ConfidenceMaxPermille), "1400"),
-            E(nameof(LapsTarget), "4"),
+            E(nameof(LapsTarget), "16"),
             E(nameof(CloseNudgeSharePercent), "25"),
             E(nameof(SeasonEndDays), "7"),
             E(nameof(HoldGustMph), "34, 29, 45, 55"),
@@ -974,8 +988,8 @@ namespace MountainPlanner.Simulation
             // Arrivals and the stay:
             E(nameof(ArrivalWeights), "380, 300, 160, 90, 40, 20, 10"),
             E(nameof(ArrivalEndsBeforeLastChairMinutes), "45"),
-            E(nameof(StayLapsMin), "3"),
-            E(nameof(StayLapsMax), "5"),
+            E(nameof(StayLapsMin), "12"),
+            E(nameof(StayLapsMax), "20"),
             E(nameof(PartyMix), "400, 350, 150, 100"),
             // Lines and choosing:
             E(nameof(LeaveWaitSeconds), "240"),
@@ -986,8 +1000,8 @@ namespace MountainPlanner.Simulation
             E(nameof(BandSpeedMphTenths), "130, 200, 250, 270"),
             E(nameof(BandDesignGradePercent), "15, 32, 50, 70"),
             E(nameof(WalkMphTenths), "30"),
-            E(nameof(EntrySpacingTicks), "10"),
-            E(nameof(ChoiceRetryTicks), "50"),
+            E(nameof(EntrySpacingTicks), "4"),
+            E(nameof(ChoiceRetryTicks), "20"),
             // Satisfaction:
             E(nameof(StartSatisfaction), "800"),
             E(nameof(LapQualityWeight), "100"),
@@ -1003,12 +1017,12 @@ namespace MountainPlanner.Simulation
             // The machinery:
             E(nameof(RecordSegments), "48"),
             E(nameof(WearBands), "8"),
-            E(nameof(WheelBuckets), "4096"),
-            E(nameof(InspectTicks), "10"),
+            E(nameof(WheelBuckets), "8192"),
+            E(nameof(InspectTicks), "4"),
             E(nameof(EventRingSize), "4096"),
             E(nameof(SnapshotEvents), "512"),
             E(nameof(MaxLifts), "256"),
-            E(nameof(TileFlushTicks), "10"),
+            E(nameof(TileFlushTicks), "4"),
             E(nameof(StageTilesPerTick), "32"),
             E(nameof(HourStepMaxTicks), "80"),
             E(nameof(HistoryDays), "256"),
@@ -1076,7 +1090,7 @@ namespace MountainPlanner.Simulation
             E(nameof(QualityAgePerHour), "4"),
             E(nameof(QualityAgeFloor), "600"),
             E(nameof(SeedDensity), "300"),
-            E(nameof(SnowLandFaceMs), "312000"),
+            E(nameof(SnowLandFaceMs), "360000"),
             E(nameof(SnowThreads), "4"),
             E(nameof(SkylineFade), "52000"),
             E(nameof(InflowSeason), "600,600,1000,1500,1000,1000,1000,1000,1000,800,800,600"),
@@ -1085,7 +1099,7 @@ namespace MountainPlanner.Simulation
             E(nameof(LakeDrawdownMm), "914"),
             E(nameof(EvapMicronsPerDay), "254"),
             E(nameof(MaxSources), "64"),
-            E(nameof(SolveLatencyTicks), "5"),
+            E(nameof(SolveLatencyTicks), "12"),
             E(nameof(MaxResolves), "10"),
             E(nameof(PipeClass), "1000"),
             E(nameof(GunSnowDensityKg), "400"),

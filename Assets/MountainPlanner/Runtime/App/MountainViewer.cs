@@ -641,6 +641,7 @@ namespace MountainPlanner.App
                     StartSimulationWhenReady(sunFromSimulation: !chosen && !Flow.AppFlow.CaptureRun);   // finding B2c-5
                     Hud.PauseChosen += () => SendSim(SimCommandKind.TogglePause);
                     Hud.SpeedChosen += speed => SendSim(SimCommandKind.SetSpeed, speed);
+                    Hud.SpeedMultiplierChosen += mult => SendSim(SimCommandKind.SetSpeedMultiplier, mult);
                 }
             }
             Hud.UnitsChosen += DisplayUnits.Toggle;

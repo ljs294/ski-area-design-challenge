@@ -518,6 +518,9 @@ namespace MountainPlanner.Simulation
             return false;
         }
 
+        /// <summary>TM-02 v3: true while the face clock is currently in operating day hours (1:1 rate).</summary>
+        public bool DayRateNow => DayRateAt(FaceMs % DayMs);
+
         /// <summary>TM-02 v2: the day rate runs from the resort's opening to its stop on a season day.</summary>
         bool DayRateAt(long sod) => Phase == SeasonPhase.Season && sod >= _todayOpen * 1000L && sod < _todayStop * 1000L;
 

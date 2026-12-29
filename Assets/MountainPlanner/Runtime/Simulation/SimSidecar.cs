@@ -61,10 +61,15 @@ namespace MountainPlanner.Simulation
     /// + 1 (u8, 0 none), marks (u8: bit 0 pushed green, bit 1 snow moved), price (i32, yd³ × haul) and the minutes told
     /// (i32); the trail snow's flags may hold bits 6 and 7 (pushed snow; a pile of the push in hand) and its three machine
     /// bytes hold each cell's figure of the job in hand (µm of water still to get or give, signed, low byte first).
+    /// v19 (unified 1:1 clock, Pacing v21) keeps v18's byte layout and changes each skier's day-record offsets
+    /// (<c>RecEntry</c>/<c>RecExit</c>, u16) from tick offsets to whole motion seconds since <c>_dayStartTick</c>, so an
+    /// 8-hour 1:1 day (28,800 s) fits without overflowing ushort. Older v4–v18 saves read their raw u16 records as saved.
     /// </summary>
     public static class SimSidecar
     {
-        public const int Version = 18;
+        public const int Version = 19;
+        /// <summary>First version whose guest day-record RecEntry/RecExit hold whole seconds from day start (Option 1a).</summary>
+        public const int DayRecordSecondsVersion = 19;
         /// <summary>The first version where a push is a job kept with its trail (task 4.37, SN-23 v9; 0.0 2026-12-07). An older
         /// state's push in hand is dropped on reading: its trail is in Groom again.</summary>
         public const int PushJobVersion = 18;

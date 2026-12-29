@@ -677,7 +677,7 @@ namespace MountainPlanner.Simulation
             int marginal = trail && EdgeLabel(edge) == TrailSnowLabel.Marginal ? 1 : 0;   // GU-17 v2
             for (int s = lead; s >= 0; s = _guests.Member[s])
             {
-                _guests.Record(s, SegmentCode(edge), _guests.EntryTick[s], t, _dayStartTick);
+                _guests.Record(s, SegmentCode(edge), _guests.EntryTick[s], t, _dayStartTick, Pacing.TickMs);
                 _onEdge[edge]--;
                 if (trail)
                 {
@@ -727,7 +727,7 @@ namespace MountainPlanner.Simulation
                 int s = _release[k], lift = _releaseLift[k];
                 if (!_guests.Alive(s)) continue;
                 if (_guests.Arch[s] == GuestColumns.FeederArch) { _guests.Give(s); continue; }
-                _guests.Record(s, LiftCode(lift), _guests.EntryTick[s], Tick, _dayStartTick);
+                _guests.Record(s, LiftCode(lift), _guests.EntryTick[s], Tick, _dayStartTick, Pacing.TickMs);
                 // RD-2: a rider on the way down steps off at the bottom; every other rider at the top.
                 bool down = _guests.State[s] == (byte)GuestState.RidingDown;
                 _guests.Node[s] = down ? Design.Lifts[lift].BottomNode : Design.Lifts[lift].TopNode;

@@ -42,8 +42,10 @@ the owner's ideas doc, [snow rendering design](snow-rendering-design.md), [SLE s
   (the UI never guesses the worker's tick). A command may name the snapshot sequence it was issued against; one
   older than `Pacing.StaleCommandTicks = 20` is rejected and reported, as `DesignHistory` rejects a stale revision. A
   command issued while paused applies and republishes a snapshot without advancing time, within 100 ms (BG-07).
-- **SI-04, the tick.** A fixed tick of **100 ms of real time at 1×** (TM-02). Speed presets run 1, 2, 4 or 8 ticks
-  per real tick. Nothing in a tick reads wall-clock time.
+- **SI-04 v2, the tick (unified 1:1 clock, Pacing v21).** A fixed tick of **250 ms of real time at 1×**
+  (`Pacing.TickMs = 250`). Four HUD presets (`Pacing.PresetSpeeds = 1, 18, 32, 0` where `0` is uncapped `Max`
+  live-skip speed) and a fine-grained speed ladder (`Pacing.Speeds = 1, 2, 4, 8, 16, 32, 64`) run whole ticks per
+  real tick. Nothing in a tick reads wall-clock time. (v1 was 100 ms with 1×–8×.)
 - **SI-05 v2, the systems table and the phase order.** Systems are rows of an **ordered table in `Simulation`**
   (name, phase, the board columns and fields it reads and writes); the tick runs the table, and adding a system
   (economy, patrol, maintenance) adds a row and a test that its declared reads come before its writes in the order,
@@ -199,12 +201,23 @@ adversarially and dropped: see §10.
   (LO-07 v2); every other face hour runs at the night rate (one every 15 s: 24 face seconds a tick,
   `Pacing.NightHourRealSeconds = 15`). A step never crosses a whole hour, the opening, the stop or the hour before
   opening, so every speed and skip gives the same state.
-- **TM-03, speeds.** Presets **pause, 1×, 2×, 4×, 8×** (`Pacing.Speeds`), each a whole number of ticks per real tick.
-  A chair leaves every 6 / 3 / 1.5 / 0.75 s. Changing speed never changes any result (SI-08).
-- **TM-04 v1, the motion constants.** Chairs and rope run at the catalog's real speed × `Pacing.ChairSpeedFactor = 1`.
-  Skiers ski at the GU-10 speed × `Pacing.SkierSpeedFactor = 2`. A rider's **ride time is the catalog ride time ÷
-  `Pacing.RideCompression = 8`** (LO-06), so a 13-min ride takes about 1.6 real minutes and a 1,000 fpm detachable
-  still gets skiers up faster than a 450 fpm fixed grip.
+- **TM-02 v3, unified 1:1 operating day and normalized night (Pacing v21).** During a season day's operating hours
+  (opening to stop, LO-07 v2), the face clock and motion clock run **1:1** (`Pacing.DayHourRealSeconds = 3600`,
+  `Pacing.TickMs = 250` → 250 face ms/tick, 14,400 ticks/face hour): one real second equals one face second at `1×`.
+  Outside operating hours (nights, pre-season, summer), one face hour takes `Pacing.NightHourRealSeconds = 15` s at
+  `1×` (60,000 face ms/tick, 60 ticks/face hour), and the host auto-normalizes finite speeds to at most
+  `Pacing.MaxNightSpeed = 2` (~2 real minutes for a 16-hour night) unless Preset 4 `Max` or a skip is active, so
+  overnight snowmaking and grooming stay watchable without strobing. A step never crosses a whole hour, the opening,
+  the stop or the landing point, so every speed and skip gives the same state.
+- **TM-03 v2, speeds (Pacing v21).** Four HUD presets (`1–4` keys): **`1×`** (cozy real-time), **`18×`** (~27 min
+  day), **`32×`** (~15 min day), and **`Max`** (uncapped live-skip worker batches, ~10–20 Hz snapshot publish, stops
+  within 100 ms on pause/speed key). A fine-grained speed popover steps through `Pacing.Speeds = 1, 2, 4, 8, 16, 32,
+  64` (~7.5 min day at `64×`). Changing speed never changes any result (SI-08). In Presentation, `RopeClock` caps
+  3D chair visual velocity at `Pacing.MaxVisualChairSpeed = 8` (`VisualSeconds`) while `SimSeconds` stays exact, and
+  smoothly phase-locks back on slow-down without moving chairs backward.
+- **TM-04 v2, the motion constants (Pacing v21).** With the unified 1:1 day, chairs, skiers and lift rides all run at
+  true real-time scale: `Pacing.ChairSpeedFactor = 1`, `Pacing.SkierSpeedFactor = 1`, `Pacing.RideCompression = 1`.
+  (v1 used `SkierSpeedFactor = 2`, `RideCompression = 8` for the 40:1 clock.)
 - **TM-05, the laps target.** The constants above give a skier about **4 laps** a day on a 3-minute lap
   (`Pacing.LapsTarget = 4`, used by GU-03's Lift-capacity readout). (The owner's "half a dozen" is the upper end for short
   lifts.)
@@ -1418,9 +1431,10 @@ the chairs carry **decorative riders** (LO-05).
 - **LO-03, capacity.** Rated capacity = seats × 3,600 ÷ interval (LC-03): a quad at 6 s is 2,400 an hour; a T-bar
   1,200; a single carpet 1,500. The **lift card shows the rated figure**; the **day ledger counts rides** (LO-12). The
   two are never shown against face hours (TM-01).
-- **LO-04 v1, the wait readout.** Wait for a skier joining the line = (skiers ahead ÷ seats) × interval, in real
-  seconds at the current preset, shown as m:ss and as the count in line: **"300 in line · 7:30"** at a quad at 1×
-  (the owner's number). This is what the player will watch happen.
+- **LO-04 v2, the wait readout (Pacing v21).** Wait for a skier joining the line = (skiers ahead ÷ seats) × interval,
+  in in-game (1× / face) seconds, shown as m:ss beside the count in line: **"300 in line · 7:30"** at a quad at any
+  speed preset (since day face time and motion time are 1:1, the displayed wait stays meaningful at `18×`, `32×`, `64×`
+  and `Max` alike).
 - **LO-05 v1, decorative riders.** Carriers leave with as many riders as boarded (LO-02) and arrive at the top with
   the same, unloading at the catalog's rate; chairs and rope move at the catalog's real speed. These riders are the
   lift's, not the skiers' (TM-04).

@@ -264,7 +264,7 @@ namespace MountainPlanner.Tests
             var t = new FakeTime();
             var w = new SimWorld(P, SeasonRunner.GoldenDesign(1, false), SimSite.None, 2026);
             var h = new SimulationHost(w, t, threaded: false);
-            h.Send(SimCommandKind.SetSpeed, 4);
+            h.Send(SimCommandKind.SetSpeed, 3);
             h.Send(SimCommandKind.SetMountainOpen, 1);
             t.Microseconds += 3_000_000;
             h.Service();
@@ -806,23 +806,18 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>
-        /// The v18 layout is frozen (0.3 §5): the fixture (task 4.37: a Medium push five hours in) read and written again
-        /// before its layout arrives gives back its own bytes, all but the header's Pacing hash and the closing state hash;
-        /// the push's level, price and marks come back with the grooming, its figures and pile marks with the trail snow,
-        /// and with the layout the trail is in Push at once and the push carries on to its end.
+        /// v18 (task 4.37) still opens, its bytes untouched: the Medium push five hours in comes back with its figures
+        /// and pile marks, saves as the newest version, and carries on to its end once the layout arrives.
         /// </summary>
         [Test]
-        public void TheVersionEighteenSidecarIsFrozen()
+        public void TheVersionEighteenSidecarStillOpens()
         {
             byte[] fixture = File.ReadAllBytes(FixtureFile(18));
             Assert.That(SimSidecar.ReadHeader(fixture).SidecarVersion, Is.EqualTo(18));
             var w = TrailSnowWorldTests.Reopen(fixture);
             Assert.That(w.TrailSnowWaiting, Is.True, "trail snow waiting for its layout");
             byte[] again = w.SaveState();
-            Assert.That(again.Length, Is.EqualTo(fixture.Length), "the sidecar v18 is frozen: a change bumps SimSidecar.Version (0.3 §5)");
-            for (int i = 0; i < 8; i++) Assert.That(again[i], Is.EqualTo(fixture[i]), "magic");
-            for (int i = 20; i < fixture.Length - 8; i++)
-                if (again[i] != fixture[i]) Assert.Fail($"the sidecar v18 is frozen: byte {i} changed on a round trip (0.3 §5)");
+            Assert.That(SimSidecar.VersionOf(again), Is.EqualTo(SimSidecar.Version), "it saves as the newest version");
             w.ApplyNow(SimCommand.Of(SimCommandKind.SetTrailSnow, 0, TrailSnowWorldTests.GroomedLayout(w)));
             w.JoinSnow();
             Assert.That(w.TrailBlocksReseeded, Is.Zero, "every saved block adds up");
@@ -843,6 +838,32 @@ namespace MountainPlanner.Tests
             while (w.TrailPushed(0) && hours < 100) { PushPictureDump.StepHour(w); hours++; }
             Assert.That(w.TrailPushed(0), Is.False, "the push carries on to its end");
             Assert.That(hours, Is.GreaterThan(1));
+        }
+
+        /// <summary>
+        /// The v19 layout is frozen (0.3 §5, Option 1a Milestone 1): day-record offsets stored in whole seconds.
+        /// </summary>
+        [Test]
+        public void TheVersionNineteenSidecarIsFrozen()
+        {
+            byte[] fixture = File.ReadAllBytes(FixtureFile(19));
+            Assert.That(SimSidecar.ReadHeader(fixture).SidecarVersion, Is.EqualTo(19));
+            var w = TrailSnowWorldTests.Reopen(fixture);
+            Assert.That(w.TrailSnowWaiting, Is.True, "trail snow waiting for its layout");
+            byte[] again = w.SaveState();
+            Assert.That(again.Length, Is.EqualTo(fixture.Length), "the sidecar v19 is frozen: a change bumps SimSidecar.Version (0.3 §5)");
+            for (int i = 0; i < 8; i++) Assert.That(again[i], Is.EqualTo(fixture[i]), "magic");
+            for (int i = 20; i < fixture.Length - 8; i++)
+                if (again[i] != fixture[i]) Assert.Fail($"the sidecar v19 is frozen: byte {i} changed on a round trip (0.3 §5)");
+        }
+
+        [Test, Explicit("Writes the frozen v19 sidecar fixture (Option 1a Milestone 1; once)")]
+        public void WriteTheVersionNineteenSidecarFixture()
+        {
+            string folder = Path.Combine(TestData.Folder("formats"), "v19-sim");
+            Assert.That(Directory.Exists(folder), Is.False, "the v19 fixture is frozen");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "golden.sim"), PushSaveWorld().SaveState());
         }
 
         [Test, Explicit("Writes the frozen v18 sidecar fixture (task 4.37; once)")]
