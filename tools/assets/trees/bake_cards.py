@@ -540,28 +540,29 @@ def _bake_card_maps(mesh, size, samples=20, is_conifer=True):
     nrm_mat = _normal_override_mat()
     dat_mat = _data_override_mat()
 
+    vl = sc.view_layers[0]
     with tempfile.TemporaryDirectory() as td:
         # 1. Albedo + Alpha
-        sc.view_layer.material_override = None
+        vl.material_override = None
         albedo = _render_scene_rgba(sc, os.path.join(td, "albedo.png"))
 
         # 2. Tangent-Space Normal
         sc.cycles.samples = 4
-        sc.view_layer.material_override = nrm_mat
+        vl.material_override = nrm_mat
         normal = _render_scene_rgba(sc, os.path.join(td, "normal.png"))
 
         # 3. Height / Translucency / Micro-AO
         sc.cycles.samples = 12
-        sc.view_layer.material_override = dat_mat
+        vl.material_override = dat_mat
         data = _render_scene_rgba(sc, os.path.join(td, "data.png"))
 
     # Cleanup isolated bake scene.
+    if prev and bpy.context.window:
+        bpy.context.window.scene = prev
     bpy.data.scenes.remove(sc)
     for mat in (pbr_mat, nrm_mat, dat_mat):
         bpy.data.materials.remove(mat)
     bpy.data.meshes.remove(mesh)
-    if prev and bpy.context.window:
-        bpy.context.window.scene = prev
 
     alpha = np.clip(albedo[..., 3], 0.0, 1.0)
     # Dilate RGB edges so alpha-tested mipmaps stay clean and bright.
