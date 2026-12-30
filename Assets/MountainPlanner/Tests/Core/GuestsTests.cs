@@ -271,6 +271,70 @@ namespace MountainPlanner.Tests
             Assert.That(w.SkierCount, Is.Zero);
         }
 
+        [Test]
+        public void GU06_PreOpenRopeDropQueuesAtValleyBaseOnly()
+        {
+            // 3-stage Whistler layout: Base(0) -> Mid(1) -> Alpine(2) -> Summit(3).
+            // Only Base(0) is a true base; Mid(1) and Alpine(2) sit at lift tops and must be transfer stations.
+            const int Base = 0, Mid = 1, Alpine = 2, Summit = 3;
+            var trails = new ulong[] { 11, 12, 13, 14, 15, 16 };
+            var edges = new List<(int from, int to, int trail)>
+            {
+                (Mid, Base, 0), (Alpine, Mid, 1), (Alpine, Mid, 2),
+                (Summit, Alpine, 3), (Summit, Alpine, 4), (Summit, Mid, 5),
+            };
+            TrailEdgeFacts F(byte band, int widthFt, int lengthM)
+            {
+                int tenths = band == 0 ? 130 : band == 1 ? 200 : band == 2 ? 250 : 270;
+                int widthCm = (int)(widthFt * 30.48);
+                int areaM2 = (int)(lengthM * (widthFt * 0.3048));
+                int skiMs = (int)(lengthM * 10_000L / (tenths * 447L / 100));
+                return TrailEdgeFacts.SteadyPitch(band, band, widthCm, areaM2, skiMs);
+            }
+            var facts = new List<TrailEdgeFacts>
+            {
+                F(0, 140, 3200), F(1, 120, 1800), F(0, 110, 2100),
+                F(2, 160, 1600), F(1, 130, 1900), F(2, 100, 3000),
+            };
+            var lengths = new List<int> { 3_200_000, 1_800_000, 2_100_000, 1_600_000, 1_900_000, 3_000_000 };
+            var net = SimNetwork.Of(4, edges, trails, facts, lengths);
+            var lifts = new[]
+            {
+                new LiftInput(101, true, LiftSchedule.Daily, null, LiftKind.Gondola, 8, 8000, 720_000, Mid, Base),
+                new LiftInput(202, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 6, 7200, 420_000, Alpine, Mid),
+                new LiftInput(303, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 4, 6000, 360_000, Summit, Alpine),
+            };
+            var design = new SimDesign(1, 0xCAFE_0002UL, 0x5EED_0099UL, DayHours.Default, lifts, trails.Length, net);
+            var p = Pacing.Parse("SkierCap = 4000\nLocationDraw = 2000");
+            var w = Opened(design, p);
+            Assert.That(w.NetworkFor(0).bases, Is.EqualTo(1), "only Valley Base (0) is a base; Mid and Alpine are transfers");
+
+            // Advance into Day 2 at 8:25 AM (5 min before 8:30 AM rope drop).
+            long day2Pre = 2 * Day + (DayHours.Default.OpenSecond - 5 * 60) * 1000L;
+            long day2Open = 2 * Day + DayHours.Default.OpenSecond * 1000L;
+            long day2Stop = 2 * Day + DayHours.Default.StopSecond * 1000L;
+            RunTo(w, day2Pre, 4);
+            var snap = new SimSnapshot(p);
+            w.Write(snap);
+            int arrivedPre = w.GuestLedger().arrived;
+            Assert.That(arrivedPre, Is.GreaterThan(50), "native pre-opening rope-drop wave arrived before 8:30 AM");
+            Assert.That(snap.LineCount[0], Is.GreaterThan(50), "rope-drop crowd queued at Valley Base Gondola");
+            Assert.That(snap.LineCount[1], Is.Zero, "nobody spawned at Mid transfer");
+            Assert.That(snap.LineCount[2], Is.Zero, "nobody spawned at Alpine transfer");
+
+            // Crossing 8:30 AM opening must NOT reset _arrived!
+            RunTo(w, day2Open + 60_000L, 1);
+            Assert.That(w.GuestLedger().arrived, Is.GreaterThanOrEqualTo(arrivedPre), "_arrived never drops at rope drop");
+
+            // Full Day 2 completes with balanced SI-10 ledger and zero stranding.
+            RunTo(w, day2Stop, 4);
+            w.Step(1);
+            var g = w.GuestLedger();
+            Assert.That(g.arrived, Is.EqualTo(g.left), "SI-10: all pre-open + day arrivals accounted");
+            Assert.That(g.stranded, Is.Zero, "zero stranding on full valley ski-out");
+            Assert.That(w.SkierCount, Is.Zero);
+        }
+
         // ---------- GU-13, GU-18: satisfaction and reputation ----------
 
         [Test]
@@ -466,7 +530,7 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>The pinned fold of a whole day on the fixture: every skier's record and the day's ledgers (SI-08).</summary>
-        const ulong GuestDayFold = 0xCF2F752E2D061E20UL;   // re-pinned at Option 1a Milestone 2 (Pacing v22: GU-06 v3 target departure time stays, post-run nudges, _dist return-home margin, WaitHalfScoreSeconds, 1:1 demand/wait/wear rebalance, sidecar v20); before: 0x03E20ADA0822649BUL (Option 1a M1, Pacing v21)
+        const ulong GuestDayFold = 0x7FCA5CD13B41798DUL;   // re-pinned at Option 1a M2.1 (Pacing v23: FindBases AtAnyLiftTop + native PreOpenArrivalMinutes/PreOpenArrivalPermille); before: 0xCF2F752E2D061E20UL (Pacing v22)
 
         [Test]
         public void GU02_DayRecordDoesNotOverflowOverFullEightHourDay()

@@ -203,7 +203,10 @@ namespace MountainPlanner.Simulation
             _boundaryDoneAt = FaceMs;
             int faceDay = (int)(FaceMs / DayMs);
             if (sod == 0) BeginFaceDay(faceDay, true);
-            if (sod == LandingSecond(_todayOpen) * 1000L) PlanTheDay(faceDay);
+            long preOpenMs = PreOpenSecond(_todayOpen) * 1000L;
+            if (Phase == SeasonPhase.Season && Open && Pacing.PreOpenArrivalMinutes > 0 && sod == preOpenMs)
+                PlanTheDay(faceDay);
+            if (sod == LandingSecond(_todayOpen) * 1000L && _demandDay != faceDay) PlanTheDay(faceDay);
             if (sod == _todayOpen * 1000L) AtOpening();
             if (sod % HourMs == 0) HourStep(FaceMs / HourMs);
             // WX-05 v3 (4.05 PR C): the evening sheet at the stop, its refresh at the landing, each after the hour's weather.
@@ -526,13 +529,16 @@ namespace MountainPlanner.Simulation
 
         /// <summary>Whether a step starting at <paramref name="sod"/> starts on a boundary (so the state never depends on step size).</summary>
         bool IsBoundary(long sod) => sod % HourMs == 0 || sod == _todayOpen * 1000L || sod == _todayStop * 1000L
-            || sod == LandingSecond(_todayOpen) * 1000L;
+            || sod == LandingSecond(_todayOpen) * 1000L
+            || (Pacing.PreOpenArrivalMinutes > 0 && sod == PreOpenSecond(_todayOpen) * 1000L);
 
         /// <summary>The next boundary after <paramref name="sod"/> today, in face ms of the day (the next whole hour at the latest).</summary>
         long NextBoundary(long sod, bool windChecks)
         {
             long next = (sod / HourMs + 1) * HourMs;
+            long preOpen = PreOpenSecond(_todayOpen) * 1000L;
             long land = LandingSecond(_todayOpen) * 1000L, open = _todayOpen * 1000L, stop = _todayStop * 1000L;
+            if (Pacing.PreOpenArrivalMinutes > 0 && preOpen > sod && preOpen < next) next = preOpen;
             if (land > sod && land < next) next = land;
             if (open > sod && open < next) next = open;
             if (stop > sod && stop < next) next = stop;
@@ -540,6 +546,9 @@ namespace MountainPlanner.Simulation
             if (snow > sod && snow < next) next = snow;
             return LiftBoundary(sod, next, windChecks);
         }
+
+        /// <summary>GU-06 v3: when pre-opening rope-drop guests begin arriving (seconds of day).</summary>
+        int PreOpenSecond(int openSecond) => Math.Max(0, openSecond - Pacing.PreOpenArrivalMinutes * 60);
 
         /// <summary>Owner, 2026-11-08 (plan question 8): Skip to morning lands <see cref="Pacing.SkipLandsBeforeOpenMinutes"/> before opening (at opening since 2026-11-21).</summary>
         int LandingSecond(int openSecond) => Math.Max(0, openSecond - Pacing.SkipLandsBeforeOpenMinutes * 60);
