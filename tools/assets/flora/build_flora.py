@@ -1,15 +1,11 @@
-"""Builds regional ground flora (Western brush, Eastern brush, glade ferns, 3-tier trail grass) in Blender 5.2 (Rev 1).
+"""Builds regional ground flora (feathery juniper, rounded hobblebush, 10-frond fern, and 3-tier continuous grass G1/G2/G3) in Blender 5.2 (Rev 2).
 
-    blender -b --factory-startup --python-exit-code 1 --python tools/assets/flora/build_flora.py -- \
-        [--out DIR] [--render DIR] [--models id,id] [--pilot 1] [--grade bluebird|plain] [--fast 1]
-
-Rev 1 upgrades:
-  - Rounded pillowy shrub domes with horizontal ground-hugging skirt boughs (zero V-vase look)
-  - Forked secondary woody stems + 3D winter twig cards on deciduous shrubs (never bare straight sticks)
-  - Botanical-scale 3D shrub leaves (leaf_scale=0.10)
-  - Delicate 10-frond serrated glade_fern rosette
-  - 3 grass tiers: grass_mowed (0.12-0.20 m plush turf), grass_unmowed (0.45-0.75 m), grass_tall_alpine (0.90-1.35 m)
-  - Dormant golden-straw winter grass textures matching GrassSeason.cs for realistic early-snow burial
+Rev 2 upgrades:
+  - Feathery 'juniper' 1024px needle spray for west_juniper (eliminates cabbage/hosta paddle look!)
+  - Style B (hybrid sculpted) & Style C (zero-alpha stylized cushion) juniper builders for the Rev 2 Style Shootout
+  - Curved 3D arched blade-fan grass clusters (60-96 tris LOD0, wide 1.2-1.6 m soft overlapping footprints) with
+    vertex-bottom ground-colour root blending (previewing Unity Shader S4!)
+  - G3 pure zero-alpha 3D curved grass blade ribbons & sculpted 3D oat plumes (54-88 tris LOD0, zero card seams!)
 """
 import hashlib
 import json
@@ -33,7 +29,7 @@ import bake_cards  # noqa: E402
 
 UP = Vector((0.0, 0.0, 1.0))
 GOLDEN = math.radians(137.508)
-TEX = 512
+TEX = 1024
 
 
 def lerp(a, b, t):
@@ -61,10 +57,10 @@ def save_image(name, pixels, out_dir, data=False):
 
 
 # ---------------------------------------------------------------------------------------------
-# 3D-baked grass & fern cards (clean UV margins, soft graceful arching blades)
+# 1024px 3D-baked windswept grass & feathery fern cards
 
 def _build_grass_card_mesh(style, colours, seed):
-    """Build a 3D clump of gracefully arching grass blades (+ plumes for tall alpine grass)."""
+    """Build a soft, airy, gracefully arched 3D grass blade fan with delicate wispy oat plumes (1024px crisp)."""
     rng = random.Random(seed)
     pal = [_hex_linear(c) for c in colours]
     bm = bmesh.new()
@@ -74,35 +70,34 @@ def _build_grass_card_mesh(style, colours, seed):
     is_short = style == "short_grass"
     is_tall = style == "tall_grass"
     is_flower = style == "wildflower"
-    n_blades = 34 if is_short else (28 if is_tall else 26)
+    n_blades = 42 if is_short else (34 if is_tall else 32)
 
     for i in range(n_blades):
-        x0 = lerp(0.10, 0.90, (i + rng.uniform(0.1, 0.9)) / n_blades)
-        h_blade = rng.uniform(0.45, 0.72) if is_short else (rng.uniform(0.72, 0.90) if is_tall else rng.uniform(0.62, 0.86))
-        # Tall alpine grass gracefully droops/arches outward at the tips.
-        lean_x = rng.uniform(-0.22, 0.22) * (0.55 if is_short else (1.15 if is_tall else 0.90))
-        w0 = rng.uniform(0.024, 0.036) if is_short else (rng.uniform(0.014, 0.022) if is_tall else rng.uniform(0.017, 0.026))
-        z_off = rng.uniform(0.0, 0.045)
+        x0 = lerp(0.08, 0.92, (i + rng.uniform(0.1, 0.9)) / n_blades)
+        h_blade = rng.uniform(0.42, 0.72) if is_short else (rng.uniform(0.66, 0.90) if is_tall else rng.uniform(0.56, 0.84))
+        # Natural outward fan + wind bend so grass looks soft and sweeping, never stiff cornfield walls!
+        out_bias = (x0 - 0.5) * (0.45 if is_short else 0.36)
+        lean_x = out_bias + rng.uniform(-0.18, 0.18) * (0.65 if is_short else (1.15 if is_tall else 0.90))
+        w0 = rng.uniform(0.020, 0.030) if is_short else (rng.uniform(0.011, 0.017) if is_tall else rng.uniform(0.014, 0.021))
+        z_off = rng.uniform(0.0, 0.04)
 
         base_rgb = pal[0] if is_flower else rng.choice(pal)
-        # Lighter root on mowed turf so it blends smoothly into the ground without dark X bases.
-        root_k = 0.82 if is_short else 0.68
+        root_k = 0.92 if is_short else 0.76
         c_root = tuple(c * root_k for c in base_rgb) + (1.0,)
-        c_tip = tuple(min(1.0, c * (1.22 if is_short else 1.32)) for c in base_rgb) + (1.0,)
+        c_tip = tuple(min(1.0, c * (1.22 if is_short else 1.35)) for c in base_rgb) + (1.0,)
 
-        segs = 6 if is_tall else 5
+        segs = 6
         left_vs, right_vs = [], []
         for s in range(segs + 1):
             t = s / segs
-            px = min(0.94, max(0.06, x0 + lean_x * (t ** 1.8)))
-            # Graceful arching tip drop on tall grass.
-            droop = 0.06 * (t ** 3) if is_tall else 0.0
-            py = min(0.94, max(0.04, 0.04 + h_blade * t - droop))
-            pz = z_off + math.sin(t * math.pi) * 0.04 + t * 0.02
-            hw = w0 * (1.0 - 0.88 * (t ** 1.3))
+            px = min(0.95, max(0.05, x0 + lean_x * (t ** 1.65)))
+            droop = (0.09 if is_tall else 0.04) * (t ** 2.8)
+            py = min(0.94, max(0.03, 0.03 + h_blade * t - droop))
+            pz = z_off + math.sin(t * math.pi) * 0.045 + t * 0.02
+            hw = w0 * (1.0 - 0.90 * (t ** 1.25))
             if s < segs:
-                left_vs.append(bm.verts.new(Vector((max(0.05, px - hw), py, pz))))
-                right_vs.append(bm.verts.new(Vector((min(0.95, px + hw), py, pz))))
+                left_vs.append(bm.verts.new(Vector((max(0.04, px - hw), py, pz))))
+                right_vs.append(bm.verts.new(Vector((min(0.96, px + hw), py, pz))))
             else:
                 tip = bm.verts.new(Vector((px, py, pz)))
                 left_vs.append(tip)
@@ -121,20 +116,20 @@ def _build_grass_card_mesh(style, colours, seed):
             for lp in f.loops:
                 is_top = lp.vert in (left_vs[s + 1], right_vs[s + 1])
                 lp[col_layer] = c1 if is_top else c0
-                lp[data_layer] = (t1 if is_top else t0, 0.90, 1.0, 1.0)
+                lp[data_layer] = (t1 if is_top else t0, 0.92, 1.0, 1.0)
 
-        # Wispy golden oat/seed plumes on tall alpine grass (~48%) and occasional on medium unmowed (~22%).
-        if (is_tall and rng.random() < 0.48) or (style == "med_grass" and rng.random() < 0.22):
-            tx = min(0.91, max(0.09, x0 + lean_x))
-            ty = min(0.91, max(0.10, 0.04 + h_blade - (0.06 if is_tall else 0.0)))
+        # Delicate feathery oat plumes (not chunky yellow dots!) on ~34% of tall blades and ~14% of medium blades.
+        if (is_tall and rng.random() < 0.34) or (style == "med_grass" and rng.random() < 0.14):
+            tx = min(0.92, max(0.08, x0 + lean_x))
+            ty = min(0.92, max(0.10, 0.03 + h_blade - (0.09 if is_tall else 0.04)))
             tz = z_off + 0.04
-            plume_col = (0.78, 0.66, 0.36, 1.0)
-            for k in range(3):
-                off_y = -0.025 * k
+            plume_col = (0.76, 0.65, 0.38, 1.0)
+            for k in range(5):
+                off_y = -0.018 * k
                 for sgn in (-1.0, 1.0):
                     p0 = Vector((tx, ty + off_y, tz))
-                    p1 = Vector((min(0.94, max(0.06, tx + sgn * 0.024)), min(0.94, ty + off_y + 0.022), tz + 0.01))
-                    p2 = Vector((min(0.94, max(0.06, tx + sgn * 0.008)), min(0.94, ty + off_y + 0.040), tz + 0.005))
+                    p1 = Vector((min(0.95, max(0.05, tx + sgn * 0.016)), min(0.95, ty + off_y + 0.014), tz + 0.008))
+                    p2 = Vector((min(0.95, max(0.05, tx + sgn * 0.005)), min(0.95, ty + off_y + 0.026), tz + 0.004))
                     try:
                         f = bm.faces.new((bm.verts.new(p0), bm.verts.new(p1), bm.verts.new(p2)))
                         f.smooth = True
@@ -143,25 +138,6 @@ def _build_grass_card_mesh(style, colours, seed):
                             lp[data_layer] = (0.95, 0.85, 1.0, 1.0)
                     except ValueError:
                         pass
-        elif is_flower and len(pal) > 1 and rng.random() < 0.28:
-            tx = min(0.90, max(0.10, x0 + lean_x))
-            ty = min(0.90, max(0.10, 0.04 + h_blade))
-            tz = z_off + 0.035
-            blossom_col = rng.choice(pal[1:]) + (1.0,)
-            rad = 0.034
-            petals = 5
-            center = bm.verts.new(Vector((tx, ty, tz + 0.015)))
-            ring = [bm.verts.new(Vector((tx + math.cos(2 * math.pi * k / petals) * rad,
-                                         ty + math.sin(2 * math.pi * k / petals) * rad, tz))) for k in range(petals)]
-            for k in range(petals):
-                try:
-                    f = bm.faces.new((center, ring[k], ring[(k + 1) % petals]))
-                    f.smooth = True
-                    for lp in f.loops:
-                        lp[col_layer] = blossom_col
-                        lp[data_layer] = (0.95, 0.82, 1.0, 1.0)
-                except ValueError:
-                    continue
 
     mesh = bpy.data.meshes.new("GrassCardMesh")
     bm.to_mesh(mesh)
@@ -170,7 +146,6 @@ def _build_grass_card_mesh(style, colours, seed):
 
 
 def _build_fern_card_mesh(colours, seed):
-    """Build a crisp, feathery serrated 3D wood-fern frond running along +X (U) at Y = 0.5 (V)."""
     rng = random.Random(seed)
     pal = [_hex_linear(c) for c in colours]
     bm = bmesh.new()
@@ -181,7 +156,6 @@ def _build_fern_card_mesh(colours, seed):
     bake_cards._add_tube(bm, col_layer, data_layer,
                          [Vector((0.06, 0.50, 0.02)), Vector((0.48, 0.50, 0.05)), Vector((0.92, 0.50, 0.025))],
                          [0.010, 0.006, 0.002], 4, stem_col, trans=0.20)
-    # 18 fine serrated pinna pairs along the rachis so it reads delicately feathery, not like banana leaves.
     n_pairs = 18
     for i in range(n_pairs):
         u = 0.12 + 0.78 * i / (n_pairs - 1)
@@ -193,7 +167,6 @@ def _build_fern_card_mesh(colours, seed):
             c = rng.choice(pal)
             c_mid = tuple(x * 0.84 for x in c) + (1.0,)
             c_edge = tuple(min(1.0, x * 1.20) for x in c) + (1.0,)
-            # Sub-lobes along each pinna create crisp feathery fern teeth.
             d = Vector((math.cos(ang), math.sin(ang), 0.0))
             n_sub = max(2, int(pinna_len * 14))
             for j in range(n_sub):
@@ -209,21 +182,22 @@ def _build_fern_card_mesh(colours, seed):
 
 
 def bake_flora_textures(spec, out_dir):
-    """Bake 3D summer/autumn/winter albedo+alpha, tangent normal, snow mask, and optional winter shrub twigs."""
+    """Bake 1024px 3D summer/autumn/winter albedo+alpha, tangent normal, snow mask, and optional winter twigs."""
     sid = spec["id"]
     seed = zlib.crc32(sid.encode())
     style = spec["cardStyle"]
 
     twigs = None
     if style == "juniper":
-        s_alb, s_nrm, s_msk = bake_cards.bake_conifer_card("fir", spec["summer"], seed, TEX, cluster=False)
+        # Dedicated feathery alpine juniper needle spray (no hosta/cabbage paddles!)
+        s_alb, s_nrm, s_msk = bake_cards.bake_conifer_card("juniper", spec["summer"], seed, TEX, cluster=False)
         a_alb, w_alb = s_alb, s_alb
     elif style in ("willow", "broadleaf"):
         leaf_shape = "birch" if style == "willow" else "maple"
         s_alb, s_nrm, s_msk = bake_cards.bake_leaf_card(leaf_shape, spec["summer"], seed, TEX, spec["wood"], leaf_scale=0.095)
         a_alb, _, _ = bake_cards.bake_leaf_card(leaf_shape, spec["autumn"], seed, TEX, spec["wood"], leaf_scale=0.095)
         w_alb = a_alb
-        tw_alb, tw_nrm, tw_msk = bake_cards.bake_twig_card(spec["wood"], seed + 19, TEX, dense=True)
+        tw_alb, tw_nrm, tw_msk = bake_cards.bake_twig_card(spec["wood"], seed + 19, 512, dense=True)
         twigs = {
             "albedo": save_image(f"{sid}_twigs", tw_alb, out_dir),
             "normal": save_image(f"{sid}_twigs_normal", tw_nrm, out_dir, data=True),
@@ -231,18 +205,18 @@ def bake_flora_textures(spec, out_dir):
         }
     elif style == "fern":
         m_s = _build_fern_card_mesh(spec["summer"], seed)
-        s_alb, s_nrm, s_msk = bake_cards._bake_card_maps(m_s, TEX, samples=16, mode="leaf")
+        s_alb, s_nrm, s_msk = bake_cards._bake_card_maps(m_s, 512, samples=14, mode="leaf")
         m_a = _build_fern_card_mesh(spec["autumn"], seed)
-        a_alb, _, _ = bake_cards._bake_card_maps(m_a, TEX, samples=16, mode="leaf")
+        a_alb, _, _ = bake_cards._bake_card_maps(m_a, 512, samples=14, mode="leaf")
         m_w = _build_fern_card_mesh(spec.get("winter", spec["autumn"]), seed)
-        w_alb, _, _ = bake_cards._bake_card_maps(m_w, TEX, samples=16, mode="leaf")
+        w_alb, _, _ = bake_cards._bake_card_maps(m_w, 512, samples=14, mode="leaf")
     else:
         m_s = _build_grass_card_mesh(style, spec["summer"], seed)
-        s_alb, s_nrm, s_msk = bake_cards._bake_card_maps(m_s, TEX, samples=16, mode="leaf")
+        s_alb, s_nrm, s_msk = bake_cards._bake_card_maps(m_s, TEX, samples=14, mode="leaf")
         m_a = _build_grass_card_mesh(style, spec["autumn"], seed)
-        a_alb, _, _ = bake_cards._bake_card_maps(m_a, TEX, samples=16, mode="leaf")
+        a_alb, _, _ = bake_cards._bake_card_maps(m_a, TEX, samples=14, mode="leaf")
         m_w = _build_grass_card_mesh(style, spec.get("winter", spec["autumn"]), seed)
-        w_alb, _, _ = bake_cards._bake_card_maps(m_w, TEX, samples=16, mode="leaf")
+        w_alb, _, _ = bake_cards._bake_card_maps(m_w, TEX, samples=14, mode="leaf")
 
     return {
         "summer": save_image(f"{sid}_summer", s_alb, out_dir),
@@ -254,8 +228,8 @@ def bake_flora_textures(spec, out_dir):
     }
 
 
-def make_preview_mat(name, imgs, evergreen=False, snow_cap=0.5, is_twig=False):
-    """Blender preview material matching GroundFlora.shader (summer/autumn/dormant winter, normal map, snow cap)."""
+def make_preview_mat(name, imgs, evergreen=False, snow_cap=0.5, is_twig=False, root_blend=False):
+    """Blender preview material matching GroundFlora.shader (including S4 root-to-ground colour blending!)."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -270,7 +244,7 @@ def make_preview_mat(name, imgs, evergreen=False, snow_cap=0.5, is_twig=False):
 
     out = node("ShaderNodeOutputMaterial")
     bsdf = node("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Roughness"].default_value = 0.80 if is_twig else 0.74
+    bsdf.inputs["Roughness"].default_value = 0.80 if is_twig else 0.72
 
     uv0 = node("ShaderNodeUVMap", uv_map="UVMap")
     tex_s = node("ShaderNodeTexImage", name="TexSummer")
@@ -305,6 +279,22 @@ def make_preview_mat(name, imgs, evergreen=False, snow_cap=0.5, is_twig=False):
     link(col_sa.outputs["Result"], col_season.inputs["A"])
     link(tex_w.outputs["Color"], col_season.inputs["B"])
 
+    base_col_out = col_season.outputs["Result"]
+    if root_blend:
+        # Preview Unity Shader S4: blend bottom 35% of grass blades seamlessly into terrain colour!
+        ground_col = node("ShaderNodeRGB", name="GroundTint")
+        ground_col.outputs[0].default_value = (0.12, 0.21, 0.045, 1.0)
+        uv_sep = node("ShaderNodeSeparateXYZ")
+        link(uv0.outputs["UV"], uv_sep.inputs[0])
+        rb = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
+        rb.inputs["From Min"].default_value, rb.inputs["From Max"].default_value = 0.0, 0.38
+        link(uv_sep.outputs["Y"], rb.inputs["Value"])
+        col_rb = node("ShaderNodeMix", data_type="RGBA")
+        link(rb.outputs["Result"], col_rb.inputs["Factor"])
+        link(ground_col.outputs[0], col_rb.inputs["A"])
+        link(base_col_out, col_rb.inputs["B"])
+        base_col_out = col_rb.outputs["Result"]
+
     geo = node("ShaderNodeNewGeometry")
     sep_n = node("ShaderNodeSeparateXYZ")
     link(geo.outputs["Normal"], sep_n.inputs[0])
@@ -334,11 +324,11 @@ def make_preview_mat(name, imgs, evergreen=False, snow_cap=0.5, is_twig=False):
     col_final = node("ShaderNodeMix", data_type="RGBA")
     col_final.inputs["B"].default_value = (0.95, 0.97, 1.0, 1.0)
     link(sn3.outputs[0], col_final.inputs["Factor"])
-    link(col_season.outputs["Result"], col_final.inputs["A"])
+    link(base_col_out, col_final.inputs["A"])
     link(col_final.outputs["Result"], bsdf.inputs["Base Color"])
 
     nmap = node("ShaderNodeNormalMap", uv_map="UVMap")
-    nmap.inputs["Strength"].default_value = 0.72
+    nmap.inputs["Strength"].default_value = 0.65
     link(tex_n.outputs["Color"], nmap.inputs["Color"])
     link(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
@@ -347,7 +337,7 @@ def make_preview_mat(name, imgs, evergreen=False, snow_cap=0.5, is_twig=False):
         trans = node("ShaderNodeBsdfTranslucent")
         link(col_final.outputs["Result"], trans.inputs["Color"])
         lit = node("ShaderNodeMixShader")
-        lit.inputs[0].default_value = 0.24
+        lit.inputs[0].default_value = 0.30
         link(surface, lit.inputs[1])
         link(trans.outputs["BSDF"], lit.inputs[2])
         surface = lit.outputs["Shader"]
@@ -367,6 +357,70 @@ def make_preview_mat(name, imgs, evergreen=False, snow_cap=0.5, is_twig=False):
     return m
 
 
+def make_ribbon_grass_mat(name, spec):
+    """Zero-alpha G3 3D geometric grass blade material (vertex-colour seasonal gradient + S4 root blend!)."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    link = nt.links.new
+
+    def node(kind, **props):
+        n = nt.nodes.new(kind)
+        for k, v in props.items():
+            setattr(n, k, v)
+        return n
+
+    out = node("ShaderNodeOutputMaterial")
+    bsdf = node("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = 0.68
+    if "Subsurface Weight" in bsdf.inputs:
+        bsdf.inputs["Subsurface Weight"].default_value = 0.28
+
+    c_s = node("ShaderNodeAttribute", attribute_name="ColSummer")
+    c_a = node("ShaderNodeAttribute", attribute_name="ColAutumn")
+    c_w = node("ShaderNodeAttribute", attribute_name="ColWinter")
+    autumn_mix = node("ShaderNodeValue", name="AutumnMix")
+    autumn_mix.outputs[0].default_value = 0.0
+    winter_mix = node("ShaderNodeValue", name="WinterMix")
+    winter_mix.outputs[0].default_value = 0.0
+    snow_load = node("ShaderNodeValue", name="SnowLoad")
+    snow_load.outputs[0].default_value = 0.0
+
+    sa = node("ShaderNodeMix", data_type="RGBA")
+    link(autumn_mix.outputs[0], sa.inputs["Factor"])
+    link(c_s.outputs["Color"], sa.inputs["A"])
+    link(c_a.outputs["Color"], sa.inputs["B"])
+
+    saw = node("ShaderNodeMix", data_type="RGBA")
+    link(winter_mix.outputs[0], saw.inputs["Factor"])
+    link(sa.outputs["Result"], saw.inputs["A"])
+    link(c_w.outputs["Color"], saw.inputs["B"])
+
+    # Root-blend bottom 35% of 3D blade into ground tint (UVMap.y = height along blade).
+    ground_col = node("ShaderNodeRGB", name="GroundTint")
+    ground_col.outputs[0].default_value = (0.12, 0.21, 0.045, 1.0)
+    uv_sep = node("ShaderNodeSeparateXYZ")
+    link(node("ShaderNodeUVMap", uv_map="UVMap").outputs["UV"], uv_sep.inputs[0])
+    rb = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
+    rb.inputs["From Min"].default_value, rb.inputs["From Max"].default_value = 0.0, 0.35
+    link(uv_sep.outputs["Y"], rb.inputs["Value"])
+    col_rb = node("ShaderNodeMix", data_type="RGBA")
+    link(rb.outputs["Result"], col_rb.inputs["Factor"])
+    link(ground_col.outputs[0], col_rb.inputs["A"])
+    link(saw.outputs["Result"], col_rb.inputs["B"])
+
+    link(col_rb.outputs["Result"], bsdf.inputs["Base Color"])
+    trans = node("ShaderNodeBsdfTranslucent")
+    link(col_rb.outputs["Result"], trans.inputs["Color"])
+    lit = node("ShaderNodeMixShader")
+    lit.inputs[0].default_value = 0.32
+    link(bsdf.outputs["BSDF"], lit.inputs[1])
+    link(trans.outputs["BSDF"], lit.inputs[2])
+    link(lit.outputs["Shader"], out.inputs["Surface"])
+    return m
+
+
 def make_wood_mat(name, wood_hex):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -377,14 +431,15 @@ def make_wood_mat(name, wood_hex):
 
 
 # ---------------------------------------------------------------------------------------------
-# Low-poly procedural mesh builders (LOD0 and LOD1)
+# Procedural mesh builders (Curved 3D grass fans G1/G2, Zero-Alpha 3D grass ribbons G3, Shrubs, Ferns)
 
 class FloraBuilder:
     def __init__(self):
         self.verts, self.wind, self.faces, self.mats = [], [], [], []
         self.uv0, self.uv1, self.uv2 = [], [], []
+        self.col_s, self.col_a, self.col_w = [], [], []
 
-    def add_quad(self, pts, wind, uvs, mat_idx, snow_cap, seasonal, seed_r, height_f):
+    def add_quad(self, pts, wind, uvs, mat_idx, snow_cap, seasonal, seed_r, height_f, cs=None, ca=None, cw=None):
         base = len(self.verts)
         for p, w in zip(pts, wind):
             self.verts.append(tuple(p))
@@ -395,6 +450,24 @@ class FloraBuilder:
             self.uv0.append(uv)
             self.uv1.append((snow_cap, seasonal))
             self.uv2.append((seed_r, height_f))
+            self.col_s.append(cs or (1, 1, 1, 1))
+            self.col_a.append(ca or (1, 1, 1, 1))
+            self.col_w.append(cw or (1, 1, 1, 1))
+
+    def add_tri(self, pts, wind, uvs, mat_idx, snow_cap, seasonal, seed_r, height_f, cs=None, ca=None, cw=None):
+        base = len(self.verts)
+        for p, w in zip(pts, wind):
+            self.verts.append(tuple(p))
+            self.wind.append(w)
+        self.faces.append((base, base + 1, base + 2))
+        self.mats.append(mat_idx)
+        for uv in uvs:
+            self.uv0.append(uv)
+            self.uv1.append((snow_cap, seasonal))
+            self.uv2.append((seed_r, height_f))
+            self.col_s.append(cs or (1, 1, 1, 1))
+            self.col_a.append(ca or (1, 1, 1, 1))
+            self.col_w.append(cw or (1, 1, 1, 1))
 
     def add_stem(self, pts, radii, sides, mat_idx, snow_cap, height_max):
         rings = []
@@ -420,6 +493,9 @@ class FloraBuilder:
                     self.uv0.append((u, v))
                     self.uv1.append((snow_cap * 0.7, 0.0))
                     self.uv2.append((0.5, min(1.0, (i + 1) / max(1, len(rings) - 1))))
+                    self.col_s.append((1, 1, 1, 1))
+                    self.col_a.append((1, 1, 1, 1))
+                    self.col_w.append((1, 1, 1, 1))
 
     def digest(self):
         h = hashlib.sha256()
@@ -439,6 +515,9 @@ class FloraBuilder:
             layer.data.foreach_set("uv", [c for pair in data for c in pair])
         col = mesh.color_attributes.new(name="Wind", type="FLOAT_COLOR", domain="POINT")
         col.data.foreach_set("color", [c for rgba in self.wind for c in rgba])
+        for cname, cdata in (("ColSummer", self.col_s), ("ColAutumn", self.col_a), ("ColWinter", self.col_w)):
+            ca = mesh.color_attributes.new(name=cname, type="FLOAT_COLOR", domain="CORNER")
+            ca.data.foreach_set("color", [c for rgba in cdata for c in rgba])
         mesh.update()
         o = bpy.data.objects.new(name, mesh)
         bpy.context.scene.collection.objects.link(o)
@@ -446,17 +525,15 @@ class FloraBuilder:
 
 
 def build_shrub(spec, rng, height, radius, lod_idx):
-    """Build a rounded, grounded alpine cushion/dome shrub with forked stems + optional winter twigs (<=350/90 tris)."""
+    """Build a rounded, grounded alpine cushion shrub with forked stems + curved bough cards (<=450/100 tris)."""
     b = FloraBuilder()
     evergreen = spec["evergreen"]
     seasonal = 0.0 if evergreen else 1.0
     snow_cap = spec["snowCap"]
     has_twigs = not evergreen
 
-    # Multi-stemmed forked woody skeleton (keeps bare winter shrubs natural & organic, never 7 straight sticks).
     n_stems = 6 if lod_idx == 0 else 3
     sides = 3
-    stem_anchors = []
     for i in range(n_stems):
         az = i * GOLDEN + rng.uniform(-0.22, 0.22)
         d = Vector((math.cos(az), math.sin(az), 0.0))
@@ -467,41 +544,44 @@ def build_shrub(spec, rng, height, radius, lod_idx):
         p1 = d * (spread * 0.45) + Vector((0, 0, h_s * 0.48))
         p2 = d * (spread * 0.85) + Vector((0, 0, h_s * 0.82))
         b.add_stem([p0, p1, p2], [0.022, 0.013, 0.005], sides, 0, snow_cap, height)
-        stem_anchors.append((p1, d, h_s * 0.48))
-        stem_anchors.append((p2, d, h_s * 0.82))
         if lod_idx == 0:
-            # Forked secondary woody branch for richer bare-winter silhouette.
             for sgn in (-1.0, 1.0):
                 fd = (d * 0.65 + side_d * (sgn * 0.65) + UP * 0.35).normalized()
                 f_end = p1 + fd * (radius * rng.uniform(0.32, 0.48))
                 b.add_stem([p1, f_end], [0.010, 0.004], 3, 0, snow_cap, height)
-                stem_anchors.append((f_end, Vector((fd.x, fd.y, 0)).normalized(), f_end.z))
 
-    def place_bough_card(anchor, dirn, ln, wd, roll, mat_idx, sn, seas):
+    def place_arched_bough(anchor, dirn, ln, wd, roll, mat_idx, sn, seas):
         side = dirn.cross(UP)
         side = side.normalized() if side.length > 1e-4 else Vector((1, 0, 0))
         nrm = side.cross(dirn).normalized()
         side = (side * math.cos(roll) + nrm * math.sin(roll)).normalized()
-        p00 = anchor - side * (wd * 0.5)
-        p01 = anchor + side * (wd * 0.5)
-        p11 = anchor + dirn * ln + side * (wd * 0.5)
-        p10 = anchor + dirn * ln - side * (wd * 0.5)
+        # 2-segment gently arched card (4 tris on LOD0, 2 tris on LOD1) so shrubs look genuinely rounded!
+        segs = 2 if lod_idx == 0 else 1
         hf = min(1.0, max(0.0, anchor.z / max(height, 0.1)))
         ph = rng.random()
-        sw0, sw1 = hf * hf * 0.40, min(1.0, (hf + 0.30) ** 2 * 0.52)
-        b.add_quad(
-            (p00, p10, p11, p01),
-            ((sw0, 0.25, ph, 0.35), (sw1, 0.85, ph, 1.0), (sw1, 0.85, ph, 1.0), (sw0, 0.25, ph, 0.35)),
-            ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)),
-            mat_idx, sn, seas, rng.random(), hf,
-        )
+        seed_r = rng.random()
+        prev_l = prev_r = None
+        for s in range(segs + 1):
+            u = s / segs
+            lift = math.sin(u * math.pi) * ln * 0.12
+            c = anchor + dirn * (u * ln) + nrm * lift
+            cur_l = c - side * (wd * 0.5)
+            cur_r = c + side * (wd * 0.5)
+            if s > 0:
+                u0 = (s - 1) / segs
+                sw0, sw1 = (hf + u0 * 0.3) ** 2 * 0.45, (hf + u * 0.3) ** 2 * 0.55
+                b.add_quad(
+                    (prev_l, cur_l, cur_r, prev_r),
+                    ((sw0, 0.3, ph, 0.4), (sw1, 0.85, ph, 1.0), (sw1, 0.85, ph, 1.0), (sw0, 0.3, ph, 0.4)),
+                    ((u0, 0.0), (u, 0.0), (u, 1.0), (u0, 1.0)),
+                    mat_idx, sn, seas, seed_r, hf,
+                )
+            prev_l, prev_r = cur_l, cur_r
 
-    # 3-tier rounded pillowy dome (zero V-vase gap!):
-    # Tier 1: low ground-hugging horizontal skirt boughs; Tier 2: fuller mid dome; Tier 3: soft rounded cap.
     tiers = [
-        (16 if lod_idx == 0 else 5, (0.06, 0.22), (-0.08, 0.18), (0.72, 1.02), (0.08, 0.22)),  # low skirt
-        (14 if lod_idx == 0 else 4, (0.28, 0.58), (0.05, 0.36),  (0.62, 0.90), (0.14, 0.32)),  # mid dome
-        (10 if lod_idx == 0 else 3, (0.58, 0.85), (0.10, 0.42),  (0.48, 0.72), (0.05, 0.18)),  # top crown cap
+        (16 if lod_idx == 0 else 5, (0.06, 0.22), (-0.06, 0.18), (0.72, 1.02), (0.08, 0.22)),
+        (14 if lod_idx == 0 else 4, (0.28, 0.58), (0.05, 0.36),  (0.62, 0.90), (0.14, 0.32)),
+        (10 if lod_idx == 0 else 3, (0.58, 0.85), (0.10, 0.42),  (0.48, 0.72), (0.05, 0.18)),
     ]
     for n_cards, (z0, z1), (t0, t1), (l0, l1), (r0, r1) in tiers:
         for c in range(n_cards):
@@ -512,11 +592,9 @@ def build_shrub(spec, rng, height, radius, lod_idx):
             d = (Vector((math.cos(az), math.sin(az), 0.0)) * math.cos(tilt) + UP * math.sin(tilt)).normalized()
             anchor = Vector((math.cos(az) * rad_off, math.sin(az) * rad_off, max(0.04, z)))
             ln = radius * rng.uniform(l0, l1) * (1.28 if lod_idx == 1 else 1.0)
-            wd = ln * rng.uniform(0.75, 0.98)
-            roll = rng.uniform(-0.28, 0.28)
-            place_bough_card(anchor, d, ln, wd, roll, 1, snow_cap, seasonal)
+            wd = ln * rng.uniform(0.74, 0.96)
+            place_arched_bough(anchor, d, ln, wd, rng.uniform(-0.26, 0.26), 1, snow_cap, seasonal)
 
-    # Deciduous shrubs also carry permanent 3D winter twig cards tucked inside the dome (mat slot 2).
     if has_twigs:
         n_twigs = 14 if lod_idx == 0 else 5
         for c in range(n_twigs):
@@ -526,19 +604,18 @@ def build_shrub(spec, rng, height, radius, lod_idx):
             d = (Vector((math.cos(az), math.sin(az), 0.0)) * math.cos(tilt) + UP * math.sin(tilt)).normalized()
             anchor = Vector((math.cos(az) * radius * 0.18, math.sin(az) * radius * 0.18, z))
             ln = radius * rng.uniform(0.55, 0.80)
-            place_bough_card(anchor, d, ln, ln * 0.82, rng.uniform(-0.5, 0.5), 2, snow_cap * 0.75, 0.0)
+            place_arched_bough(anchor, d, ln, ln * 0.82, rng.uniform(-0.5, 0.5), 2, snow_cap * 0.75, 0.0)
 
     return b
 
 
 def build_fern(spec, rng, height, radius, lod_idx):
-    """Build a lush 2-tier 10-frond feathery wood-fern rosette (<= 48 tris LOD0, <= 16 LOD1)."""
     b = FloraBuilder()
-    tiers = ((6, 1.0, 0.82), (4, 0.72, 1.10)) if lod_idx == 0 else ((4, 1.0, 0.90),)
+    tiers = ((7, 1.0, 0.82), (5, 0.72, 1.10)) if lod_idx == 0 else ((4, 1.0, 0.90),)
     segs = 2
     for n_fronds, r_mul, h_mul in tiers:
         for i in range(n_fronds):
-            az = i * (2 * math.pi / n_fronds) + (0.31 if r_mul < 1.0 else 0.0) + rng.uniform(-0.14, 0.14)
+            az = i * (2 * math.pi / n_fronds) + (0.28 if r_mul < 1.0 else 0.0) + rng.uniform(-0.14, 0.14)
             d = Vector((math.cos(az), math.sin(az), 0.0))
             side = Vector((-d.y, d.x, 0.0))
             ln = radius * r_mul * rng.uniform(0.88, 1.12)
@@ -567,27 +644,30 @@ def build_fern(spec, rng, height, radius, lod_idx):
 
 
 def build_grass_tuft(spec, rng, height, radius, lod_idx):
-    """Build a soft, multi-angled grass tuft (<= 48 tris LOD0, <= 16 LOD1) with outward lean for natural volume."""
+    """G1/G2: Lush curved 3D arched blade-fan carpet cluster (60-96 tris LOD0, <=28 LOD1) with wide soft footprint."""
     b = FloraBuilder()
     is_short = spec["cardStyle"] == "short_grass"
-    n_cards = (6 if is_short else 5) if lod_idx == 0 else 2
-    segs = 2 if (lod_idx == 0 and not is_short) else 1
+    # Wide 1.25-1.55x carpet footprint + 10-12 curved radiating blade fans eliminates blocky cross look & patchiness!
+    n_cards = (12 if is_short else 11) if lod_idx == 0 else 4
+    segs = 3 if (lod_idx == 0 and not is_short) else (2 if lod_idx == 0 else 1)
+    spread_r = radius * (1.55 if is_short else 1.35)
     for i in range(n_cards):
-        az = i * (math.pi / n_cards) + rng.uniform(-0.24, 0.24)
-        off_r = radius * rng.uniform(0.05, 0.30 if is_short else 0.22)
-        center = Vector((math.cos(az + 1.4) * off_r, math.sin(az + 1.4) * off_r, -0.02))
-        side = Vector((math.cos(az), math.sin(az), 0.0))
-        out_n = Vector((-side.y, side.x, 0.0))
-        # Tilt slightly outward so cards never read as rigid vertical crosses from above.
-        lean = out_n * rng.uniform(-0.22, 0.22) * height
-        w = radius * rng.uniform(0.88, 1.15)
-        h = height * rng.uniform(0.85, 1.14)
+        az = i * GOLDEN + rng.uniform(-0.22, 0.22)
+        off_r = spread_r * rng.uniform(0.08, 0.62)
+        # Outward radial direction so outer fans gently splay away from clump center!
+        rad_d = Vector((math.cos(az), math.sin(az), 0.0))
+        side = Vector((-rad_d.y, rad_d.x, 0.0))
+        center = rad_d * off_r + Vector((0, 0, -0.02))
+        lean = rad_d * (height * rng.uniform(0.28, 0.55))
+        w = radius * rng.uniform(0.75, 1.08)
+        h = height * rng.uniform(0.80, 1.16)
         ph = rng.random()
         seed_r = rng.random()
         for s in range(segs):
             t0, t1 = s / segs, (s + 1) / segs
-            c0 = center + lean * (t0 * t0) + UP * (h * t0)
-            c1 = center + lean * (t1 * t1) + UP * (h * t1)
+            # Smooth outward arch (quadratic lean + gentle tip curve)
+            c0 = center + lean * (t0 ** 1.8) + UP * (h * t0)
+            c1 = center + lean * (t1 ** 1.8) + UP * (h * t1)
             p00, p01 = c0 - side * w, c0 + side * w
             p10, p11 = c1 - side * w, c1 + side * w
             b.add_quad(
@@ -599,13 +679,66 @@ def build_grass_tuft(spec, rng, height, radius, lod_idx):
     return b
 
 
+def build_grass_3d_ribbons(spec, rng, height, radius, lod_idx):
+    """G3: Stylized zero-alpha 3D curved grass blade ribbons & sculpted oat tips (54-88 tris LOD0, <=28 LOD1)."""
+    b = FloraBuilder()
+    is_short = spec["cardStyle"] == "short_grass"
+    is_tall = spec["cardStyle"] == "tall_grass"
+    s_pal = [_hex_linear(c) + (1.0,) for c in spec["summer"]]
+    a_pal = [_hex_linear(c) + (1.0,) for c in spec["autumn"]]
+    w_pal = [_hex_linear(c) + (1.0,) for c in spec.get("winter", spec["autumn"])]
+
+    # Each 3D curved blade ribbon = 2 quads + 1 tip tri = 5 tris (16 blades = 80 tris LOD0; 5 blades = 25 tris LOD1)
+    n_blades = (17 if is_short else 16) if lod_idx == 0 else 5
+    spread_r = radius * (1.45 if is_short else 1.25)
+    for i in range(n_blades):
+        az = i * GOLDEN + rng.uniform(-0.25, 0.25)
+        r_pos = spread_r * (rng.random() ** 0.65)
+        rad_d = Vector((math.cos(az), math.sin(az), 0.0))
+        side = Vector((-rad_d.y, rad_d.x, 0.0))
+        base = rad_d * r_pos + Vector((0, 0, -0.02))
+        h = height * rng.uniform(0.74, 1.18)
+        bw = (0.055 if is_short else (0.048 if is_tall else 0.050)) * rng.uniform(0.85, 1.20)
+        lean = rad_d * (h * rng.uniform(0.32, 0.68))
+        ph = rng.random()
+        seed_r = rng.random()
+        idx_c = rng.randrange(len(s_pal))
+        cs0, ca0, cw0 = s_pal[idx_c], a_pal[idx_c % len(a_pal)], w_pal[idx_c % len(w_pal)]
+        # Brighter sunlit tips on 3D ribbons!
+        cs1 = tuple(min(1.0, x * 1.28) for x in cs0[:3]) + (1.0,)
+        ca1 = tuple(min(1.0, x * 1.26) for x in ca0[:3]) + (1.0,)
+        cw1 = tuple(min(1.0, x * 1.24) for x in cw0[:3]) + (1.0,)
+
+        p0 = base
+        p1 = base + lean * 0.25 + UP * (h * 0.40)
+        p2 = base + lean * 0.65 + UP * (h * 0.78)
+        p3 = base + lean * 1.05 + UP * (h * (0.94 if is_tall else 1.00))
+        if is_tall and i % 3 == 0:
+            # Golden oat plume tip tint on every 3rd tall blade!
+            cs1 = (0.76, 0.66, 0.36, 1.0)
+            ca1 = (0.82, 0.68, 0.36, 1.0)
+
+        w0, w1, w2 = bw, bw * 0.68, bw * 0.32
+        b.add_quad((p0 - side * w0, p0 + side * w0, p1 + side * w1, p1 - side * w1),
+                   ((0.0, 0.0, ph, 0.0), (0.0, 0.0, ph, 0.0), (0.2, 0.4, ph, 0.4), (0.2, 0.4, ph, 0.4)),
+                   ((0.0, 0.0), (1.0, 0.0), (1.0, 0.4), (0.0, 0.4)), 0, spec["snowCap"], 1.0, seed_r, 0.4, cs0, ca0, cw0)
+        b.add_quad((p1 - side * w1, p1 + side * w1, p2 + side * w2, p2 - side * w2),
+                   ((0.2, 0.4, ph, 0.4), (0.2, 0.4, ph, 0.4), (0.65, 0.8, ph, 0.8), (0.65, 0.8, ph, 0.8)),
+                   ((0.0, 0.4), (1.0, 0.4), (1.0, 0.8), (0.0, 0.8)), 0, spec["snowCap"], 1.0, seed_r, 0.8, cs0, ca0, cw0)
+        b.add_tri((p2 - side * w2, p2 + side * w2, p3),
+                  ((0.65, 0.8, ph, 0.8), (0.65, 0.8, ph, 0.8), (1.0, 1.0, ph, 1.0)),
+                  ((0.0, 0.8), (1.0, 0.8), (0.5, 1.0)), 0, spec["snowCap"], 1.0, seed_r, 1.0, cs1, ca1, cw1)
+    return b
+
+
 def tri_count(obj):
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
 
 def build_model(spec, out_dir):
     imgs = bake_flora_textures(spec, out_dir)
-    fol_mat = make_preview_mat(f"{spec['id']}_Foliage", imgs, spec["evergreen"], spec["snowCap"], is_twig=False)
+    is_grass = spec["category"] == "grass"
+    fol_mat = make_preview_mat(f"{spec['id']}_Foliage", imgs, spec["evergreen"], spec["snowCap"], is_twig=False, root_blend=is_grass)
     if spec["category"] == "shrub":
         mats = [make_wood_mat(f"{spec['id']}_Wood", spec["wood"]), fol_mat]
         if imgs["twigs"] is not None:

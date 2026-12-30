@@ -1,17 +1,17 @@
 {
-  "_about": "Strict triangle and cull-distance budgets for ground flora (bushes, ferns, trail/glade grass). Enforced by build_flora.py and GroundFloraImport.cs.",
+  "_about": "Expanded Rev 2 triangle and cull-distance budgets for lush curved 3D ground flora (owner-approved higher LOD0 budgets for visual fidelity).",
   "categories": {
     "shrub": {
-      "maxTris": [350, 90],
+      "maxTris": [450, 100],
       "lodSwitchM": [60, 400]
     },
     "fern": {
-      "maxTris": [48, 16],
+      "maxTris": [64, 20],
       "lodSwitchM": [35, 160]
     },
     "grass": {
-      "maxTris": [48, 16],
-      "lodSwitchM": [30, 150]
+      "maxTris": [100, 28],
+      "lodSwitchM": [35, 150]
     }
   }
 }
