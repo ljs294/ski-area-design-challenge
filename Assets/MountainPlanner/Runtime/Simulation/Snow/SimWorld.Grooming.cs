@@ -2209,5 +2209,34 @@ namespace MountainPlanner.Simulation
                 if (_gWorkedPending[i] < 0 || (i > 0 && _gWorkedPending[i] <= _gWorkedPending[i - 1])) throw new System.IO.InvalidDataException("The groomed blocks are out of order.");
             }
         }
+
+        /// <summary>
+        /// GU-07 v3 (Pacing v24): whether the design-network trail at <paramref name="netTrailIndex"/> is freshly groomed
+        /// (completed tonight or last night). Reads grooming state in O(log T) without allocation.
+        /// </summary>
+        internal bool IsTrailGroomed(int netTrailIndex)
+        {
+            var net = _guestsNetwork;
+            if (net == null || netTrailIndex < 0 || netTrailIndex >= net.TrailIds.Length || _gIds.Length == 0) return false;
+            ulong id = net.TrailIds[netTrailIndex];
+            int g = Array.BinarySearch(_gIds, id);
+            if (g < 0)
+            {
+                for (int i = 0; i < _gIds.Length; i++) if (_gIds[i] == id) { g = i; break; }
+            }
+            if (g < 0) return false;
+            if (g < _gTonight.Length && _gTonight[g] != 0) return true;
+            if (g < _gWarned.Length)
+            {
+                var cur = (GroomRowState)(_gWarned[g] >> 4);
+                if (cur == GroomRowState.Done || cur == GroomRowState.PitchSkipped) return true;
+            }
+            if (g < _gLast.Length)
+            {
+                var last = _gLast[g];
+                if (last == GroomRowState.Done || last == GroomRowState.PitchSkipped) return true;
+            }
+            return false;
+        }
     }
 }

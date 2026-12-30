@@ -235,6 +235,12 @@ namespace MountainPlanner.Simulation
         {
             get
             {
+                if (Pacing.PreOpenArrivalMinutes > 0 && Pacing.PreOpenArrivalPermille > 0 && Phase == SeasonPhase.Season && Open)
+                {
+                    long sod = FaceMs % DayMs;
+                    if (sod >= PreOpenSecond(_todayOpen) * 1000L && sod < _todayOpen * 1000L && _demandDay == (int)(FaceMs / DayMs))
+                        return true;
+                }
                 if (_arrivalWindowTicks <= 0 || _arrivalFromTick == long.MaxValue) return false;
                 if (Tick > _arrivalFromTick + _arrivalWindowTicks) return false;
                 for (int a = 0; a < Pacing.Archetypes; a++) if (_issued[a] < _demand[a]) return true;

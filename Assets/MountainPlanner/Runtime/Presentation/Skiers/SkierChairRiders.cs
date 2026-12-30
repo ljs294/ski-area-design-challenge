@@ -23,10 +23,15 @@ namespace MountainPlanner.Presentation.Skiers
         sealed class Lift
         {
             public LiftView View;
-            public double Seconds;
+            public double Seconds;           // presentation visual rope seconds (capped at MaxVisualChairSpeed)
+            public double SimSeconds;        // exact simulation rope seconds (same clock as SkierRender.EntryTick)
+            public double PrevSimSeconds = -1.0;
+            public bool VisualCapped;
+            public int AboardCount;
+            public bool NeedsPrepopulate;
             public bool On;
             public int Seats;
-            public double[] Board = Array.Empty<double>();   // rope seconds the seat's rider left its station; NaN = empty
+            public double[] Board = Array.Empty<double>();   // visual rope seconds the seat's rider left its station; NaN = empty
             public uint[] Key = Array.Empty<uint>();
             public bool[] Down = Array.Empty<bool>();        // RD-2: the seat's rider is on the way down
         }
@@ -53,12 +58,18 @@ namespace MountainPlanner.Presentation.Skiers
             _seatedKey = new NativeArray<uint>(_cap, Allocator.Persistent);
         }
 
+        /// <summary>Convenience overload when visual and simulation rope clocks are identical.</summary>
+        public void SetLift(int index, LiftView view, double ropeSeconds, bool on) =>
+            SetLift(index, view, ropeSeconds, ropeSeconds, false, 0, on);
+
         /// <summary>
         /// Design lift <paramref name="index"/> (the guests' <c>SkierRender.Index</c>) is drawn by <paramref name="view"/>
-        /// with its chairs at <paramref name="ropeSeconds"/>; <paramref name="on"/> when its riders are seated figures
-        /// (a compressed lift whose chairs have seats, shown). A different view (the lift rebuilt) empties its seats.
+        /// with its chairs at <paramref name="visualRopeSeconds"/> while the simulation rope is at
+        /// <paramref name="simRopeSeconds"/>; <paramref name="on"/> when its riders are seated figures
+        /// (a lift whose chairs have seats, shown). A different view (the lift rebuilt) empties its seats.
         /// </summary>
-        public void SetLift(int index, LiftView view, double ropeSeconds, bool on)
+        public void SetLift(int index, LiftView view, double visualRopeSeconds, double simRopeSeconds,
+                            bool visualCapped, int aboardCount, bool on)
         {
             if (index < 0) return;
             if (index >= _lifts.Length)
@@ -80,14 +91,31 @@ namespace MountainPlanner.Presentation.Skiers
                 l.Key = new uint[seats];
                 l.Down = new bool[seats];
                 for (int i = 0; i < seats; i++) l.Board[i] = double.NaN;
+                l.PrevSimSeconds = simRopeSeconds;
+                l.NeedsPrepopulate = false;
             }
-            l.Seconds = ropeSeconds;
+            else if (on && l.PrevSimSeconds >= 0.0 && simRopeSeconds - l.PrevSimSeconds > view.RideTime * 0.5 && aboardCount > 0)
+            {
+                l.NeedsPrepopulate = true;
+            }
+            l.Seconds = visualRopeSeconds;
+            l.SimSeconds = simRopeSeconds;
+            l.PrevSimSeconds = simRopeSeconds;
+            l.VisualCapped = visualCapped;
+            l.AboardCount = aboardCount;
             l.On = on;
         }
 
         /// <summary>Seats the guests who started a ride since last frame and lists every rider still going up.</summary>
         public void Update(NativeArray<SkierRender> records, int count, int outfits)
         {
+            for (int i = 0; i < _lifts.Length; i++)
+                if (_lifts[i].On && _lifts[i].NeedsPrepopulate)
+                {
+                    PrepopulateAfterSkip(_lifts[i], outfits);
+                    _lifts[i].NeedsPrepopulate = false;
+                }
+
             count = Math.Min(count, records.Length);
             for (int i = 0; i < count; i++)
             {
@@ -145,18 +173,59 @@ namespace MountainPlanner.Presentation.Skiers
             }
         }
 
+        /// <summary>
+        /// One-shot pre-population after a skip or Max-speed burst: distributes up to <see cref="Lift.AboardCount"/>
+        /// keyed decorative riders onto empty uphill seats so lifts look alive on the very first frame after skipping.
+        /// </summary>
+        void PrepopulateAfterSkip(Lift l, int outfits)
+        {
+            var v = l.View;
+            if (v == null || l.Seats <= 0 || l.AboardCount <= 0) return;
+            float loop = v.Carriers.LoopTime;
+            int placed = 0;
+            for (int k = 0; k < v.CarrierCount && placed < l.AboardCount; k++)
+            {
+                if (k == v.RiddenCarrier) continue;
+                float since = ((v.CarrierTime(k, l.Seconds) - v.BoardTime) % loop + loop) % loop;
+                if (since > v.RideTime) continue;
+                int first = k * l.Seats;
+                double board = l.Seconds - since;
+                for (int s = 0; s < l.Seats && placed < l.AboardCount; s++)
+                {
+                    double existing = l.Board[first + s];
+                    if (!double.IsNaN(existing) && l.Seconds - existing <= v.RideTime + v.CarrierInterval) continue;
+                    uint seed = unchecked((uint)(k * 31 + s * 7 + (int)l.SimSeconds) ^ 0x9E3779B9u);
+                    uint outfit = outfits > 0 ? ((seed ^ 0x5bd1e995u) * 0x85EBCA6Bu >> 7) % (uint)outfits : 0;
+                    l.Board[first + s] = board;
+                    l.Key[first + s] = outfit | (SkierPlaceJob.IsBoarder(seed) ? 0x8000_0000u : 0);
+                    l.Down[first + s] = false;
+                    placed++;
+                }
+            }
+        }
+
         void Seat(Lift l, in SkierRender r, int outfits, bool down)
         {
             var v = l.View;
             float loop = v.Carriers.LoopTime;
             float rideTime = down ? v.DownRideTime : v.RideTime, boardTime = down ? v.DownBoardTime : v.BoardTime;
             if (rideTime <= 0) return;
-            // The guest's ride began (now - entry) ago on this lift's own rope clock (rope ms cut to 32 bits, as
-            // SkierLayer.SetLift keeps it). Signed: the chairs are drawn a little behind the newest snapshot, so a guest who
-            // has just boarded can be a fraction of a second ahead of them.
-            uint nowMs = unchecked((uint)(long)Math.Round(l.Seconds * 1000.0));
-            double board = l.Seconds - unchecked((int)(nowMs - r.EntryTick)) / 1000.0;
-            if (l.Seconds - board > rideTime) { _late++; return; }   // seen late: that chair is already at the end
+            double board;
+            if (l.VisualCapped)
+            {
+                // Above MaxVisualChairSpeed (32x/64x/Max): seat directly onto the visual chair leaving the station now
+                // so uphill chairs stay realistically filled without comparing diverging clocks.
+                board = l.Seconds;
+            }
+            else
+            {
+                // Below/at visual cap: compute boarding age strictly on SimSeconds (matching r.EntryTick),
+                // then anchor onto the visual chair that left that long ago.
+                uint simNowMs = unchecked((uint)(long)Math.Round(l.SimSeconds * 1000.0));
+                double ageSec = unchecked((int)(simNowMs - r.EntryTick)) / 1000.0;
+                if (ageSec > rideTime) { _late++; return; }   // seen late: that chair is already at the end
+                board = l.Seconds - ageSec;
+            }
             // The carrier at the loading point then: interval × k + board ≡ BoardTime (mod loop), or DownBoardTime at the top.
             double x = ((boardTime - board) % loop + loop) % loop;
             int k = (int)Math.Round(x / v.CarrierInterval) % v.CarrierCount;

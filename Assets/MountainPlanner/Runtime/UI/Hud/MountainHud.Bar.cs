@@ -14,16 +14,37 @@ namespace MountainPlanner.UI
     /// </summary>
     public sealed partial class MountainHud
     {
-        VisualElement _bar, _readout, _readoutSwatch;
+        VisualElement _bar, _readout, _readoutSwatch, _speedPopover;
         Label _day, _date, _clockHm, _clockS, _clockAmPm, _elevation, _readoutLead, _readoutFigure, _readoutTail, _weather;
-        Button _pause, _when;
+        Button _pause, _when, _speedFine;
         HudIcon _pauseIcon;
         readonly Button[] _speeds = new Button[MaxSpeed];
-        /// <summary>The bar's speeds: 1×, 2×, 4× and 8× (Pacing.Speeds).</summary>
+        Button[] _fineButtons = System.Array.Empty<Button>();
+        int[] _fineValues = System.Array.Empty<int>();
+        /// <summary>The bar's four speed presets (Pacing.PresetSpeeds: 1×, 18×, 32×, Max).</summary>
         public const int MaxSpeed = 4;
         string _shownDay, _shownDate;
-        int _shownSecond = -1, _shownSpeed = -1, _shownElevation = int.MinValue;
-        int _shownPaused = -1;
+        int _shownSecond = -1, _shownSpeed = -1, _shownMult = -1, _shownElevation = int.MinValue;
+        int _shownPaused = -1, _shownMaxMode = -1, _shownNightCap = -1;
+        bool _speedPopoverOpen;
+        static readonly string[] SpeedLabels = MakeSpeedLabels();
+        static readonly string[] NightSpeedLabels = MakeNightSpeedLabels();
+
+        static string[] MakeSpeedLabels()
+        {
+            var a = new string[65];
+            a[0] = "MAX";
+            for (int i = 1; i < a.Length; i++) a[i] = i + "×";
+            return a;
+        }
+
+        static string[] MakeNightSpeedLabels()
+        {
+            var a = new string[65];
+            a[0] = "MAX";
+            for (int i = 1; i < a.Length; i++) a[i] = i + "× (night)";
+            return a;
+        }
         long _shownInfo = long.MinValue;
         // Task 4.09 PR B: the lake readout's own key (kind 8: the figures use 1-7) and the line it shows; the ice rim's blue.
         const long LakeReadoutKey = 8L << 40;
@@ -58,18 +79,58 @@ namespace MountainPlanner.UI
             _pause = _root.Q<Button>("bar-pause");
             _pauseIcon = _root.Q<HudIcon>("bar-pause-icon");
             _when = _root.Q<Button>("bar-when");
+            _speedFine = _root.Q<Button>("bar-speed-fine");
+            _speedPopover = _root.Q("bar-speed-popover");
             _bar.RegisterCallback<GeometryChangedEvent>(_ => FitBar());
-            _pause.clicked += () => PauseChosen?.Invoke();
+            _pause.clicked += () => { CloseSpeedPopover(); PauseChosen?.Invoke(); };
             for (int i = 0; i < _speeds.Length; i++)
             {
                 int speed = i + 1;
                 _speeds[i] = _root.Q<Button>("bar-speed-" + speed);
-                _speeds[i].clicked += () => SpeedChosen?.Invoke(speed);
+                _speeds[i].clicked += () => { CloseSpeedPopover(); SpeedChosen?.Invoke(speed); };
             }
-            _root.Q<Button>("bar-toolbox").clicked += ToggleToolbox;
-            _root.Q<Button>("bar-analysis").clicked += ToggleAnalysis;
-            _root.Q<Button>("bar-resort").clicked += () => SetStats(!_statsOpen);
-            _when.clicked += () => OpenAnalysisTab("weather");
+            if (_speedFine != null && _speedPopover != null)
+            {
+                _speedFine.clicked += ToggleSpeedPopover;
+                var ladder = Pacing.Default.Speeds;
+                _fineValues = new int[ladder.Length];
+                _fineButtons = new Button[ladder.Length];
+                _speedPopover.Clear();
+                for (int i = 0; i < ladder.Length; i++)
+                {
+                    int m = ladder[i];
+                    _fineValues[i] = m;
+                    var b = new Button { name = "bar-speed-opt-" + i, text = m < SpeedLabels.Length ? SpeedLabels[m] : m + "×" };
+                    b.AddToClassList("spdp__opt");
+                    b.AddToClassList("mono");
+                    b.clicked += () => { CloseSpeedPopover(); SpeedMultiplierChosen?.Invoke(m); };
+                    _speedPopover.Add(b);
+                    _fineButtons[i] = b;
+                }
+            }
+            _root.Q<Button>("bar-toolbox").clicked += () => { CloseSpeedPopover(); ToggleToolbox(); };
+            _root.Q<Button>("bar-analysis").clicked += () => { CloseSpeedPopover(); ToggleAnalysis(); };
+            _root.Q<Button>("bar-resort").clicked += () => { CloseSpeedPopover(); SetStats(!_statsOpen); };
+            _when.clicked += () => { CloseSpeedPopover(); OpenAnalysisTab("weather"); };
+        }
+
+        void ToggleSpeedPopover()
+        {
+            if (_speedPopover == null) return;
+            _speedPopoverOpen = !_speedPopoverOpen;
+            _speedPopover.EnableInClassList("hidden", !_speedPopoverOpen);
+            if (_speedPopoverOpen && _speedFine != null)
+            {
+                float x = _speedFine.worldBound.x;
+                if (!float.IsNaN(x) && x > 0) _speedPopover.style.left = Mathf.Max(8f, x - 60f);
+            }
+        }
+
+        void CloseSpeedPopover()
+        {
+            if (!_speedPopoverOpen || _speedPopover == null) return;
+            _speedPopoverOpen = false;
+            _speedPopover.EnableInClassList("hidden", true);
         }
 
         bool _compact;
@@ -97,12 +158,21 @@ namespace MountainPlanner.UI
             _bar.EnableInClassList("bar--compact", compact);
         }
 
-        /// <summary>The view time, and the clock's speed (1–4) and whether it's paused. Changes only what the bar shows differently.</summary>
         /// <summary>
-        /// The bar's clock from a simulation snapshot (task 4.03): the face time, the speed (1–4: 1×, 2×, 4×, 8×), pause, and
-        /// the day and date cells (<see cref="HudText.SimDay"/>, <see cref="HudText.SimDate"/>; cached, so nothing allocates).
+        /// Back-compat overload for tests and callers passing a preset index (1–4) only.
         /// </summary>
         public void SetClock(ViewTime now, int speed, bool paused, string day, string date)
+        {
+            var presets = Pacing.Default.PresetSpeeds;
+            int mult = speed >= 1 && speed <= presets.Length ? presets[speed - 1] : 1;
+            SetClock(now, speed, mult, mult == 0, false, paused, day, date);
+        }
+
+        /// <summary>
+        /// The bar's clock from a simulation snapshot (TM-03 v2): face time, preset (1–4, or 0 for custom fine speed),
+        /// requested multiplier (1..64 or 0 = Max), night-rate auto-normalization state, pause, and day/date cells.
+        /// </summary>
+        public void SetClock(ViewTime now, int speed, int multiplier, bool maxMode, bool nightCapped, bool paused, string day, string date)
         {
             if (now.SecondOfDay != _shownSecond)
             {
@@ -114,15 +184,38 @@ namespace MountainPlanner.UI
             }
             if (!ReferenceEquals(day, _shownDay)) _day.text = _shownDay = day;
             if (!ReferenceEquals(date, _shownDate)) _date.text = _shownDate = date;
-            int p = paused ? 1 : 0;
-            if (speed == _shownSpeed && p == _shownPaused) return;
+            int p = paused ? 1 : 0, mm = maxMode ? 1 : 0, nc = nightCapped ? 1 : 0;
+            if (speed == _shownSpeed && multiplier == _shownMult && mm == _shownMaxMode && nc == _shownNightCap && p == _shownPaused) return;
             _shownSpeed = speed;
+            _shownMult = multiplier;
+            _shownMaxMode = mm;
+            _shownNightCap = nc;
             _shownPaused = p;
-            for (int i = 0; i < _speeds.Length; i++) _speeds[i].EnableInClassList("spd__b--on", speed > i);
+            int lit = speed > 0 ? speed : PresetLitForMultiplier(multiplier);
+            for (int i = 0; i < _speeds.Length; i++) _speeds[i].EnableInClassList("spd__b--on", lit > i);
+            if (_speedFine != null)
+            {
+                int shown = nightCapped ? Pacing.Default.MaxNightSpeed : maxMode ? 0 : Mathf.Clamp(multiplier, 0, SpeedLabels.Length - 1);
+                _speedFine.text = nightCapped && shown < NightSpeedLabels.Length ? NightSpeedLabels[shown] : SpeedLabels[shown];
+                _speedFine.EnableInClassList("spd__fine--max", maxMode && !paused);
+                _speedFine.EnableInClassList("spd__fine--night", nightCapped);
+            }
+            for (int i = 0; i < _fineButtons.Length; i++)
+                _fineButtons[i].EnableInClassList("spdp__opt--on", !maxMode && _fineValues[i] == multiplier);
             _bar.EnableInClassList("bar--paused", paused);
             _pauseIcon.Icon = paused ? "s-play" : "s-pause";
             _pause.tooltip = PauseTip(paused);
             RetintSoon();
+        }
+
+        static int PresetLitForMultiplier(int mult)
+        {
+            if (mult <= 0) return MaxSpeed;
+            var presets = Pacing.Default.PresetSpeeds;
+            int lit = 1;
+            for (int i = 0; i < presets.Length; i++)
+                if (presets[i] > 0 && mult >= presets[i]) lit = i + 1;
+            return lit;
         }
 
         /// <summary>When the units change, every figure redraws: the elevation, the readout, the legend and the stats.</summary>

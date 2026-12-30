@@ -69,7 +69,8 @@ namespace MountainPlanner.Tests
             Assert.That((s.LineCount[0], s.WaitMs[0], s.LiftStatus[0]), Is.EqualTo((300, 450_000, LiftOpStatus.Scheduled)));
             // At the opening the line moves: four a carrier, one carrier every 6 s.
             RunTo(w, Day + OpenMs);
-            for (int i = 0; i < 600; i++) w.Step(1);   // 60 s of motion: 10 carriers
+            int minuteTicks = 60_000 / P.TickMs;
+            for (int i = 0; i < minuteTicks; i++) w.Step(1);   // 60 s of motion: 10 carriers
             Assert.That(w.LineOf(10), Is.EqualTo(260));
             Assert.That(w.StatusOf(10), Is.EqualTo(LiftOpStatus.Open));
         }
@@ -82,8 +83,10 @@ namespace MountainPlanner.Tests
             RunTo(w, Day + OpenMs);
             Feed(w, 10, 0, perMinute: 40);   // 2,400 an hour: the quad's rated rate
             var (rides, peak, _, _, _, _) = RunDay(w, 10);
-            // A day is 12 real minutes (TM-02 v2); boarding stops at last chair (4:15): 7¾ face hours = 697.5 s, 116 carriers.
-            Assert.That(rides, Is.InRange(456, 468));
+            // Boarding runs from opening (8:30) to last chair (4:15): 7.75 face hours at DayHourRealSeconds real s/hr.
+            long expectedCarriers = 775L * P.DayHourRealSeconds / (100 * 6);
+            int expectedRides = (int)(expectedCarriers * 4);
+            Assert.That(rides, Is.InRange(expectedRides - 24, expectedRides + 24));
             Assert.That(peak, Is.LessThanOrEqualTo(8), "never more than two carriers' worth waiting");
         }
 
@@ -128,17 +131,20 @@ namespace MountainPlanner.Tests
             Feed(w, 10, 4);
             RunTo(w, Day + OpenMs);
             long boarded = -1;
-            for (int i = 0; i < 2000; i++)
+            int maxAboard = 0;
+            int maxSteps = 500_000 / P.TickMs;
+            for (int i = 0; i < maxSteps; i++)
             {
                 w.Step(1);
                 var l = w.LedgerOf(10);
                 if (boarded < 0 && l.riding == 4) boarded = w.RunMsOf(10);
+                if (l.aboard > maxAboard) maxAboard = l.aboard;
                 if (l.released == 4)
                 {
                     long at = w.RunMsOf(10) - boarded;
-                    // 360 s ÷ 8 = 45 s, then the next arrival at the top (one interval at most).
-                    Assert.That(at, Is.InRange(45_000 - 100, 45_000 + 6000));
-                    Assert.That(l.aboard, Is.EqualTo(4), "LO-05: the chair still carries them up at real speed");
+                    long expected = 360_000L / Math.Max(1, P.RideCompression);
+                    Assert.That(at, Is.InRange(expected - P.TickMs, expected + 6000));
+                    Assert.That(maxAboard, Is.EqualTo(4), "LO-05: the chair carried them up at real speed");
                     return;
                 }
             }
@@ -153,9 +159,11 @@ namespace MountainPlanner.Tests
             RunTo(w, Day + OpenMs - 60_000);
             Feed(w, 30, 2);
             RunTo(w, Day + OpenMs);
-            for (int i = 0; i < 600 + 60; i++) w.Step(1);   // 66 s: boarded at 6 s, not off before 126 s
+            int beforeRelease = 66_000 / P.TickMs;
+            int afterRelease = 70_000 / P.TickMs;
+            for (int i = 0; i < beforeRelease; i++) w.Step(1);   // 66 s: boarded at 6 s, not off before 126 s
             Assert.That(w.LedgerOf(30).released, Is.Zero);
-            for (int i = 0; i < 700; i++) w.Step(1);
+            for (int i = 0; i < afterRelease; i++) w.Step(1);
             Assert.That(w.LedgerOf(30).released, Is.EqualTo(2));
         }
 
@@ -164,21 +172,23 @@ namespace MountainPlanner.Tests
         {
             var w = Opened(Resort(Quad(10)));
             RunTo(w, Day + DayHours.Default.LastChairSecond * 1000L - 4000);
-            Feed(w, 10, 200);
+            // 15 min from last chair to stop is 900 s = 150 carriers = 600 riders at 1:1, so feed 800 to test leftovers.
+            Feed(w, 10, 800);
             RunTo(w, Day + DayHours.Default.LastChairSecond * 1000L);
             w.Step(1);
             Assert.That(w.StatusOf(10), Is.EqualTo(LiftOpStatus.Closed), "past last chair");
             int before = w.LineOf(10);
             Feed(w, 10, 50);
             Assert.That(w.LineOf(10), Is.EqualTo(before), "no one joins after last chair");
-            for (int i = 0; i < 120; i++) w.Step(1);
+            int drainTicks = 12_000 / P.TickMs;
+            for (int i = 0; i < drainTicks; i++) w.Step(1);
             int after = w.LineOf(10);
             Assert.That(after, Is.LessThan(before), "the line still boards until the stop");
             RunTo(w, Day + DayHours.Default.StopSecond * 1000L + 60_000);
             var l = w.LedgerOf(10);
             Assert.That((w.LineOf(10), l.riding, l.aboard), Is.EqualTo((0, 0, 0)));
-            // The 15 face minutes from last chair to the stop are 22.5 real seconds: three or four chairs, the rest go home.
-            Assert.That(l.leftInLine, Is.InRange(before - 20, before - 8));
+            long drainRiders = (long)(DayHours.Default.StopSecond - DayHours.Default.LastChairSecond) * P.DayHourRealSeconds / 3600 / 6 * 4;
+            Assert.That(l.leftInLine, Is.InRange(before - (int)drainRiders - 24, before - (int)drainRiders + 24));
         }
 
         [Test]
@@ -318,16 +328,18 @@ namespace MountainPlanner.Tests
         {
             var w = Opened(Resort(Quad(10)));
             RunTo(w, Day + 7 * Hour);
-            Feed(w, 10, 300, perMinute: 40);
+            // Keep the line full all the way past 4:15 last chair through the 4:30 stop (15 min = 600 riders at 1:1).
+            Feed(w, 10, 800, perMinute: 40);
             RunTo(w, Day + DayHours.Default.StopSecond * 1000L + 60_000, 1);
             var r = w.LastReport;
             Assert.That(r.FaceDay, Is.EqualTo(1));
-            // Full all day: a carrier every 6 s from 8:30 to the stop at 4:30 (the line boards past last chair), 120 carriers.
-            Assert.That(r.Rides[0], Is.EqualTo(480));
-            Assert.That(r.PeakLine[0], Is.GreaterThanOrEqualTo(300));
+            // Full all day: a carrier every 6 s from 8:30 to the stop at 4:30 (8 face hours at DayHourRealSeconds s/hr).
+            int fullDayRides = (int)(8L * P.DayHourRealSeconds / 6 * 4);
+            Assert.That(r.Rides[0], Is.InRange(fullDayRides - 16, fullDayRides + 16));
+            Assert.That(r.PeakLine[0], Is.GreaterThanOrEqualTo(800));
             Assert.That(r.MeanWaitMs[0], Is.GreaterThan(60_000));
             Assert.That(r.UtilisationPermille[0], Is.InRange(950, 1000), "full all day");
-            Assert.That(r.LeftInLine[0], Is.GreaterThan(0), "the morning's 300 never cleared");
+            Assert.That(r.LeftInLine[0], Is.GreaterThan(0), "the extra line never cleared before the stop");
         }
 
         [Test]

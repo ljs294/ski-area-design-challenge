@@ -16,13 +16,13 @@ namespace MountainPlanner.Tests
             var clock = new FaceClock();
             clock.Advance(At(1, 100, 400_000), 0, P.TickMs);
             Assert.That(clock.SecondsPastSnapshot, Is.EqualTo(0).Within(1e-9), "the first snapshot is where it starts");
-            clock.Advance(At(2, 101, 404_000), 0.05, P.TickMs);   // half a tick of real time at 1×
+            clock.Advance(At(2, 101, 404_000), P.TickMs / 2000.0, P.TickMs);   // half a tick of real time at 1×
             Assert.That(clock.BehindMs, Is.EqualTo(2000).Within(1e-6));
             Assert.That(clock.SecondsPastSnapshot, Is.EqualTo(-2).Within(1e-9), "halfway from 400 s to 404 s");
             double last = clock.SecondsPastSnapshot;
             for (int frame = 0; frame < 10; frame++)
             {
-                clock.Advance(null, 0.01, P.TickMs);
+                clock.Advance(null, P.TickMs / 10_000.0, P.TickMs);
                 Assert.That(clock.SecondsPastSnapshot, Is.GreaterThanOrEqualTo(last), "only forward");
                 Assert.That(clock.SecondsPastSnapshot, Is.LessThanOrEqualTo(0), "never ahead of the newest");
                 last = clock.SecondsPastSnapshot;

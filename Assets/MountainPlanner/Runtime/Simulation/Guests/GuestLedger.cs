@@ -154,6 +154,32 @@ namespace MountainPlanner.Simulation
             if ((flags & 2) != 0) Delta(s, SatisfactionReason.Marginal, -Pacing.MarginalPenalty * MarginalPhaseFactor());
             if ((flags & 4) != 0) Delta(s, SatisfactionReason.Crowd, -Pacing.CrowdPenalty);
             _guests.LapQuality[s] = 0; _guests.LapTicks[s] = 0; _guests.LapFlags[s] = 0;
+            // GU-06 v3: dynamic post-run departure nudge on the party's lead (once per party per lap).
+            int lead = _guests.Lead[s];
+            if (s == lead && _guests.Homeward[lead] == 0 && _guests.DepartFaceMin[lead] > 0)
+            {
+                int deltaMin = 0;
+                if (quality >= 850 && flags == 0 && _guests.Sat[lead] >= 750 && Pacing.DepartNudgeGoodMin > 0)
+                {
+                    ulong key = SimKey.Hash(SeasonSeed, SimKey.DepartNudgeTag, (ulong)(uint)_guests.PartyId[lead], (ulong)(uint)_guests.Ordinal[lead]);
+                    if (key % 100 < 35) deltaMin = Pacing.DepartNudgeGoodMin;
+                }
+                else if ((flags != 0 || quality < 550 || _guests.Sat[lead] < 500) && Pacing.DepartNudgeBadMin > 0)
+                {
+                    ulong key = SimKey.Hash(SeasonSeed, SimKey.DepartNudgeTag, (ulong)(uint)_guests.PartyId[lead], (ulong)(uint)_guests.Ordinal[lead]);
+                    if (key % 100 < 35) deltaMin = -Pacing.DepartNudgeBadMin;
+                }
+                if (deltaMin != 0)
+                {
+                    int nowMin = (int)((FaceMs % DayMs) / 60_000L);
+                    int lastChairMin = _todayLastChair / 60;
+                    int next = _guests.DepartFaceMin[lead] + deltaMin;
+                    if (next > lastChairMin) next = lastChairMin;
+                    if (next < nowMin) next = nowMin;
+                    short clamped = (short)next;
+                    for (int m = lead; m >= 0; m = _guests.Member[m]) _guests.DepartFaceMin[m] = clamped;
+                }
+            }
         }
 
         /// <summary>

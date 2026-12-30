@@ -59,8 +59,10 @@ namespace MountainPlanner.Simulation
         public readonly short[] Ability;
         /// <summary>GU-06: the arrival node it came in at, and goes home to by preference.</summary>
         public readonly int[] Home;
-        /// <summary>GU-06: the laps it means to ski before leaving.</summary>
+        /// <summary>GU-06: the laps it means to ski before leaving (legacy stat; stays use <see cref="DepartFaceMin"/>).</summary>
         public readonly byte[] StayLaps;
+        /// <summary>GU-06 v3 (Option 1a M2): target departure time, face minutes since midnight (e.g. 840 = 2:00 PM).</summary>
+        public readonly short[] DepartFaceMin;
         /// <summary>The tick it reached the mountain (the skier card's "here since").</summary>
         public readonly long[] ArriveTick;
 
@@ -108,13 +110,21 @@ namespace MountainPlanner.Simulation
         public readonly int[] LapQuality, LapTicks;
         /// <summary>GU-17: what this lap has met: bit 0 a misrated trail, bit 1 a Marginal one, bit 2 a crowded one.</summary>
         public readonly byte[] LapFlags;
+        /// <summary>GU-07 v3 (sidecar v21): trail edge the party currently aims to ski (-1 = pick fresh).</summary>
+        public readonly short[] TargetEdge;
+        /// <summary>GU-07 v3 (sidecar v21): consecutive satisfying laps completed on <see cref="TargetEdge"/>.</summary>
+        public readonly byte[] TargetLaps;
+        /// <summary>GU-07 v3 (sidecar v21): 2-slot FIFO memory of recently rejected/disliked trail edges (-1 = none).</summary>
+        public readonly short[] AvoidEdge0, AvoidEdge1;
+        /// <summary>GU-07 v3 (sidecar v21): 1 if the party's last ski edge felt crowded, poor snow, or misrated.</summary>
+        public readonly byte[] LastLapBad;
         /// <summary>SI-08: a running hash of the day record, folded as each segment is written, so the state hash is cheap.</summary>
         public readonly ulong[] RecHash;
 
         // ---- the day record (GU-02), a ring of RecordSegments, packed to 6 bytes ----
         /// <summary>The segment, as an edge index, or a lift index with <see cref="LiftMark"/> set.</summary>
         public readonly ushort[] RecSeg;
-        /// <summary>Ticks from the face day's start, so a day's record needs no more than a ushort.</summary>
+        /// <summary>Whole motion seconds from the face day's start (SimSidecar v19; holds up to 18.2 hours in a ushort).</summary>
         public readonly ushort[] RecEntry, RecExit;
         public readonly byte[] RecCount, RecHead;
 
@@ -158,7 +168,7 @@ namespace MountainPlanner.Simulation
             RecordSegments = p.RecordSegments;
             int n = Cap;
             Serial = new int[n]; Band = new byte[n]; Arch = new byte[n]; Ability = new short[n];
-            Home = new int[n]; StayLaps = new byte[n]; ArriveTick = new long[n];
+            Home = new int[n]; StayLaps = new byte[n]; DepartFaceMin = new short[n]; ArriveTick = new long[n];
             PartyId = new int[n]; Lead = new int[n]; Member = new int[n]; PartySize = new byte[n]; PartyHere = new byte[n];
             State = new byte[n]; Homeward = new byte[n];
             Node = new int[n]; Edge = new int[n]; Lift = new int[n];
@@ -166,6 +176,7 @@ namespace MountainPlanner.Simulation
             Lane = new byte[n]; Speed = new short[n];
             Laps = new byte[n]; WaitTicks = new int[n]; JoinTick = new long[n]; Ordinal = new int[n];
             Sat = new short[n]; LapQuality = new int[n]; LapTicks = new int[n]; LapFlags = new byte[n]; RecHash = new ulong[n];
+            TargetEdge = new short[n]; TargetLaps = new byte[n]; AvoidEdge0 = new short[n]; AvoidEdge1 = new short[n]; LastLapBad = new byte[n];
             RecSeg = new ushort[n * RecordSegments]; RecEntry = new ushort[n * RecordSegments]; RecExit = new ushort[n * RecordSegments];
             RecCount = new byte[n]; RecHead = new byte[n];
             LineNext = new int[n]; RideNext = new int[n]; WheelNext = new int[n]; InWheel = new byte[n];
@@ -184,7 +195,11 @@ namespace MountainPlanner.Simulation
             Array.Clear(State, 0, Cap);
             Array.Clear(InWheel, 0, Cap);
             // Every chain pointer is "none", so a slot a save doesn't mention reads back exactly as a fresh one.
-            for (int i = 0; i < Cap; i++) { LineNext[i] = -1; RideNext[i] = -1; WheelNext[i] = -1; }
+            for (int i = 0; i < Cap; i++)
+            {
+                LineNext[i] = -1; RideNext[i] = -1; WheelNext[i] = -1;
+                TargetEdge[i] = -1; TargetLaps[i] = 0; AvoidEdge0[i] = -1; AvoidEdge1[i] = -1; LastLapBad[i] = 0;
+            }
             for (int i = 0; i < _bucketHead.Length; i++) { _bucketHead[i] = -1; _bucketTail[i] = -1; }
             Count = 0;
         }
@@ -196,7 +211,7 @@ namespace MountainPlanner.Simulation
         {
             if (_freeCount == 0) return -1;
             int s = _free[--_freeCount];
-            Serial[s] = 0; Band[s] = 0; Arch[s] = 0; Ability[s] = 0; Home[s] = -1; StayLaps[s] = 0;
+            Serial[s] = 0; Band[s] = 0; Arch[s] = 0; Ability[s] = 0; Home[s] = -1; StayLaps[s] = 0; DepartFaceMin[s] = 0;
             PartyId[s] = 0; Lead[s] = s; Member[s] = -1; PartySize[s] = 1; PartyHere[s] = 0;
             State[s] = (byte)GuestState.Arriving; Homeward[s] = 0;
             Node[s] = -1; Edge[s] = -1; Lift[s] = -1;
@@ -204,6 +219,7 @@ namespace MountainPlanner.Simulation
             Lane[s] = 0; Speed[s] = 1000;
             Laps[s] = 0; WaitTicks[s] = 0; JoinTick[s] = 0; Ordinal[s] = 0;
             Sat[s] = 0; LapQuality[s] = 0; LapTicks[s] = 0; LapFlags[s] = 0; RecHash[s] = 0;
+            TargetEdge[s] = -1; TargetLaps[s] = 0; AvoidEdge0[s] = -1; AvoidEdge1[s] = -1; LastLapBad[s] = 0;
             RecCount[s] = 0; RecHead[s] = 0;
             LineNext[s] = -1; RideNext[s] = -1; WheelNext[s] = -1; InWheel[s] = 0;
             Count++;
@@ -293,13 +309,14 @@ namespace MountainPlanner.Simulation
         // ================= the day record (GU-02) =================
 
         /// <summary>
-        /// Writes a finished segment into the skier's record and folds it into the running hash. Ticks are offsets from the
-        /// face day's start, which a ushort holds (a face day is about 8,900 ticks).
+        /// Writes a finished segment into the skier's record and folds it into the running hash. Offsets are stored as
+        /// whole motion seconds from the face day's start (SimSidecar v19), so a full 1:1 ski day (28,800 s, up to 18.2 h)
+        /// fits in a ushort without overflow.
         /// </summary>
-        public void Record(int s, ushort segment, long entryTick, long exitTick, long dayStartTick)
+        public void Record(int s, ushort segment, long entryTick, long exitTick, long dayStartTick, int tickMs)
         {
             int at = s * RecordSegments + (RecHead[s] + RecCount[s]) % RecordSegments;
-            ushort a = Offset(entryTick, dayStartTick), b = Offset(exitTick, dayStartTick);
+            ushort a = OffsetSeconds(entryTick, dayStartTick, tickMs), b = OffsetSeconds(exitTick, dayStartTick, tickMs);
             RecSeg[at] = segment; RecEntry[at] = a; RecExit[at] = b;
             if (RecCount[s] < RecordSegments) RecCount[s]++;
             else RecHead[s] = (byte)((RecHead[s] + 1) % RecordSegments);
@@ -309,10 +326,12 @@ namespace MountainPlanner.Simulation
             RecHash[s] = h;
         }
 
-        static ushort Offset(long tick, long dayStartTick)
+        static ushort OffsetSeconds(long tick, long dayStartTick, int tickMs)
         {
             long d = tick - dayStartTick;
-            return d <= 0 ? (ushort)0 : d >= ushort.MaxValue ? ushort.MaxValue : (ushort)d;
+            if (d <= 0) return 0;
+            long sec = d * tickMs / 1000L;
+            return sec >= ushort.MaxValue ? ushort.MaxValue : (ushort)sec;
         }
 
         static ulong Fold(ulong h, ulong v)

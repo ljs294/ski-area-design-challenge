@@ -71,6 +71,8 @@ namespace MountainPlanner.App
         LiftOpStatus _rideShownStatus = (LiftOpStatus)255;
         bool _rideShownParked;
         int _rideLookSettle;
+        bool _rideRestoreSpeed;
+        int _ridePrevMultiplier;
 
         internal bool Riding => _riding;
 
@@ -137,6 +139,13 @@ namespace MountainPlanner.App
             Cursor.visible = false;
             _rideLookSettle = 2;
             _rideShownStatus = (LiftOpStatus)255;
+            _rideRestoreSpeed = false;
+            if (_sim != null && _simNow != null && !_simNow.Paused && (_simNow.MaxSpeedMode || _simNow.RequestedMultiplier > 2))
+            {
+                _ridePrevMultiplier = _simNow.RequestedMultiplier;
+                _rideRestoreSpeed = true;
+                SendSim(SimCommandKind.SetSpeedMultiplier, 1);
+            }
             if (_rideBar == null && Hud != null) _rideBar = CreateRideBar();
             _rideBar?.SetLift(lift.Plate, lift.Name);
             _rideBar?.SetBarHidden(false);
@@ -169,6 +178,11 @@ namespace MountainPlanner.App
         {
             if (!_riding) return;
             _riding = false;
+            if (_rideRestoreSpeed && _sim != null)
+            {
+                _rideRestoreSpeed = false;
+                SendSim(SimCommandKind.SetSpeedMultiplier, _ridePrevMultiplier);
+            }
             if (_liftViews.TryGetValue(_rideLift, out var shown) && shown.View != null) shown.View.RiddenCarrier = -1;
             _rideBar?.SetVisible(false);
             Cursor.lockState = CursorLockMode.None;
@@ -203,10 +217,10 @@ namespace MountainPlanner.App
             if (_sim != null)
             {
                 if (KeyBindings.Pressed(keys, GameAction.Pause, letters)) SendSim(SimCommandKind.TogglePause);
-                if (KeyBindings.Pressed(keys, GameAction.Speed1, letters)) SendSim(SimCommandKind.SetSpeed, 1);
-                if (KeyBindings.Pressed(keys, GameAction.Speed2, letters)) SendSim(SimCommandKind.SetSpeed, 2);
-                if (KeyBindings.Pressed(keys, GameAction.Speed3, letters)) SendSim(SimCommandKind.SetSpeed, 3);
-                if (KeyBindings.Pressed(keys, GameAction.Speed4, letters)) SendSim(SimCommandKind.SetSpeed, 4);
+                if (KeyBindings.Pressed(keys, GameAction.Speed1, letters)) { _rideRestoreSpeed = false; SendSim(SimCommandKind.SetSpeed, 1); }
+                if (KeyBindings.Pressed(keys, GameAction.Speed2, letters)) { _rideRestoreSpeed = false; SendSim(SimCommandKind.SetSpeed, 2); }
+                if (KeyBindings.Pressed(keys, GameAction.Speed3, letters)) { _rideRestoreSpeed = false; SendSim(SimCommandKind.SetSpeed, 3); }
+                if (KeyBindings.Pressed(keys, GameAction.Speed4, letters)) { _rideRestoreSpeed = false; SendSim(SimCommandKind.SetSpeed, 4); }
             }
             return true;
         }

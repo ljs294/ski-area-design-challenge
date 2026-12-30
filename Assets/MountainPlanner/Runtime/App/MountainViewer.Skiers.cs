@@ -124,14 +124,17 @@ namespace MountainPlanner.App
                     while (k < s.LiftCount && s.LiftIds[k] < id) k++;
                     bool match = k < s.LiftCount && s.LiftIds[k] == id;
                     int line = match ? s.LineCount[k] : 0;
-                    layer.SetLift(i, _ropes != null ? _ropes.Seconds(id) : 0, !LiftKinds.Compressed(design.Lifts[i].Kind), line,
+                    double simSec = _ropes != null ? _ropes.SimSeconds(id) : 0;
+                    layer.SetLift(i, simSec, !LiftKinds.Compressed(design.Lifts[i].Kind), line,
                                   design.Lifts[i].Kind == LiftKind.Carpet, match ? s.TopLineCount[k] : 0);
                     if (_riders != null)
                     {
-                        // Task 4.22: a chair's riders sit on its chairs (as the chairs are drawn: shown, at their own clock).
+                        // Task 4.22 + Option 1a: a chair's riders sit on its chairs at visual rope time while computing
+                        // boarding age on exact simulation rope time so chairs stay populated across the visual cap.
                         var liftId = new LiftId(id);
                         _liftViews.TryGetValue(liftId, out var built);
-                        _riders.SetLift(i, built.View, ChairSeconds(liftId),
+                        _riders.SetLift(i, built.View, ChairSeconds(liftId), simSec,
+                                        _ropes != null && _ropes.VisualCapped, match ? s.Aboard[k] : 0,
                                         LiftKinds.Compressed(design.Lifts[i].Kind) && !LiftHidden(liftId));   // BB127: the Lifts layer leaves the chairs
                     }
                 }
@@ -579,7 +582,8 @@ namespace MountainPlanner.App
             }
             if (answered)
             {
-                card.Today = $"Lap {g.SelectedLaps} of {g.SelectedStayLaps} · waited {WaitClock(g.SelectedWaitSeconds)}";
+                string until = g.SelectedDepartFaceMin > 0 ? $" · until {FaceMinuteClock(g.SelectedDepartFaceMin)}" : "";
+                card.Today = $"Lap {g.SelectedLaps}{until} · waited {WaitClock(g.SelectedWaitSeconds)}";
                 card.Mood = $"{Math.Max(0, Math.Min(100, g.SelectedSatisfaction / 10))}% happy";
                 card.Why = TopWhy(g);
                 int n = 0;
@@ -599,6 +603,15 @@ namespace MountainPlanner.App
 
         static string WaitClock(int seconds) => seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:D2}:{seconds % 60:D2}" : $"{seconds / 60}:{seconds % 60:D2}";
 
+        static string FaceMinuteClock(int faceMin)
+        {
+            int h24 = (faceMin / 60) % 24;
+            int m = faceMin % 60;
+            int h12 = h24 % 12;
+            if (h12 == 0) h12 = 12;
+            return $"{h12}:{m:D2} {(h24 < 12 ? "AM" : "PM")}";
+        }
+
         string NowWords(in SkierRender r, SimDesign design, DesignDocument doc)
         {
             switch ((GuestState)r.State)
@@ -615,10 +628,10 @@ namespace MountainPlanner.App
                 case GuestState.QueuedDown:   // RD-2 (task 4.24 PR B)
                     return $"In line at the top of {LiftName(r.Index, design, doc) ?? "a lift"} · {Ordinal(r.Rank + 1)}{TopWait(r.Index)}";
                 case GuestState.RidingDown:
-                    return "Riding " + (LiftName(r.Index, design, doc) ?? "a lift") + " down (time compressed)";
+                    return "Riding " + (LiftName(r.Index, design, doc) ?? "a lift") + " down" + (Pacing.Default.RideCompression > 1 ? " (time compressed)" : "");
                 case GuestState.Riding:
                 {
-                    bool compressed = design != null && r.Index < design.Lifts.Length && LiftKinds.Compressed(design.Lifts[r.Index].Kind);
+                    bool compressed = Pacing.Default.RideCompression > 1 && design != null && r.Index < design.Lifts.Length && LiftKinds.Compressed(design.Lifts[r.Index].Kind);
                     return "Riding " + (LiftName(r.Index, design, doc) ?? "a lift") + (compressed ? " (time compressed)" : "");
                 }
                 case GuestState.Choosing: return "Deciding where to go next";
@@ -627,17 +640,15 @@ namespace MountainPlanner.App
             }
         }
 
-        /// <summary>LO-04 v1's wait for a lift's line, " · ~1:45" (real seconds at the clock's speed), or "" with none.</summary>
+        /// <summary>LO-04 v2's wait for a lift's line, " · ~1:45" (in-game / 1× seconds), or "" with none.</summary>
         string LineWait(int liftIndex)
         {
             var s = _simNow;
             var design = _skierDesign;
             if (s == null || design == null || liftIndex >= design.Lifts.Length) return "";
             ulong id = design.Lifts[liftIndex].Id;
-            var speeds = Pacing.Default.Speeds;
-            int factor = s.Paused || s.Speed < 1 || s.Speed > speeds.Length ? 1 : speeds[s.Speed - 1];
             for (int i = 0; i < s.LiftCount; i++)
-                if (s.LiftIds[i] == id) return " · ~" + WaitClock((int)(s.WaitMs[i] / 1000 / factor));
+                if (s.LiftIds[i] == id) return " · ~" + WaitClock(s.WaitMs[i] / 1000);
             return "";
         }
 
@@ -648,10 +659,8 @@ namespace MountainPlanner.App
             var design = _skierDesign;
             if (s == null || design == null || liftIndex >= design.Lifts.Length) return "";
             ulong id = design.Lifts[liftIndex].Id;
-            var speeds = Pacing.Default.Speeds;
-            int factor = s.Paused || s.Speed < 1 || s.Speed > speeds.Length ? 1 : speeds[s.Speed - 1];
             for (int i = 0; i < s.LiftCount; i++)
-                if (s.LiftIds[i] == id) return " · ~" + WaitClock(s.TopWaitMs[i] / 1000 / factor);
+                if (s.LiftIds[i] == id) return " · ~" + WaitClock(s.TopWaitMs[i] / 1000);
             return "";
         }
 

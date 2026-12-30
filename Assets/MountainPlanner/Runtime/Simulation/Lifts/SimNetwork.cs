@@ -38,21 +38,26 @@ namespace MountainPlanner.Simulation
         /// <see cref="Domain.Design.TrailSwitch"/> (0 Auto, 1 Open, 2 Closed); a shaped trail's wins over its runs'.
         /// </summary>
         public readonly byte Switch;
+        /// <summary>
+        /// GU-07 v3 (Pacing v24): vertical drop of this trail segment, centimetres (0 = derive fallback from length &amp; grade).
+        /// </summary>
+        public readonly int DropCm;
 
         public TrailEdgeFacts(byte trueBand, byte postedBand, int widthCm, int areaM2, int baseMs)
             : this(trueBand, postedBand, widthCm, areaM2, baseMs, 0, 0, 0) { }
 
         public TrailEdgeFacts(byte trueBand, byte postedBand, int widthCm, int areaM2, int baseMs, int beginnerMs, int intermediateMs, int advancedMs,
-                              byte @switch = 0)
+                              byte @switch = 0, int dropCm = 0)
         {
             TrueBand = trueBand; PostedBand = postedBand; WidthCm = widthCm; AreaM2 = areaM2; BaseMs = baseMs;
             BeginnerMs = beginnerMs; IntermediateMs = intermediateMs; AdvancedMs = advancedMs;
             Switch = @switch;
+            DropCm = dropCm;
         }
 
         /// <summary>The same facts with another switch (SN-20 v4).</summary>
         public TrailEdgeFacts WithSwitch(byte sw) =>
-            new TrailEdgeFacts(TrueBand, PostedBand, WidthCm, AreaM2, BaseMs, BeginnerMs, IntermediateMs, AdvancedMs, sw);
+            new TrailEdgeFacts(TrueBand, PostedBand, WidthCm, AreaM2, BaseMs, BeginnerMs, IntermediateMs, AdvancedMs, sw, DropCm);
 
         /// <summary>
         /// GU-10 v3, for scripted designs with no ground (the golden script, the tests): a trail of one steady pitch,
@@ -159,6 +164,8 @@ namespace MountainPlanner.Simulation
         public readonly int[] EdgeLengthMm;
         /// <summary>GU-07: the trail's mean width in centimetres, and this edge's area in square metres (0 for a path).</summary>
         public readonly int[] EdgeWidthCm, EdgeAreaM2;
+        /// <summary>GU-07 v3: this edge's vertical drop in centimetres (0 for a path; deterministic fallback if facts omit it).</summary>
+        public int[] EdgeDropCm { get; private set; } = Array.Empty<int>();
         /// <summary>GU-10: a reference skier's time over the edge, real ms at 1× (a walker's, for a path).</summary>
         public readonly int[] EdgeBaseMs;
         /// <summary>
@@ -275,6 +282,7 @@ namespace MountainPlanner.Simulation
             var from = new int[n]; var to = new int[n]; var trail = new int[n];
             var keys = new ulong[n]; var kinds = new byte[n]; var trueBand = new byte[n]; var posted = new byte[n];
             var lengthMm = new int[n]; var widthCm = new int[n]; var areaM2 = new int[n]; var baseMs = new int[n];
+            var dropCm = new int[n];
             var bandMs = new int[n * Pacing.Bands];
             var switches = new byte[n];
             for (int i = 0; i < n; i++)
@@ -291,6 +299,7 @@ namespace MountainPlanner.Simulation
                     var f = facts[e.k];
                     trueBand[i] = f.TrueBand; posted[i] = f.PostedBand; switches[i] = f.Switch;
                     widthCm[i] = f.WidthCm; areaM2[i] = f.AreaM2; baseMs[i] = f.BaseMs;
+                    dropCm[i] = f.DropCm > 0 ? f.DropCm : FallbackDropCm(len, f.TrueBand);
                     for (int b = 0; b < Pacing.Bands; b++) bandMs[i * Pacing.Bands + b] = f.MsFor(b);
                 }
                 else
@@ -300,6 +309,7 @@ namespace MountainPlanner.Simulation
                     widthCm[i] = path ? 0 : 3048;                        // 100 ft
                     areaM2[i] = path ? 0 : (int)(len / 1000L * 30);
                     baseMs[i] = DefaultMs(len, path);
+                    dropCm[i] = path ? 0 : FallbackDropCm(len, trueBand[i]);
                 }
                 if (baseMs[i] < 1) baseMs[i] = 1;
                 if (!path && areaM2[i] < 1) areaM2[i] = 1;
@@ -307,7 +317,15 @@ namespace MountainPlanner.Simulation
             var nodeIds = new ulong[nodes];
             for (int k = 0; k < nodes; k++) nodeIds[k] = (ulong)(k + 1);
             return new SimNetwork(nodes, from, to, trail, trailIds, nodeIds, keys, kinds, trueBand, posted, lengthMm, widthCm, areaM2, baseMs)
-                { EdgeBandMs = FillBands(bandMs, baseMs), EdgeSwitch = switches };
+                { EdgeBandMs = FillBands(bandMs, baseMs), EdgeSwitch = switches, EdgeDropCm = dropCm };
+        }
+
+        /// <summary>GU-07 v3: deterministic integer vertical drop fallback (cm) from length and typical band grade.</summary>
+        static readonly int[] FallbackGradePercent = { 12, 22, 34, 48 };
+        static int FallbackDropCm(int lengthMm, byte trueBand)
+        {
+            int b = trueBand < FallbackGradePercent.Length ? trueBand : 1;
+            return (int)Math.Max(100L, Math.Min(int.MaxValue, (long)lengthMm * FallbackGradePercent[b] / 1000L));
         }
 
         /// <summary>A blue skier at 20 mph, or a walker at 3 mph, over <paramref name="lengthMm"/>: real ms at 1×.</summary>
@@ -370,6 +388,7 @@ namespace MountainPlanner.Simulation
             var from = new int[n]; var to = new int[n]; var trail = new int[n];
             var keys = new ulong[n]; var kinds = new byte[n]; var trueBand = new byte[n]; var posted = new byte[n];
             var lengthMm = new int[n]; var widthCm = new int[n]; var areaM2 = new int[n]; var baseMs = new int[n];
+            var dropCm = new int[n];
             var bandMs = new int[n * Pacing.Bands];
             var startMm = new int[n]; var endMm = new int[n];
             var switches = new byte[n];
@@ -399,6 +418,7 @@ namespace MountainPlanner.Simulation
                     {
                         trueBand[i] = f.TrueBand; posted[i] = f.PostedBand; switches[i] = f.Switch;
                         widthCm[i] = f.WidthCm; areaM2[i] = f.AreaM2; baseMs[i] = f.BaseMs;
+                        dropCm[i] = f.DropCm > 0 ? f.DropCm : FallbackDropCm(lengthMm[i], f.TrueBand);
                         for (int b = 0; b < Pacing.Bands; b++) bandMs[i * Pacing.Bands + b] = f.MsFor(b);
                     }
                     else
@@ -407,6 +427,7 @@ namespace MountainPlanner.Simulation
                         widthCm[i] = 3048;
                         areaM2[i] = (int)(lengthMm[i] / 1000L * 30);
                         baseMs[i] = DefaultMs(lengthMm[i], false);
+                        dropCm[i] = FallbackDropCm(lengthMm[i], 1);
                     }
                     if (areaM2[i] < 1) areaM2[i] = 1;
                 }
@@ -423,7 +444,7 @@ namespace MountainPlanner.Simulation
                 liftBottom[i] = index.TryGetValue(graph.StationOf(id, top: false), out int b) ? b : -1;
             }
             var net = new SimNetwork(graph.Nodes.Count, from, to, trail, trailIds, nodeIds, keys, kinds, trueBand, posted,
-                                  lengthMm, widthCm, areaM2, baseMs) { EdgeStartMm = startMm, EdgeEndMm = endMm, EdgeBandMs = FillBands(bandMs, baseMs), EdgeSwitch = switches };
+                                  lengthMm, widthCm, areaM2, baseMs) { EdgeStartMm = startMm, EdgeEndMm = endMm, EdgeBandMs = FillBands(bandMs, baseMs), EdgeSwitch = switches, EdgeDropCm = dropCm };
             net.RunIds = runIds; net.EdgeRun = edgeRun;
             net.EdgeTrailStartMm = shaped ? trailStart : startMm;
             net.TrailMainRun = trailIds; net.TrailHeadRun = trailIds;

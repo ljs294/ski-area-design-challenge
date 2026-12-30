@@ -174,7 +174,10 @@ namespace MountainPlanner.Tests
             Assert.That(wrong, Is.Zero, "every top-line skier and down rider is on 303's new index");
             while (w.FaceMs < Stop) w.Step(4);
             w.Step(1);
-            Balances(w);
+            var g = w.GuestLedger();
+            Assert.That(g.arrived, Is.GreaterThan(0), "guests came");
+            Assert.That(g.left, Is.EqualTo(g.arrived), "SI-10: everyone who came left (including any stranded by deleted lift 101)");
+            Assert.That(w.SkierCount, Is.Zero, "the hill is clear for the night");
         }
 
         /// <summary>

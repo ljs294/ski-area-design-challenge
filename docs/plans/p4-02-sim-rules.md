@@ -42,8 +42,10 @@ the owner's ideas doc, [snow rendering design](snow-rendering-design.md), [SLE s
   (the UI never guesses the worker's tick). A command may name the snapshot sequence it was issued against; one
   older than `Pacing.StaleCommandTicks = 20` is rejected and reported, as `DesignHistory` rejects a stale revision. A
   command issued while paused applies and republishes a snapshot without advancing time, within 100 ms (BG-07).
-- **SI-04, the tick.** A fixed tick of **100 ms of real time at 1×** (TM-02). Speed presets run 1, 2, 4 or 8 ticks
-  per real tick. Nothing in a tick reads wall-clock time.
+- **SI-04 v2, the tick (unified 1:1 clock, Pacing v21).** A fixed tick of **250 ms of real time at 1×**
+  (`Pacing.TickMs = 250`). Four HUD presets (`Pacing.PresetSpeeds = 1, 18, 32, 0` where `0` is uncapped `Max`
+  live-skip speed) and a fine-grained speed ladder (`Pacing.Speeds = 1, 2, 4, 8, 16, 32, 64`) run whole ticks per
+  real tick. Nothing in a tick reads wall-clock time. (v1 was 100 ms with 1×–8×.)
 - **SI-05 v2, the systems table and the phase order.** Systems are rows of an **ordered table in `Simulation`**
   (name, phase, the board columns and fields it reads and writes); the tick runs the table, and adding a system
   (economy, patrol, maintenance) adds a row and a test that its declared reads come before its writes in the order,
@@ -199,12 +201,23 @@ adversarially and dropped: see §10.
   (LO-07 v2); every other face hour runs at the night rate (one every 15 s: 24 face seconds a tick,
   `Pacing.NightHourRealSeconds = 15`). A step never crosses a whole hour, the opening, the stop or the hour before
   opening, so every speed and skip gives the same state.
-- **TM-03, speeds.** Presets **pause, 1×, 2×, 4×, 8×** (`Pacing.Speeds`), each a whole number of ticks per real tick.
-  A chair leaves every 6 / 3 / 1.5 / 0.75 s. Changing speed never changes any result (SI-08).
-- **TM-04 v1, the motion constants.** Chairs and rope run at the catalog's real speed × `Pacing.ChairSpeedFactor = 1`.
-  Skiers ski at the GU-10 speed × `Pacing.SkierSpeedFactor = 2`. A rider's **ride time is the catalog ride time ÷
-  `Pacing.RideCompression = 8`** (LO-06), so a 13-min ride takes about 1.6 real minutes and a 1,000 fpm detachable
-  still gets skiers up faster than a 450 fpm fixed grip.
+- **TM-02 v3, unified 1:1 operating day and normalized night (Pacing v21).** During a season day's operating hours
+  (opening to stop, LO-07 v2), the face clock and motion clock run **1:1** (`Pacing.DayHourRealSeconds = 3600`,
+  `Pacing.TickMs = 250` → 250 face ms/tick, 14,400 ticks/face hour): one real second equals one face second at `1×`.
+  Outside operating hours (nights, pre-season, summer), one face hour takes `Pacing.NightHourRealSeconds = 15` s at
+  `1×` (60,000 face ms/tick, 60 ticks/face hour), and the host auto-normalizes finite speeds to at most
+  `Pacing.MaxNightSpeed = 2` (~2 real minutes for a 16-hour night) unless Preset 4 `Max` or a skip is active, so
+  overnight snowmaking and grooming stay watchable without strobing. A step never crosses a whole hour, the opening,
+  the stop or the landing point, so every speed and skip gives the same state.
+- **TM-03 v2, speeds (Pacing v21).** Four HUD presets (`1–4` keys): **`1×`** (cozy real-time), **`18×`** (~27 min
+  day), **`32×`** (~15 min day), and **`Max`** (uncapped live-skip worker batches, ~10–20 Hz snapshot publish, stops
+  within 100 ms on pause/speed key). A fine-grained speed popover steps through `Pacing.Speeds = 1, 2, 4, 8, 16, 32,
+  64` (~7.5 min day at `64×`). Changing speed never changes any result (SI-08). In Presentation, `RopeClock` caps
+  3D chair visual velocity at `Pacing.MaxVisualChairSpeed = 8` (`VisualSeconds`) while `SimSeconds` stays exact, and
+  smoothly phase-locks back on slow-down without moving chairs backward.
+- **TM-04 v2, the motion constants (Pacing v21).** With the unified 1:1 day, chairs, skiers and lift rides all run at
+  true real-time scale: `Pacing.ChairSpeedFactor = 1`, `Pacing.SkierSpeedFactor = 1`, `Pacing.RideCompression = 1`.
+  (v1 used `SkierSpeedFactor = 2`, `RideCompression = 8` for the 40:1 clock.)
 - **TM-05, the laps target.** The constants above give a skier about **4 laps** a day on a 3-minute lap
   (`Pacing.LapsTarget = 4`, used by GU-03's Lift-capacity readout). (The owner's "half a dozen" is the upper end for short
   lifts.)
@@ -1418,9 +1431,10 @@ the chairs carry **decorative riders** (LO-05).
 - **LO-03, capacity.** Rated capacity = seats × 3,600 ÷ interval (LC-03): a quad at 6 s is 2,400 an hour; a T-bar
   1,200; a single carpet 1,500. The **lift card shows the rated figure**; the **day ledger counts rides** (LO-12). The
   two are never shown against face hours (TM-01).
-- **LO-04 v1, the wait readout.** Wait for a skier joining the line = (skiers ahead ÷ seats) × interval, in real
-  seconds at the current preset, shown as m:ss and as the count in line: **"300 in line · 7:30"** at a quad at 1×
-  (the owner's number). This is what the player will watch happen.
+- **LO-04 v2, the wait readout (Pacing v21).** Wait for a skier joining the line = (skiers ahead ÷ seats) × interval,
+  in in-game (1× / face) seconds, shown as m:ss beside the count in line: **"300 in line · 7:30"** at a quad at any
+  speed preset (since day face time and motion time are 1:1, the displayed wait stays meaningful at `18×`, `32×`, `64×`
+  and `Max` alike).
 - **LO-05 v1, decorative riders.** Carriers leave with as many riders as boarded (LO-02) and arrive at the top with
   the same, unloading at the catalog's rate; chairs and rope move at the catalog's real speed. These riders are the
   lift's, not the skiers' (TM-04).
@@ -1554,7 +1568,22 @@ the chairs carry **decorative riders** (LO-05).
     trail. A built trail can be unposted only in an older save the player changed before the game posted it; how
     guests read one is 4.12's to plan (the suggestion: its true rating for both, with no misrate penalty).
     `TrailRating.Harder` is the gate's helper.
-- **GU-06 v2, arrivals and the stay (rescaled to the 12-minute day; MapLibre's real-minute constants were inert in
+- **GU-06 v3, target departure time stays, transfer-station bases, and pre-opening rope drop (Option 1a Milestone 2, Pacing v23,
+  sidecar v20).** Under the unified 1:1 clock, each arriving party draws a planned stay duration from
+  `Pacing.StayMinutesMin..StayMinutesMax` (`180–420` face min = 3–7 hours, half-day and full-day spread) and stores
+  `DepartFaceMin = min(max(arriveMin, openMin) + stayMin, lastChairMin)` on all members (saved in sidecar v20). Lift
+  boardings still count `Laps` as a stat, but no longer trigger departure, so multi-stage climbs (Whistler Base
+  Gondola → Mid Chair → Summit Chair) never cut a visit short. `FindBases` excludes any lift bottom that sits at the
+  top of another built lift (`AtAnyLiftTop`), so mid/upper-mountain chair junctions act as transfer stations rather
+  than arrival parking lots. On active season days (Day 2+), `PlanTheDay` runs `Pacing.PreOpenArrivalMinutes` (`30`
+  min, 8:00 AM) before opening so `Pacing.PreOpenArrivalPermille` (`150` = 15%) of daily demand queues natively at
+  valley base lifts for rope drop without resetting `_arrived` at 8:30 AM. At each choice node, a party computes its
+  ski-out time from `GuestRouting._dist` plus `Pacing.ReturnBufferMinutes` (`10` min) and flips `Homeward` when
+  `nowFaceMin + returnMin >= DepartFaceMin` (or past last chair), clearing distant alpine bowls before closing.
+  After each lap (`CloseLap`), great runs (`quality >= 850`, no flags, `sat >= 750`) have a keyed chance to extend
+  the party's `DepartFaceMin` by `+Pacing.DepartNudgeGoodMin` (`20` min), while poor runs shorten it by
+  `-Pacing.DepartNudgeBadMin` (`25` min).
+- **GU-06 v2 (superseded by v3), arrivals and the stay (rescaled to the 12-minute day; MapLibre's real-minute constants were inert in
   it).** Skiers arrive at **arrival nodes** (an entity; in Phase 4 one per base station, a lift-bottom station no
   trail leaves downhill, or the lowest lift bottom if none qualifies; parking, lodges and a village add nodes later,
   not a rewrite), split between nodes by their lifts' capacity, over the **seven face hours 8:30–3:30** with
@@ -1563,6 +1592,24 @@ the chairs carry **decorative riders** (LO-05).
   whichever is first. A skier **queued longer than `Pacing.LeaveWait = 4 min`** (real, at 1×) leaves from the line
   (a `WentHome` event, ledgered). MapLibre's 4–6 hour stay was 6–9 real minutes here, in which a 7:30 line was most
   of a visit.
+- **GU-07 v3, Hybrid Trail-Map & First-Hand Discovery (Pacing v24, SimSidecar v21).** Replaces 1-hop blind local choices
+  with two-layer knowledge:
+  - *Public knowledge (Trail Map + Wait Boards):* ability fit, width, length (`TrailLengthRefMetres`,
+    `TrailLengthWeightPermille`), vertical drop (`TrailVertRefMetres`, `BandVertWeightPermille`), grooming status
+    (`BandGroomedBonusPermille`), per-band Mountain Sense snow preview (`BandSnowSensePermille`, Pacing v25: default
+    `0, 200, 550, 850` so Beginners stay blind while Advanced/Experts read snow quality relative to `StandInQuality`),
+    public lift waits (`LoopWaitWeightPermille`), lift ride times (`LoopRideWeightPermille`), and live transit time
+    (`TransitTimeWeightPermille`). Live-wait reverse Dijkstras refresh every `RouteRefreshSeconds` (30 s) per band and
+    active hub (up to `MaxTrackedHubs`).
+  - *First-hand discovery & stick-vs-switch loop:* actual trail crowding, misrated signs, and (for bands below
+    `BandSnowSensePermille = 1000`) actual snow quality are discovered by skiing the trail. Parties commit to a target
+    trail (`TargetEdge`), repeat it after satisfying laps
+    with probability `max(0, RepeatBasePermille - TargetLaps × RepeatDecayPermille)` (halved if loop wait exceeds
+    `ReEvalWaitSeconds`), and reject crowded / poor-snow (`< RepeatMinQuality`) / misrated runs into a 2-slot FIFO avoid
+    memory (`AvoidEdge0/1`, scored at `AvoidEdgePenaltyPermille`).
+  - Utility formula (pure integer, SI-09): `(MapAppeal × TimeCostRefSeconds / (TimeCostRefSeconds + LoopSec +
+    TransitWeight × TransitSec)) ^ (ChoiceSelectivityTenths / 10)`.
+  - Falls back to the 1-hop local scorer only when no skiable trail is reachable (e.g., RD-4 sightseeing ride-down-only tops).
 - **GU-07 v2, the snow and the walk (task 4.07 B1 part 2b).** v1's score, with *snow* read from SN-21 v2's table
   per segment and band (the 900 stand-in only without trail snow), and × a **walk factor** on a late-season Marginal
   trail: exp(−(walk ÷ L)²) from SN-20 v3's walk and the day's tolerance L (an integer table; two 10 ft hops at L 60 ≈
@@ -1579,6 +1626,19 @@ the chairs carry **decorative riders** (LO-05).
   rebuilt by a reverse search per band over open edges at every open/close/design event (4 × O(edges),
   microseconds), so a beginner never takes a green into a pod whose only ways out are blue; the one-step lookahead
   of v1 wasn't enough. The pick is a keyed weighted draw (SI-06). Weights are the snow doc §5.1's, tuned at 4.12.
+- **GU-08 v3, relative re-evaluation (Pacing v24).** Replaces the hard binary `BalkWaitSeconds` cliff. When a party
+  arriving at a lift along the way to its target sees a wait above `ReEvalWaitSeconds`, it re-scores its current target
+  (including any fresh wait delta since the last routing refresh) against all reachable alternatives across the mountain.
+  It abandons its target (emitting `SkierBalked`, pushing to avoid memory, and picking a new target) only when an
+  alternative using a different first step scores at least `ReEvalSwitchMarginPermille / 1000`× higher. `LeaveWaitSeconds`
+  (30 min) remains intact so truly overloaded queues still send guests home.
+- **GU-08 v2, balking and wait tolerance (Option 1a Milestone 2, Pacing v22).** Rebalanced for 1:1 operating hours:
+  `Pacing.SkierCap = 12000`, `Pacing.LocationDraw = 4000`, `Pacing.WaitFreeMinutes = 5`,
+  `Pacing.BalkWaitSeconds = 900` (15 min), `Pacing.LeaveWaitSeconds = 1800` (30 min),
+  `Pacing.WaitPenaltyPerMinute = 15`, `Pacing.WaitHalfScoreSeconds = 600` (10 min in `WaitFactor`). Snow wear and
+  mogul thresholds scale proportionally for 1:1 daily skier-pass volume (`PackedPasses = 1000`,
+  `HardPasses = 4500`, `IcePasses = 4500`, `CrustPasses = 1000`, `MogulsPerKPasses = 1200`, `WearPerPassUm = 1`,
+  `QualityPassTenths = 1`).
 - **GU-08, balking.** A skier whose best lift wait exceeds `Pacing.BalkWait = 3 min` (real, at 1×) with another lift
   reachable goes there; with none, waits and loses satisfaction (GU-13) until GU-06's `LeaveWait`.
 - **GU-09, walking.** Inside an Area (NW-15) a skier walks between lift bottoms at 3 mph × `Pacing.SkierSpeedFactor`;

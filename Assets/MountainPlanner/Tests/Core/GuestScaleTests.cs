@@ -78,13 +78,13 @@ namespace MountainPlanner.Tests
             var w = Opened(p, GuestFixture.Big(50, out var net));
             var snapshot = new SimSnapshot(p);
             long stop = Day + Stop;
-            // Warm up to the opening, then time the day itself at 8 ticks a step (the fastest preset).
-            while (w.FaceMs < Day + DayHours.Default.OpenSecond * 1000L) w.Step(8, snapshot);
+            // Warm up to the opening, then time the day itself, publishing snapshots at realistic host cadence (every 8 ticks).
+            while (w.FaceMs < Day + DayHours.Default.OpenSecond * 1000L) w.Step(8);
             int steps = 0, ticks = 0, peak = 0;
             var clock = Stopwatch.StartNew();
             while (w.FaceMs < stop)
             {
-                ticks += w.Step(8, snapshot);
+                ticks += w.Step(8, (steps & 7) == 0 ? snapshot : null);
                 steps++;
                 if (w.SkierCount > peak) peak = w.SkierCount;
             }
@@ -92,13 +92,35 @@ namespace MountainPlanner.Tests
             w.Step(1, snapshot);
             var g = w.GuestLedger();
             double perTick = clock.Elapsed.TotalMilliseconds / Math.Max(1, ticks);
+            double tps1x = 1000.0 / p.TickMs;
             TestContext.Progress.WriteLine(
                 $"30,000-skier day: peak {peak} skiers, {g.arrived} arrived, {g.left} left, {g.wentHome} went home, " +
                 $"{g.capped} found the hill full; {ticks} ticks in {clock.Elapsed.TotalSeconds:F1} s = {perTick:F3} ms a tick " +
-                $"({perTick * 10:F1} ms of worker per real second at 1×, {perTick * 80:F1} at 8×)");
+                $"({perTick * tps1x:F1} ms/s at 1×, {perTick * tps1x * 32:F1} ms/s at 32×, {perTick * tps1x * 64:F1} ms/s at 64×)");
             Assert.That(peak, Is.GreaterThan(5000), "the hill really did fill up");
             Assert.That(g.arrived, Is.EqualTo(g.left), "SI-10: every skier who came has left by the stop");
             Assert.That(w.SkierCount, Is.Zero, "GU-12: and the hill is clear for the night");
+        }
+
+        [Test]
+        public void BG01_ZeroGcAndTickBudgetAt64xWithTenThousandSkiers()
+        {
+            var p = Pacing.Parse("SkierCap = 12000\nLocationDraw = 12000");
+            var w = Opened(p, GuestFixture.Big(20, out _));
+            while (w.FaceMs < Day + (DayHours.Default.OpenSecond + 2 * 3600) * 1000L) w.Step(1);
+            Assert.That(w.SkierCount, Is.GreaterThan(1000), "busy mountain with thousands of active skiers");
+            var snapshot = new SimSnapshot(p);
+            for (int i = 0; i < 200; i++) w.Step(1, (i & 3) == 0 ? snapshot : null);
+            long before = AllocatedByThread();
+            if (before < 0) Assert.Ignore("GC.GetAllocatedBytesForCurrentThread needs CoreCLR.");
+            var sw = Stopwatch.StartNew();
+            const int sampleTicks = 2000;
+            for (int i = 0; i < sampleTicks; i++) w.Step(1, (i & 3) == 0 ? snapshot : null);
+            sw.Stop();
+            long bytes = AllocatedByThread() - before;
+            double perTickMs = sw.Elapsed.TotalMilliseconds / sampleTicks;
+            TestContext.Progress.WriteLine($"10k-scale crowd ({w.SkierCount} active): {perTickMs * 1000:F1} µs/tick, {bytes} B alloc over {sampleTicks} ticks");
+            Assert.That(bytes, Is.Zero, "BG-01: zero bytes allocated per tick at 10k-scale crowd");
         }
 
         /// <summary>

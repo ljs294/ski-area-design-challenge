@@ -164,7 +164,7 @@ namespace MountainPlanner.App
             if (!_simNow.Open) SendSim(SimCommandKind.SetMountainOpen, 1);
             if (_simNow.Phase == SeasonPhase.PreSeason)
                 for (int k = 0; k < 2; k++) yield return SkipAndWait(SimCommandKind.SkipToNextMonth);
-            SendSim(SimCommandKind.SetSpeed, Pacing.Default.Speeds.Length);
+            SendSim(SimCommandKind.SetSpeed, Pacing.Default.PresetSpeeds.Length);
             int shots = 0;
             long shotDay = -1, skippedDay = -1;
             float give = Time.unscaledTime + 30 * 60;
@@ -186,7 +186,7 @@ namespace MountainPlanner.App
                     yield return null;
                     yield return null;
                     shots++;
-                    SendSim(SimCommandKind.SetSpeed, Pacing.Default.Speeds.Length);
+                    SendSim(SimCommandKind.SetSpeed, Pacing.Default.PresetSpeeds.Length);
                 }
                 else if (day != skippedDay && second > s.StopSecond + 60)
                 {

@@ -50,17 +50,15 @@ namespace MountainPlanner.App
             var s = _simNow;
             if (Hud == null || s == null || Time.unscaledTime < _nextLiftLive) return;
             _nextLiftLive = Time.unscaledTime + LiftLiveSeconds;
-            // The wait in real seconds at the speed the clock runs (paused: at 1×).
-            var speeds = Pacing.Default.Speeds;
-            int factor = s.Paused || s.Speed < 1 || s.Speed > speeds.Length ? 1 : speeds[s.Speed - 1];
+            // LO-04 v2: the wait in in-game (1× / face) seconds.
             for (int i = 0; i < s.LiftCount; i++)
             {
                 // The card's Today row: a hold is likely when tomorrow's forecast gust at the lift's top reaches its hold line
                 // (4.05 PR C), or while the F1 panel's test gust does.
                 bool hasHold = _holdMph.TryGetValue(s.LiftIds[i], out int hold) && hold >= 0;
                 bool likely = hasHold && ((_gustMph >= 0 && _gustMph >= hold) || HoldLikely(s, i, hold));
-                Hud.SetLiftLive(s.LiftIds[i], new MountainHud.LiftLive(Word(s.LiftStatus[i]), s.LineCount[i], s.WaitMs[i] / 1000.0 / factor, likely,
-                    s.CarriesDown[i], s.TopLineCount[i], s.TopWaitMs[i] / 1000.0 / factor, s.RidesDownToday[i]));
+                Hud.SetLiftLive(s.LiftIds[i], new MountainHud.LiftLive(Word(s.LiftStatus[i]), s.LineCount[i], s.WaitMs[i] / 1000.0, likely,
+                    s.CarriesDown[i], s.TopLineCount[i], s.TopWaitMs[i] / 1000.0, s.RidesDownToday[i]));
             }
             // 4.11's trail loop keyed each row by the run's TrailId, which no row has (the list holds TrailLineIds), so
             // Status never filled; UpdateTrailLive maps runs to the player's lines and fills Status and Popularity both.
