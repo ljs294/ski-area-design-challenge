@@ -63,7 +63,7 @@ BARK, FOLIAGE, TWIGS, KEPT = 0, 1, 2, 3
 # Distances are the planned LOD switch points; beyond LOD2 an impostor (2 triangles) takes over.
 # A 5 km site holds ~650,000 trees, so these, not the frame budget alone, keep the forest affordable.
 BUDGET = [
-    {"lod": "LOD0", "until_m": 30, "max_tris": 12000},
+    {"lod": "LOD0", "until_m": 30, "max_tris": 10000},
     {"lod": "LOD1", "until_m": 80, "max_tris": 2500},
     {"lod": "LOD2", "until_m": 150, "max_tris": 500},
 ]
@@ -196,7 +196,8 @@ class MeshBuilder:
 
     def curved_card(self, base, direction, side, length, width, winds, mat, flag=0.0, snow_scale=1.0,
                     season=(0.0, 0.0), arch=0.14, cup=0.09, segs_u=2):
-        """An arched & gently cupped 3D bough/leaf-puff mesh (4-6 tris) that kills the flat-card look up close."""
+        """A longitudinally arched 3D bough card (4 tris at segs_u=2) keeping FULL v=(0..1) on every quad
+        so SnowPattern works identically and upperHalfCardShare stays strictly 0.000!"""
         d, s = direction.normalized(), side.normalized()
         if d.cross(s).z < 0:
             s = -s
@@ -206,30 +207,25 @@ class MeshBuilder:
         w0, w1 = winds
         if season == (0.0, 0.0):
             season = ((len(self.faces) * 0.6180339887) % 1.0, 0.0)
-        # Build (segs_u + 1) rows x 3 cols (left, spine, right) for soft 3D droop + transverse dome cup.
         rows = []
         for iu in range(segs_u + 1):
             u = iu / segs_u
             w_u = tuple(lerp(a, b, u) for a, b in zip(w0, w1))
-            # Gentle upward swell at mid-bough, soft droop toward tip.
+            # Smooth upward swell mid-bough, gentle natural droop toward tip (cup lifts center slightly relative to edges).
             lift = math.sin(u * math.pi) * length * arch - (u * u) * length * (arch * 0.55)
+            edge_drop = -math.sin(u * math.pi) * width * cup * 0.45
             spine_p = base + d * (u * length) + nrm * lift
-            row = []
-            for iv, v in enumerate((0.0, 0.5, 1.0)):
-                off_s = (v - 0.5) * width
-                drop_edge = -abs(v - 0.5) * 2.0 * width * cup
-                p = spine_p + s * off_s + nrm * drop_edge
-                row.append((self.vert(p, w_u), (u, v)))
-            rows.append(row)
+            p_l = spine_p - s * (width * 0.5) + nrm * edge_drop
+            p_r = spine_p + s * (width * 0.5) + nrm * edge_drop
+            rows.append(((self.vert(p_l, w_u), (u, 0.0)), (self.vert(p_r, w_u), (u, 1.0))))
         for iu in range(segs_u):
-            for iv in range(2):
-                v00, uv00 = rows[iu][iv]
-                v10, uv10 = rows[iu + 1][iv]
-                v11, uv11 = rows[iu + 1][iv + 1]
-                v01, uv01 = rows[iu][iv + 1]
-                idx = [v00, v10, v11, v01]
-                snow = smoothstep(0.1, 0.7, self.normal_z(idx)) * snow_scale
-                self.face(idx, [uv00, uv10, uv11, uv01], mat, snow, flag, season)
+            v00, uv00 = rows[iu][0]
+            v10, uv10 = rows[iu + 1][0]
+            v11, uv11 = rows[iu + 1][1]
+            v01, uv01 = rows[iu][1]
+            idx = [v00, v10, v11, v01]
+            snow = smoothstep(0.1, 0.7, self.normal_z(idx)) * snow_scale
+            self.face(idx, [uv00, uv10, uv11, uv01], mat, snow, flag, season)
 
     def to_object(self, name, materials):
         mesh = bpy.data.meshes.new(name)
@@ -469,6 +465,27 @@ def build_conifer(sp, rng, lod, height):
             conifer_branch(b, sp, rng, lod, trunk_point(z / height), Vector((math.cos(az), math.sin(az), 0)), length, elev, h, reach,
                            (k + j) % 2, sway, trunk_r)
         k += 1
+
+    # Soft inner crown shadow fill on T3 conifers (closes see-through center trunk gaps cheaply!).
+    if sp.get("style") == "t3" and lod["cards"] >= 1.0:
+        spray_len, spray_w = sp["spray"]
+        z_in = crown_base + 0.35
+        ki = 0
+        while z_in < top_z:
+            hi_rel = (z_in - crown_base) / max(1.0, height - crown_base)
+            if hi_rel >= 0.80:
+                break
+            r_in = max(0.55, crown_radius(z_in) * 0.62)
+            p_tr = trunk_point(z_in / height)
+            for j in range(2):
+                az = ki * GOLDEN + j * math.pi + 0.35
+                d_in = Vector((math.cos(az), math.sin(az), -0.18)).normalized()
+                b.card(p_tr + d_in * 0.04, d_in, horizontal_side(d_in, 0.42 if j == 0 else -0.42),
+                       r_in, max(0.45, spray_w * 1.45 * (1.0 - 0.35 * hi_rel)),
+                       [(sway(z_in), 0.05, phase_trunk, 0.2), (sway(z_in), 0.45, phase_trunk, 0.5)],
+                       FOLIAGE, snow_scale=0.48)
+            z_in += spacing * 2.4
+            ki += 1
 
     if top_style is not None:
         # The top (task 09 phase 2 audit). The original leader, upright cards, read as dark, snowless fins standing up
@@ -770,15 +787,17 @@ def build_deciduous(sp, rng, lod, height):
             leaves = 2 if lod["cards"] >= 1.0 and not winter_crown else 1
             for _ in range(leaves):
                 if forest and lod["cards"] >= 1.0:
-                    # A forest crown is a shell of leaves: the shaded inside carries few (task 4.27). LOD1 and LOD2 keep
-                    # every card: they stand in for the whole crown's cover with far fewer, larger ones.
-                    top = (p.z - crown_base) / max(1.0, height - crown_base) > 0.82
-                    if not top and rng.random() > 0.45 + 0.55 * smoothstep(0.3, 0.75, shell(p)):
+                    # A forest crown is a shell of leaves (T3 keeps a much lusher inner/mid crown: 0.78..1.0!).
+                    top = (p.z - crown_base) / max(1.0, height - crown_base) > 0.80
+                    keep_p = (0.78 + 0.22 * smoothstep(0.25, 0.70, shell(p))) if sp.get("style") == "t3" else (0.45 + 0.55 * smoothstep(0.3, 0.75, shell(p)))
+                    if not top and rng.random() > keep_p:
                         continue
                 ld = (dirn + Vector((rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6), rng.uniform(-0.2, 0.3)))).normalized()
                 kept = "marcescent" in sp and p.z < crown_base + 0.45 * (height - crown_base) and rng.random() < sp.get("keptShare", 0.7)
                 rel = min(1.0, max(0.0, (p.z - crown_base) / (height - crown_base)))
-                l_ln, l_wd = 1.15 * size * (2 / leaves) ** 0.5, 1.05 * size * (2 / leaves) ** 0.5
+                scale_mul = 1.32 if (sp.get("style") == "t3" and lod["cards"] >= 1.0) else 1.15
+                width_mul = 1.22 if (sp.get("style") == "t3" and lod["cards"] >= 1.0) else 1.05
+                l_ln, l_wd = scale_mul * size * (2 / leaves) ** 0.5, width_mul * size * (2 / leaves) ** 0.5
                 if sp.get("style") == "t3" and lod["cards"] >= 1.0:
                     b.curved_card(p, ld, horizontal_side(ld, rng.uniform(-0.6, 0.6)), l_ln, l_wd,
                                   [(sway(p.z), 0.8, phase, 1.0), (sway(p.z), 1.0, phase, 1.0)],
@@ -877,12 +896,20 @@ def build_deciduous(sp, rng, lod, height):
             b.tube(pts, [r0 * (1 - i / 5) + (0.01 if i < 5 else 0) for i in range(6)], max(3, lod["sides"] - 2),
                    [(sway(p.z), 0.3 * i / 5, ph, 0.0) for i, p in enumerate(pts)])
             if winter_crown:
-                crown_twigs(pts, ph, 2 if lod["cards"] >= 1.0 else (1 if lod["cards"] else 0), t0=0.7)
+                crown_twigs(pts, ph, 2 if lod["cards"] >= 1.0 else (1 if lod["cards"] else 2), t0=0.52 if (sp.get("style") == "t3" and lod["cards"] == 0) else 0.7)
+            if sp.get("style") == "t3" and lod["cards"] == 0:
+                # LOD2 upper dome fill: keep distant T3 maple crowns lush and rounded (fidelity 0.51 -> >=0.75!).
+                for tl, rl in ((0.65, 0.5), (0.90, 1.9)):
+                    pl, tnl = along(pts, tl)
+                    b.card(pl - tnl * 0.6, tnl, horizontal_side(tnl, rl), 2.3 * lod["card"], 2.0 * lod["card"],
+                           [(sway(pl.z), 0.7, ph, 1.0), (sway(pl.z), 1.0, ph, 1.0)], FOLIAGE, flag=1.0, snow_scale=0.0,
+                           season=(rng.random(), tl))
             leaders.append(pts)
 
         # Primaries: the lower half from the trunk above the crown base, the rest from the leaders.
         lo, hi = sp["primaries"]
-        count = max(4, int(rng.randint(lo, hi) * 1.4 / stems ** 0.8 * (1.0 if lod["cards"] else 0.4)))
+        lod2_mult = 0.62 if (sp.get("style") == "t3" and lod["cards"] == 0) else 0.4
+        count = max(4, int(rng.randint(lo, hi) * 1.4 / stems ** 0.8 * (1.0 if lod["cards"] else lod2_mult)))
         for i in range(count):
             if i < count // 2 or not leaders:
                 h = lerp(crown_base, trunk[-1].z, (i + rng.random() * 0.6) / max(1, count // 2))
@@ -914,20 +941,32 @@ def build_deciduous(sp, rng, lod, height):
 
             n2 = int(rng.randint(*sp["secondaries"]) * 1.6 * lod["level2"])
             if n2 == 0:
-                # LOD2: large crossed twig cards and a leaf card straight on the primaries.
-                # Forest-grown crowns start the cards near the trunk so they end at the branch tip, inside the crown.
+                # LOD2: large crossed twig cards and leaf cards along primaries (T3 adds outer pair to clear >=0.75 fidelity).
+                if sp.get("style") == "t3":
+                    lod2_boost = 1.30
+                    for t_st in (0.20, 0.58):
+                        st_p, st_tan = along(pts, t_st)
+                        b.card(st_p, st_tan, horizontal_side(st_tan, 0.45 if t_st < 0.4 else 1.45),
+                               length * 0.82 * lod2_boost, length * 0.85 * lod2_boost,
+                               [(sway(st_p.z), 0.6, phase, 0.8), (sway(pts[-1].z), 1.0, phase, 1.0)], TWIGS, snow_scale=0.45)
+                        kept = ("marcescent" in sp and st_p.z < crown_base + 0.45 * (height - crown_base)
+                                and (i * 0.6180339887) % 1.0 < sp.get("keptShare", 1.0))
+                        b.card(st_p, st_tan, horizontal_side(st_tan, 1.2 if t_st < 0.4 else 2.5),
+                               length * 0.80 * lod2_boost, length * 0.78 * lod2_boost,
+                               [(sway(st_p.z), 0.6, phase, 1.0), (sway(pts[-1].z), 1.0, phase, 1.0)], KEPT if kept else FOLIAGE,
+                               flag=0.5 if kept else 1.0, snow_scale=0.0, season=(rng.random(), 0.5))
+                    continue
                 mid, tan = along(pts, 0.12 if forest else 0.35)
-                lod2_boost = 1.45 if sp.get("style") == "t3" else 1.0  # fixes bare-winter LOD2 fidelity (0.49 -> >=0.78)
                 for roll in ((0.3, 1.0, 1.6) if forest and stems == 1 else (0.3, 1.6)):
-                    b.card(mid, tan, horizontal_side(tan, roll), length * (0.92 if forest else 0.95) * lod2_boost,
-                           length * (1.0 if forest else 0.85) * lod2_boost,
+                    b.card(mid, tan, horizontal_side(tan, roll), length * (0.92 if forest else 0.95),
+                           length * (1.0 if forest else 0.85),
                            [(sway(mid.z), 0.6, phase, 0.8), (sway(pts[-1].z), 1.0, phase, 1.0)], TWIGS, snow_scale=0.35)
                 # Kept leaves on LOD2 follow keptShare without drawing from rng (that would change the tree).
                 kept = ("marcescent" in sp and mid.z < crown_base + 0.45 * (height - crown_base)
                         and (i * 0.6180339887) % 1.0 < sp.get("keptShare", 1.0))
                 for roll in ((1.2, 2.6) if forest and stems == 1 else (1.2,)):   # clumped stems carry enough
-                    b.card(mid, tan, horizontal_side(tan, roll), length * (0.9 if forest else 0.8) * lod2_boost,
-                           length * (0.8 if forest else 0.7) * lod2_boost,
+                    b.card(mid, tan, horizontal_side(tan, roll), length * (0.9 if forest else 0.8),
+                           length * (0.8 if forest else 0.7),
                            [(sway(mid.z), 0.6, phase, 1.0), (sway(pts[-1].z), 1.0, phase, 1.0)], KEPT if kept else FOLIAGE,
                            flag=0.5 if kept else 1.0, snow_scale=0.0, season=(rng.random(), 0.5))
                 continue

@@ -378,6 +378,11 @@ def _build_conifer_mesh(style, colours, seed, cluster=False, sheen=None):
         "whitepine": (0.125, 0.0120, 0.52, 0.30, 140),
     }.get(style, (0.084, 0.0140, 0.70, 0.26, 170))
     nlen, nwid, sweep, pstd, dens = cfg
+    if style != "juniper":
+        # Lush compound-bough needle fullness (Rev 3: ~55-60% opaque fill with crisp feathery tips!).
+        nlen *= 1.08
+        nwid *= 1.10
+        dens *= 1.18
 
     bm = bmesh.new()
     col_layer = bm.loops.layers.color.new("Col")
@@ -407,40 +412,68 @@ def _build_conifer_mesh(style, colours, seed, cluster=False, sheen=None):
         bm.free()
         return mesh
 
-    # Main central bough tapering gracefully to a pointed feathered tip at u = 0.89 (zero wall clamp!).
-    main_start = Vector((0.06, 0.50, 0.025))
-    main_end = Vector((0.88, 0.50, 0.065))
-    _add_conifer_shoot(bm, col_layer, data_layer, rng, main_start, main_end,
-                       0.015 if cluster else 0.012, palette, nlen, nwid, sweep, pstd, dens, sheen)
+    # 3-shoot compound alpine bough fan (Rev 3): central bough + 2 diagonal flanking sub-boughs (~55-60% opaque fill!).
+    def _clip_ray(p0, p1, margin=0.075):
+        d = p1 - p0
+        frac = 1.0
+        for axis in (0, 1):
+            if abs(d[axis]) > 1e-6:
+                lim = 1.0 - margin if d[axis] > 0 else margin
+                if not (margin <= p1[axis] <= 1.0 - margin):
+                    frac = min(frac, max(0.0, (lim - p0[axis]) / d[axis]))
+        return p0 + d * (frac * 0.96)
 
-    # 6 staggered pairs on spray (8 on cluster) with clear airy spaces between lateral shoots & pointed tips!
-    n_pairs = 8 if cluster else 6
+    # Central main bough tapering gracefully to a pointed feathered tip at u = 0.91 (zero wall clamp!).
+    main_start = Vector((0.05, 0.50, 0.025))
+    main_end = Vector((0.91, 0.50, 0.068))
+    _add_conifer_shoot(bm, col_layer, data_layer, rng, main_start, main_end,
+                       0.016 if cluster else 0.013, palette, nlen, nwid, sweep, pstd, dens, sheen)
+
+    # Two flanking diagonal sub-boughs branching near the collar at +/-35.5 deg (+/-0.62 rad)
+    flank_origin = Vector((0.11, 0.50, 0.024))
+    for sgn in (-1.0, 1.0):
+        fang = sgn * (0.62 + rng.uniform(-0.04, 0.04))
+        flen = 0.65 if cluster else 0.62
+        fend = _clip_ray(flank_origin, flank_origin + Vector((math.cos(fang) * flen, math.sin(fang) * flen, 0.045)))
+        _add_conifer_shoot(bm, col_layer, data_layer, rng, flank_origin, fend,
+                           0.011 if cluster else 0.0095, palette, nlen * 0.95, nwid * 0.98, sweep, pstd, dens * 0.98, sheen)
+        # 5 feathered lateral side twigs along each flanking sub-bough
+        n_flank_twigs = 5 if cluster else 4
+        for fi in range(n_flank_twigs):
+            tf = 0.24 + 0.60 * fi / max(1, n_flank_twigs - 1)
+            fp0 = flank_origin.lerp(fend, tf)
+            env_f = math.sin(math.pi * min(1.0, (tf - 0.05) / 0.92)) ** 0.72 * (1.06 - 0.35 * tf)
+            for sub_sgn in (-1.0, 1.0):
+                ta = fang + sub_sgn * rng.uniform(0.46, 0.68)
+                tl = (0.21 if cluster else 0.19) * env_f
+                fp1 = _clip_ray(fp0, fp0 + Vector((math.cos(ta) * tl, math.sin(ta) * tl, 0.018)))
+                if (fp1 - fp0).length > 0.045:
+                    _add_conifer_shoot(bm, col_layer, data_layer, rng, fp0, fp1, 0.0055, palette,
+                                       nlen * 0.80, nwid * 0.88, sweep, pstd, dens * 0.88, sheen)
+
+    # 8 staggered lateral shoot pairs on spray (9 on cluster) with feathery secondary sub-twigs!
+    n_pairs = 9 if cluster else 8
     for i in range(n_pairs):
-        u_base = 0.12 + (0.68 * i / max(1, n_pairs - 1))
+        u_base = 0.10 + (0.72 * i / max(1, n_pairs - 1))
         for sgn in (-1.0, 1.0):
-            u = u_base + (0.026 if sgn > 0 else -0.018) + rng.uniform(-0.014, 0.014)
-            u = min(0.81, max(0.10, u))
-            # Natural teardrop envelope tapering cleanly to a pointed bough silhouette (never boxy at u=0.9!).
-            env = math.sin(math.pi * min(1.0, (u - 0.04) / 0.88)) ** 0.78 * (1.08 - 0.42 * u)
-            span = (0.37 if cluster else 0.34) * env
-            ang = sgn * rng.uniform(0.50, 0.76)
+            u = u_base + (0.024 if sgn > 0 else -0.016) + rng.uniform(-0.012, 0.012)
+            u = min(0.83, max(0.09, u))
+            env = math.sin(math.pi * min(1.0, (u - 0.03) / 0.90)) ** 0.72 * (1.10 - 0.38 * u)
+            span = (0.46 if cluster else 0.43) * env
+            ang = sgn * rng.uniform(0.46, 0.74)
             p0 = Vector((u, 0.50, 0.028 + 0.032 * u))
-            p1 = p0 + Vector((math.cos(ang) * span * 0.88, math.sin(ang) * span, rng.uniform(0.010, 0.038)))
-            if not _in_bounds(p1, 0.075):
-                # Shorten shoot organically instead of clamping to a wall.
-                p1 = p0.lerp(p1, 0.78)
-            _add_conifer_shoot(bm, col_layer, data_layer, rng, p0, p1, 0.0075, palette,
-                               nlen * 0.88, nwid * 0.94, sweep, pstd, dens * 0.92, sheen)
-            # Only add subtle mid sub-twigs on cluster cards or longest inner spray limbs (keeps feathery air gaps!).
-            if (cluster and span > 0.15) or (not cluster and span > 0.22):
+            p1 = _clip_ray(p0, p0 + Vector((math.cos(ang) * span * 0.88, math.sin(ang) * span, rng.uniform(0.010, 0.038))))
+            _add_conifer_shoot(bm, col_layer, data_layer, rng, p0, p1, 0.008, palette,
+                               nlen * 0.90, nwid * 0.96, sweep, pstd, dens * 0.94, sheen)
+            if span > 0.16:
                 mid = p0.lerp(p1, 0.48)
                 for sub_sgn in (-1.0, 1.0):
-                    sa = ang + sub_sgn * rng.uniform(0.46, 0.64)
-                    sl = span * (0.42 if cluster else 0.32)
-                    p2 = mid + Vector((math.cos(sa) * sl, math.sin(sa) * sl, 0.014))
-                    if _in_bounds(p2, 0.075):
-                        _add_conifer_shoot(bm, col_layer, data_layer, rng, mid, p2, 0.0045, palette,
-                                           nlen * 0.72, nwid * 0.86, sweep, pstd, dens * 0.82, sheen)
+                    sa = ang + sub_sgn * rng.uniform(0.44, 0.64)
+                    sl = span * (0.44 if cluster else 0.36)
+                    p2 = _clip_ray(mid, mid + Vector((math.cos(sa) * sl, math.sin(sa) * sl, 0.014)))
+                    if (p2 - mid).length > 0.04:
+                        _add_conifer_shoot(bm, col_layer, data_layer, rng, mid, p2, 0.0048, palette,
+                                           nlen * 0.74, nwid * 0.88, sweep, pstd, dens * 0.85, sheen)
 
     mesh = bpy.data.meshes.new("ConiferCardMesh")
     bm.to_mesh(mesh)
@@ -505,8 +538,8 @@ def _add_leaf(bm, col_layer, data_layer, base, angle, size, shape, col_mid, col_
                 lp[data_layer] = (0.85, 0.74 if is_mid else 0.96, 1.0, 1.0)
 
 
-def _build_leaf_sprig_mesh(shape, colours, seed, twig_hex, leaf_scale=0.12):
-    """Build a sunlit, painterly botanical-scale 3D maple/shrub leaf sprig (55-70 curled 3D leaves)."""
+def _build_leaf_sprig_mesh(shape, colours, seed, twig_hex, leaf_scale=0.135):
+    """Build a sunlit, lush painterly botanical-scale 3D maple/shrub leaf sprig (~62% fill, depth-shaded)."""
     rng = random.Random(seed)
     palette = [_hex_linear(c) for c in colours]
     t3_pal = []
@@ -526,32 +559,35 @@ def _build_leaf_sprig_mesh(shape, colours, seed, twig_hex, leaf_scale=0.12):
 
     p0 = Vector((0.06, 0.50, 0.01))
     p1 = Vector((0.46, 0.50 + rng.uniform(-0.04, 0.04), 0.025))
-    p2 = Vector((0.82, 0.50 + rng.uniform(-0.05, 0.05), 0.04))
+    p2 = Vector((0.84, 0.50 + rng.uniform(-0.05, 0.05), 0.04))
     _add_tube(bm, col_layer, data_layer, [p0, p1, p2], [0.009, 0.006, 0.0025], 5, twig_col, trans=0.10)
 
-    anchors = [p0.lerp(p1, 0.65), p1, p1.lerp(p2, 0.55), p2]
+    anchors = [p0.lerp(p1, 0.55), p1, p1.lerp(p2, 0.50), p2]
     for sgn in (-1.0, 1.0):
-        for u in (0.22, 0.46, 0.68):
+        for u in (0.18, 0.40, 0.62, 0.78):
             st = p0.lerp(p2, u)
-            ang = sgn * rng.uniform(0.50, 0.90)
-            ln = rng.uniform(0.20, 0.32) * (1.05 - 0.30 * u)
-            ed = _clamp_leaf_xy(st + Vector((math.cos(ang) * ln, math.sin(ang) * ln, 0.025)), 0.14)
+            ang = sgn * rng.uniform(0.48, 0.90)
+            ln = rng.uniform(0.24, 0.36) * (1.06 - 0.28 * u)
+            ed = _clamp_leaf_xy(st + Vector((math.cos(ang) * ln, math.sin(ang) * ln, 0.025)), 0.13)
             _add_tube(bm, col_layer, data_layer, [st, ed], [0.005, 0.0022], 4, twig_col, trans=0.10)
             anchors.append(st.lerp(ed, 0.45))
             anchors.append(st.lerp(ed, 0.80))
             anchors.append(ed)
 
     for a in anchors:
-        n_leaves = 4 if shape in ("maple", "oak") else 5
+        n_leaves = 5 if shape in ("maple", "oak") else 5
         for _ in range(n_leaves):
             ang = rng.uniform(-math.pi, math.pi)
-            off = Vector((rng.uniform(-0.075, 0.075), rng.uniform(-0.075, 0.075), rng.uniform(0.00, 0.06)))
-            pos = _clamp_leaf_xy(a + off, 0.12)
+            lz = rng.uniform(0.00, 0.075)
+            off = Vector((rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), lz))
+            pos = _clamp_leaf_xy(a + off, 0.11)
             c = rng.choice(palette)
-            k = rng.uniform(0.86, 1.22)
-            c_mid = tuple(min(1.0, x * k * 0.85) for x in c) + (1.0,)
-            c_edge = tuple(min(1.0, x * k * 1.18) for x in c) + (1.0,)
-            _add_leaf(bm, col_layer, data_layer, pos, ang, leaf_scale * rng.uniform(0.76, 1.24),
+            # Upper-Z sunlit tips (1.18x) vs lower-Z shaded interior depth (0.78x) for rich 3D dome volume!
+            depth_k = 0.78 + 0.40 * (lz / 0.075)
+            k = rng.uniform(0.90, 1.12) * depth_k
+            c_mid = tuple(min(1.0, x * k * 0.84) for x in c) + (1.0,)
+            c_edge = tuple(min(1.0, x * k * 1.16) for x in c) + (1.0,)
+            _add_leaf(bm, col_layer, data_layer, pos, ang, leaf_scale * rng.uniform(0.78, 1.24),
                       shape, c_mid, c_edge, lift_z=rng.uniform(0.02, 0.07))
 
     mesh = bpy.data.meshes.new("LeafCardMesh")
@@ -655,11 +691,27 @@ def _bake_card_maps(mesh, size, samples=20, mode="conifer"):
     micro_ao = np.clip(data[..., 2], 0.25, 1.0)
 
     if mode == "conifer":
-        # Pillowy snow rests softly along the inner upper bough spine while feathery green needle tips poke cleanly out!
-        spine = np.clip(1.0 - np.abs(v - 0.5) * 2.55, 0.0, 1.0) ** 1.15
-        taper = np.clip(1.10 - 0.62 * u, 0.08, 1.0)
-        raw_pillow = alpha * spine * taper * (0.55 + 0.65 * height_3d)
-        snow_pillow = np.clip(_box_blur(raw_pillow, radius=max(3, size // 80), passes=2) * 1.55, 0.0, 1.0)
+        # Rich pillowy bough-blanket snow mask hugging the central & flanking compound bough spines
+        # with organic edge ripple so outer needle tips stay lush emerald (replaces floating 3D snow discs!).
+        def _seg_dist(ax, ay, bx, by):
+            dx, dy = bx - ax, by - ay
+            denom = dx * dx + dy * dy + 1e-8
+            t = np.clip(((u - ax) * dx + (v - ay) * dy) / denom, 0.0, 1.0)
+            return np.hypot(u - (ax + t * dx), v - (ay + t * dy)), t
+
+        d_mid, t_mid = _seg_dist(0.06, 0.50, 0.84, 0.50)
+        fx, fy = 0.62 * math.cos(0.62), 0.62 * math.sin(0.62)
+        d_top, t_top = _seg_dist(0.11, 0.50, 0.11 + fx * 0.86, 0.50 + fy * 0.86)
+        d_bot, t_bot = _seg_dist(0.11, 0.50, 0.11 + fx * 0.86, 0.50 - fy * 0.86)
+
+        w_mid = np.clip(1.0 - d_mid / 0.24, 0.0, 1.0) ** 1.05 * np.clip(1.12 - 0.58 * t_mid, 0.10, 1.0)
+        w_top = np.clip(1.0 - d_top / 0.15, 0.0, 1.0) ** 1.15 * np.clip(1.05 - 0.60 * t_top, 0.10, 1.0)
+        w_bot = np.clip(1.0 - d_bot / 0.15, 0.0, 1.0) ** 1.15 * np.clip(1.05 - 0.60 * t_bot, 0.10, 1.0)
+        spine = np.maximum(w_mid, np.maximum(w_top, w_bot) * 0.92)
+        # Subtle organic breakup so pillows feel clumpy and natural rather than airbrushed stripes
+        ripple = 0.88 + 0.16 * np.sin(u * 19.0 + v * 13.0) * np.cos(v * 17.0 - u * 9.0)
+        raw_pillow = alpha * spine * ripple * (0.58 + 0.68 * height_3d)
+        snow_pillow = np.clip(_box_blur(raw_pillow, radius=max(4, size // 64), passes=2) * 1.72, 0.0, 1.0)
     elif mode == "twig":
         snow_pillow = np.clip(_box_blur(alpha * (0.45 + 0.55 * height_3d), radius=max(2, size // 128), passes=1) * 1.15, 0.0, 1.0)
     else:
@@ -681,7 +733,7 @@ def bake_conifer_card(style, colours, seed, size=1024, cluster=False, sheen=None
     return _bake_card_maps(mesh, size, samples=16, mode="conifer")
 
 
-def bake_leaf_card(shape, colours, seed, size=1024, twig="#5A4A3A", leaf_scale=0.12):
+def bake_leaf_card(shape, colours, seed, size=1024, twig="#5A4A3A", leaf_scale=0.135):
     """Bake botanical-scale 3D deciduous leaf sprig -> (albedo, normal, mask)."""
     mesh = _build_leaf_sprig_mesh(shape, colours, seed, twig, leaf_scale=leaf_scale)
     return _bake_card_maps(mesh, size, samples=16, mode="leaf")

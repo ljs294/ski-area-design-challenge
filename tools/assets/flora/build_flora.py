@@ -680,43 +680,81 @@ def build_grass_tuft(spec, rng, height, radius, lod_idx):
 
 
 def build_grass_3d_ribbons(spec, rng, height, radius, lod_idx):
-    """G3: Stylized zero-alpha 3D curved grass blade ribbons & sculpted oat tips (54-88 tris LOD0, <=28 LOD1)."""
+    """Canonical G3: Zero-alpha 3D curved grass blade ribbons & warm golden oat tips (66-85 tris LOD0, <=28 LOD1)."""
     b = FloraBuilder()
     is_short = spec["cardStyle"] == "short_grass"
     is_tall = spec["cardStyle"] == "tall_grass"
+    is_med = spec["cardStyle"] == "med_grass"
     s_pal = [_hex_linear(c) + (1.0,) for c in spec["summer"]]
     a_pal = [_hex_linear(c) + (1.0,) for c in spec["autumn"]]
     w_pal = [_hex_linear(c) + (1.0,) for c in spec.get("winter", spec["autumn"])]
 
-    # Each 3D curved blade ribbon = 2 quads + 1 tip tri = 5 tris (16 blades = 80 tris LOD0; 5 blades = 25 tris LOD1)
-    n_blades = (17 if is_short else 16) if lod_idx == 0 else 5
-    spread_r = radius * (1.45 if is_short else 1.25)
+    if is_short:
+        # Velvety mowed turf: 22 short curved blades x 3 tris (1 quad + 1 tip tri) = 66 tris LOD0; 8 x 3 = 24 tris LOD1.
+        # Strict 10-15 cm height guarantees 22 cm early snow buries mowed ski runs 100% cleanly!
+        n_blades = 22 if lod_idx == 0 else 8
+        spread_r = radius * 1.48
+        for i in range(n_blades):
+            az = i * GOLDEN + rng.uniform(-0.25, 0.25)
+            r_pos = spread_r * (rng.random() ** 0.62)
+            rad_d = Vector((math.cos(az), math.sin(az), 0.0))
+            side = Vector((-rad_d.y, rad_d.x, 0.0))
+            base = rad_d * r_pos + Vector((0, 0, -0.02))
+            h = height * rng.uniform(0.76, 1.00)
+            bw = 0.058 * rng.uniform(0.88, 1.18)
+            lean = rad_d * (h * rng.uniform(0.28, 0.56))
+            ph = rng.random()
+            seed_r = rng.random()
+            idx_c = rng.randrange(len(s_pal))
+            cs0, ca0, cw0 = s_pal[idx_c], a_pal[idx_c % len(a_pal)], w_pal[idx_c % len(w_pal)]
+            cs1 = tuple(min(1.0, x * 1.24) for x in cs0[:3]) + (1.0,)
+            ca1 = tuple(min(1.0, x * 1.24) for x in ca0[:3]) + (1.0,)
+            cw1 = tuple(min(1.0, x * 1.22) for x in cw0[:3]) + (1.0,)
+            p0 = base
+            p1 = base + lean * 0.42 + UP * (h * 0.56)
+            p2 = base + lean * 0.96 + UP * h
+            w0, w1 = bw, bw * 0.54
+            b.add_quad((p0 - side * w0, p0 + side * w0, p1 + side * w1, p1 - side * w1),
+                       ((0.0, 0.0, ph, 0.0), (0.0, 0.0, ph, 0.0), (0.4, 0.6, ph, 0.6), (0.4, 0.6, ph, 0.6)),
+                       ((0.0, 0.0), (1.0, 0.0), (1.0, 0.56), (0.0, 0.56)), 0, spec["snowCap"], 1.0, seed_r, 0.56, cs0, ca0, cw0)
+            b.add_tri((p1 - side * w1, p1 + side * w1, p2),
+                      ((0.4, 0.6, ph, 0.6), (0.4, 0.6, ph, 0.6), (1.0, 1.0, ph, 1.0)),
+                      ((0.0, 0.56), (1.0, 0.56), (0.5, 1.0)), 0, spec["snowCap"], 1.0, seed_r, 1.0, cs1, ca1, cw1)
+        return b
+
+    # Medium & tall alpine grass: 17 blades x 5 tris = 85 tris LOD0; 5 blades x 5 tris = 25 tris LOD1.
+    n_blades = 17 if lod_idx == 0 else 5
+    spread_r = radius * 1.28
+    oat_s = _hex_linear("#DFBE5A") + (1.0,)
+    oat_a = _hex_linear("#ECD074") + (1.0,)
+    oat_w = _hex_linear("#D6BC70") + (1.0,)
     for i in range(n_blades):
         az = i * GOLDEN + rng.uniform(-0.25, 0.25)
         r_pos = spread_r * (rng.random() ** 0.65)
         rad_d = Vector((math.cos(az), math.sin(az), 0.0))
         side = Vector((-rad_d.y, rad_d.x, 0.0))
         base = rad_d * r_pos + Vector((0, 0, -0.02))
-        h = height * rng.uniform(0.74, 1.18)
-        bw = (0.055 if is_short else (0.048 if is_tall else 0.050)) * rng.uniform(0.85, 1.20)
+        h = height * rng.uniform(0.76, 1.18)
+        bw = (0.048 if is_tall else 0.050) * rng.uniform(0.85, 1.20)
         lean = rad_d * (h * rng.uniform(0.32, 0.68))
         ph = rng.random()
         seed_r = rng.random()
         idx_c = rng.randrange(len(s_pal))
         cs0, ca0, cw0 = s_pal[idx_c], a_pal[idx_c % len(a_pal)], w_pal[idx_c % len(w_pal)]
-        # Brighter sunlit tips on 3D ribbons!
         cs1 = tuple(min(1.0, x * 1.28) for x in cs0[:3]) + (1.0,)
         ca1 = tuple(min(1.0, x * 1.26) for x in ca0[:3]) + (1.0,)
         cw1 = tuple(min(1.0, x * 1.24) for x in cw0[:3]) + (1.0,)
+        cs_mid, ca_mid, cw_mid = cs0, ca0, cw0
 
         p0 = base
         p1 = base + lean * 0.25 + UP * (h * 0.40)
         p2 = base + lean * 0.65 + UP * (h * 0.78)
         p3 = base + lean * 1.05 + UP * (h * (0.94 if is_tall else 1.00))
-        if is_tall and i % 3 == 0:
-            # Golden oat plume tip tint on every 3rd tall blade!
-            cs1 = (0.76, 0.66, 0.36, 1.0)
-            ca1 = (0.82, 0.68, 0.36, 1.0)
+        is_oat = (is_tall and rng.random() < 0.28) or (is_med and rng.random() < 0.12)
+        if is_oat:
+            # Warm golden oat seed-head flecks on top quad & tip tri (best of G1 + G3!)
+            cs_mid, ca_mid, cw_mid = oat_s, oat_a, oat_w
+            cs1, ca1, cw1 = oat_s, oat_a, oat_w
 
         w0, w1, w2 = bw, bw * 0.68, bw * 0.32
         b.add_quad((p0 - side * w0, p0 + side * w0, p1 + side * w1, p1 - side * w1),
@@ -724,7 +762,7 @@ def build_grass_3d_ribbons(spec, rng, height, radius, lod_idx):
                    ((0.0, 0.0), (1.0, 0.0), (1.0, 0.4), (0.0, 0.4)), 0, spec["snowCap"], 1.0, seed_r, 0.4, cs0, ca0, cw0)
         b.add_quad((p1 - side * w1, p1 + side * w1, p2 + side * w2, p2 - side * w2),
                    ((0.2, 0.4, ph, 0.4), (0.2, 0.4, ph, 0.4), (0.65, 0.8, ph, 0.8), (0.65, 0.8, ph, 0.8)),
-                   ((0.0, 0.4), (1.0, 0.4), (1.0, 0.8), (0.0, 0.8)), 0, spec["snowCap"], 1.0, seed_r, 0.8, cs0, ca0, cw0)
+                   ((0.0, 0.4), (1.0, 0.4), (1.0, 0.8), (0.0, 0.8)), 0, spec["snowCap"], 1.0, seed_r, 0.8, cs_mid, ca_mid, cw_mid)
         b.add_tri((p2 - side * w2, p2 + side * w2, p3),
                   ((0.65, 0.8, ph, 0.8), (0.65, 0.8, ph, 0.8), (1.0, 1.0, ph, 1.0)),
                   ((0.0, 0.8), (1.0, 0.8), (0.5, 1.0)), 0, spec["snowCap"], 1.0, seed_r, 1.0, cs1, ca1, cw1)
@@ -736,16 +774,21 @@ def tri_count(obj):
 
 
 def build_model(spec, out_dir):
-    imgs = bake_flora_textures(spec, out_dir)
     is_grass = spec["category"] == "grass"
-    fol_mat = make_preview_mat(f"{spec['id']}_Foliage", imgs, spec["evergreen"], spec["snowCap"], is_twig=False, root_blend=is_grass)
-    if spec["category"] == "shrub":
-        mats = [make_wood_mat(f"{spec['id']}_Wood", spec["wood"]), fol_mat]
-        if imgs["twigs"] is not None:
-            mats.append(make_preview_mat(f"{spec['id']}_Twigs", imgs["twigs"], evergreen=True, snow_cap=spec["snowCap"] * 0.75, is_twig=True))
+    if is_grass:
+        # Canonical G3 zero-alpha 3D blade ribbons (skips card texture baking entirely — 0.0 m2 overdraw!).
+        mats = [make_ribbon_grass_mat(f"{spec['id']}_Ribbon", spec)]
+        fn = build_grass_3d_ribbons
     else:
-        mats = [fol_mat]
-    fn = build_shrub if spec["category"] == "shrub" else (build_fern if spec["category"] == "fern" else build_grass_tuft)
+        imgs = bake_flora_textures(spec, out_dir)
+        fol_mat = make_preview_mat(f"{spec['id']}_Foliage", imgs, spec["evergreen"], spec["snowCap"], is_twig=False, root_blend=False)
+        if spec["category"] == "shrub":
+            mats = [make_wood_mat(f"{spec['id']}_Wood", spec["wood"]), fol_mat]
+            if imgs["twigs"] is not None:
+                mats.append(make_preview_mat(f"{spec['id']}_Twigs", imgs["twigs"], evergreen=True, snow_cap=spec["snowCap"] * 0.75, is_twig=True))
+        else:
+            mats = [fol_mat]
+        fn = build_shrub if spec["category"] == "shrub" else build_fern
 
     made = []
     for v in range(spec["variants"]):

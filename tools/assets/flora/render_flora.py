@@ -19,11 +19,13 @@ import render_preview as rp
 GRADE = True
 
 
-def _set_flora_season(season):
-    """Drive AutumnMix, WinterMix (dormant straw), SnowLoad, and LeafShow across ground flora materials."""
+def _set_flora_season(season, ground_rgba=None):
+    """Drive AutumnMix, WinterMix (dormant straw), SnowLoad, GroundTint, and LeafShow across flora & G3 ribbons."""
     autumn = 1.0 if season == "autumn" else 0.0
     winter_straw = 1.0 if season in ("early-snow", "winter") else 0.0
     snow = 1.0 if season == "winter" else (0.65 if season == "early-snow" else 0.0)
+    if ground_rgba is None:
+        ground_rgba = rp.srgb("#5E7A38") if season == "summer" else (rp.srgb("#6B5A45") if season == "autumn" else rp.SNOW)
     # In winter, deciduous shrub leaves drop (twigs stay visible because twig mat is evergreen); in early snow grass stays visible in dormant straw.
     for m in bpy.data.materials:
         if not m.use_nodes:
@@ -35,6 +37,8 @@ def _set_flora_season(season):
             nodes["WinterMix"].outputs[0].default_value = winter_straw
         if "SnowLoad" in nodes:
             nodes["SnowLoad"].outputs[0].default_value = snow
+        if "GroundTint" in nodes:
+            nodes["GroundTint"].outputs[0].default_value = ground_rgba
         if "LeafShow" in nodes:
             is_grass_or_fern = any(k in m.name for k in ("grass_", "fern", "wildflower"))
             if season == "winter":

@@ -16,7 +16,7 @@
       "crownBase": 0.03,
       "crownRadius": 0.185,
       "crownExponent": 0.88,
-      "whorlSpacing": 0.48,
+      "whorlSpacing": 0.44,
       "branchesPerWhorl": [
         4,
         6
@@ -28,10 +28,10 @@
       "droop": 0.28,
       "needles": "fir",
       "spray": [
-        0.74,
-        0.48
+        0.84,
+        0.68
       ],
-      "spraysPerMetre": 2.25,
+      "spraysPerMetre": 2.0,
       "trunkRadius": 0.017,
       "nod": 0.0,
       "bark": [
@@ -60,7 +60,7 @@
       "crownBase": 0.04,
       "crownRadius": 0.195,
       "crownExponent": 0.88,
-      "whorlSpacing": 0.54,
+      "whorlSpacing": 0.48,
       "branchesPerWhorl": [
         4,
         6
@@ -72,10 +72,10 @@
       "droop": 0.36,
       "needles": "spruce",
       "spray": [
-        0.76,
-        0.50
+        0.88,
+        0.74
       ],
-      "spraysPerMetre": 2.0,
+      "spraysPerMetre": 1.75,
       "crossed": true,
       "trunkRadius": 0.018,
       "nod": 0.0,
@@ -88,7 +88,7 @@
         "#316854",
         "#427F66"
       ],
-      "sprayDensity": 0.82,
+      "sprayDensity": 0.88,
       "top": "spire"
     },
     {
