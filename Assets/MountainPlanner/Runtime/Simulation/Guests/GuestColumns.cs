@@ -110,6 +110,14 @@ namespace MountainPlanner.Simulation
         public readonly int[] LapQuality, LapTicks;
         /// <summary>GU-17: what this lap has met: bit 0 a misrated trail, bit 1 a Marginal one, bit 2 a crowded one.</summary>
         public readonly byte[] LapFlags;
+        /// <summary>GU-07 v3 (sidecar v21): trail edge the party currently aims to ski (-1 = pick fresh).</summary>
+        public readonly short[] TargetEdge;
+        /// <summary>GU-07 v3 (sidecar v21): consecutive satisfying laps completed on <see cref="TargetEdge"/>.</summary>
+        public readonly byte[] TargetLaps;
+        /// <summary>GU-07 v3 (sidecar v21): 2-slot FIFO memory of recently rejected/disliked trail edges (-1 = none).</summary>
+        public readonly short[] AvoidEdge0, AvoidEdge1;
+        /// <summary>GU-07 v3 (sidecar v21): 1 if the party's last ski edge felt crowded, poor snow, or misrated.</summary>
+        public readonly byte[] LastLapBad;
         /// <summary>SI-08: a running hash of the day record, folded as each segment is written, so the state hash is cheap.</summary>
         public readonly ulong[] RecHash;
 
@@ -168,6 +176,7 @@ namespace MountainPlanner.Simulation
             Lane = new byte[n]; Speed = new short[n];
             Laps = new byte[n]; WaitTicks = new int[n]; JoinTick = new long[n]; Ordinal = new int[n];
             Sat = new short[n]; LapQuality = new int[n]; LapTicks = new int[n]; LapFlags = new byte[n]; RecHash = new ulong[n];
+            TargetEdge = new short[n]; TargetLaps = new byte[n]; AvoidEdge0 = new short[n]; AvoidEdge1 = new short[n]; LastLapBad = new byte[n];
             RecSeg = new ushort[n * RecordSegments]; RecEntry = new ushort[n * RecordSegments]; RecExit = new ushort[n * RecordSegments];
             RecCount = new byte[n]; RecHead = new byte[n];
             LineNext = new int[n]; RideNext = new int[n]; WheelNext = new int[n]; InWheel = new byte[n];
@@ -186,7 +195,11 @@ namespace MountainPlanner.Simulation
             Array.Clear(State, 0, Cap);
             Array.Clear(InWheel, 0, Cap);
             // Every chain pointer is "none", so a slot a save doesn't mention reads back exactly as a fresh one.
-            for (int i = 0; i < Cap; i++) { LineNext[i] = -1; RideNext[i] = -1; WheelNext[i] = -1; }
+            for (int i = 0; i < Cap; i++)
+            {
+                LineNext[i] = -1; RideNext[i] = -1; WheelNext[i] = -1;
+                TargetEdge[i] = -1; TargetLaps[i] = 0; AvoidEdge0[i] = -1; AvoidEdge1[i] = -1; LastLapBad[i] = 0;
+            }
             for (int i = 0; i < _bucketHead.Length; i++) { _bucketHead[i] = -1; _bucketTail[i] = -1; }
             Count = 0;
         }
@@ -206,6 +219,7 @@ namespace MountainPlanner.Simulation
             Lane[s] = 0; Speed[s] = 1000;
             Laps[s] = 0; WaitTicks[s] = 0; JoinTick[s] = 0; Ordinal[s] = 0;
             Sat[s] = 0; LapQuality[s] = 0; LapTicks[s] = 0; LapFlags[s] = 0; RecHash[s] = 0;
+            TargetEdge[s] = -1; TargetLaps[s] = 0; AvoidEdge0[s] = -1; AvoidEdge1[s] = -1; LastLapBad[s] = 0;
             RecCount[s] = 0; RecHead[s] = 0;
             LineNext[s] = -1; RideNext[s] = -1; WheelNext[s] = -1; InWheel[s] = 0;
             Count++;

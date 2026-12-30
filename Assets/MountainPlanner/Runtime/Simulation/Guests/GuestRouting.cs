@@ -34,6 +34,30 @@ namespace MountainPlanner.Simulation
         /// <summary>GU-07: set when anything that could change a route changed; the guests row rebuilds once, next tick.</summary>
         bool _routeDirty = true;
 
+        // ---- GU-07 v3 (Pacing v24): periodic live-wait multi-stage routing cache ----
+        int _liveHubCap;
+        int[] _hubCount = new int[Pacing.Bands];
+        int[] _hubNode = Array.Empty<int>();
+        int[] _nodeToHub = Array.Empty<int>();
+        int[] _transitSec = Array.Empty<int>();
+        int[] _stepToHub = Array.Empty<int>();
+        int[] _edgeMapAppeal = Array.Empty<int>();
+        byte[] _trailGroomed = Array.Empty<byte>();
+        int[] _liveLiftUpSec = Array.Empty<int>();
+        int[] _liveLiftDownSec = Array.Empty<int>();
+        int[] _liveEdgeSec = Array.Empty<int>();
+        int[] _liveDist = Array.Empty<int>();
+        int[] _liveHeapNode = Array.Empty<int>();
+        int[] _liveHeapPos = Array.Empty<int>();
+        int _liveHeapCount;
+        int[] _bandTrailEdges = Array.Empty<int>();
+        int[] _bandTrailCount = new int[Pacing.Bands];
+        int[] _hubScoreScratch = Array.Empty<int>();
+        int[] _hubOrderScratch = Array.Empty<int>();
+        bool _liveRoutesValid;
+        bool _liveRoutesNeedGraph;
+        long _liveRoutesDueTick = long.MinValue;
+
         /// <summary>
         /// Something that could change where a band can go has changed: a lift opened or closed at the hour's flip, began
         /// downloading or rode down, a trail opened or closed (SN-20 v3), or the design moved. One flag, so a holiday's many
@@ -56,6 +80,29 @@ namespace MountainPlanner.Simulation
             if (_liftCost.Length != Pacing.MaxLifts) _liftCost = new int[Pacing.MaxLifts];
             if (_nodeTop.Length != Math.Max(1, nodes)) _nodeTop = new int[Math.Max(1, nodes)];
             if (_topNext.Length != Pacing.MaxLifts) _topNext = new int[Pacing.MaxLifts];
+            // GU-07 v3: allocate live-wait routing buffers once per network shape growth.
+            int safeNodes = Math.Max(1, nodes);
+            int safeEdges = Math.Max(1, edges);
+            int hubCap = Math.Min(safeNodes, Math.Max(1, Pacing.MaxTrackedHubs));
+            _liveHubCap = hubCap;
+            int hubSlots = Pacing.Bands * hubCap;
+            int tableSize = hubSlots * safeNodes;
+            if (_hubNode.Length < hubSlots) _hubNode = new int[hubSlots];
+            if (_nodeToHub.Length < Pacing.Bands * safeNodes) _nodeToHub = new int[Pacing.Bands * safeNodes];
+            if (_transitSec.Length < tableSize) { _transitSec = new int[tableSize]; _stepToHub = new int[tableSize]; }
+            if (_edgeMapAppeal.Length < Pacing.Bands * safeEdges) _edgeMapAppeal = new int[Pacing.Bands * safeEdges];
+            if (_bandTrailEdges.Length < Pacing.Bands * safeEdges) _bandTrailEdges = new int[Pacing.Bands * safeEdges];
+            if (_liveEdgeSec.Length < safeEdges) _liveEdgeSec = new int[safeEdges];
+            if (_liveDist.Length < safeNodes) { _liveDist = new int[safeNodes]; _liveHeapPos = new int[safeNodes]; _hubScoreScratch = new int[safeNodes]; _hubOrderScratch = new int[safeNodes]; }
+            if (_liveHeapNode.Length < safeNodes + 1) _liveHeapNode = new int[safeNodes + 1];
+            if (_liveLiftUpSec.Length < Pacing.MaxLifts) { _liveLiftUpSec = new int[Pacing.MaxLifts]; _liveLiftDownSec = new int[Pacing.MaxLifts]; }
+            int trails = _guestsNetwork?.TrailIds.Length ?? 0;
+            if (_trailGroomed.Length < Math.Max(1, trails)) _trailGroomed = new byte[Math.Max(1, trails)];
+            _liveRoutesValid = false;
+            _liveRoutesNeedGraph = false;
+            _liveRoutesDueTick = long.MinValue;
+            Array.Clear(_hubCount, 0, _hubCount.Length);
+            Array.Clear(_bandTrailCount, 0, _bandTrailCount.Length);
             var net = _guestsNetwork;
             for (int k = 0; k < _nodeTop.Length; k++) _nodeTop[k] = -1;
             for (int i = LiftsNow - 1; i >= 0; i--)
@@ -191,6 +238,269 @@ namespace MountainPlanner.Simulation
                     if (!changed) break;
                 }
             }
+            if (_liveRoutesNeedGraph)
+            {
+                // Restored from a sidecar mid-interval: rebuild graphs from the saved lift costs for bit-exact SI-12 replay.
+                BuildLiveGraphsFromCachedLiftCosts();
+                _liveRoutesNeedGraph = false;
+            }
+            else
+            {
+                _liveRoutesDueTick = long.MinValue;
+            }
+        }
+
+        // ================= GU-07 v3: periodic live-wait multi-stage routing =================
+
+        int LiveRefreshTicks => Math.Max(1, Pacing.RouteRefreshSeconds * 1000 / Math.Max(1, Pacing.TickMs));
+
+        void EnsureLiveRoutes(long tick)
+        {
+            if (_routeDirty) RebuildRoutes();
+            if (_liveRoutesNeedGraph)
+            {
+                BuildLiveGraphsFromCachedLiftCosts();
+                _liveRoutesNeedGraph = false;
+                return;
+            }
+            if (!_liveRoutesValid || tick >= _liveRoutesDueTick)
+                RebuildLiveRoutes(tick);
+        }
+
+        int ComputeLiveLiftUpSec(int lift)
+        {
+            if (lift < 0 || lift >= LiftsNow || !LiftOpenToSkiers(lift)) return -1;
+            var l = Design.Lifts[lift];
+            long rideMs = LiftKinds.Compressed(l.Kind) ? l.RideMs / Math.Max(1, Pacing.RideCompression) : l.RideMs;
+            long waitMs = WaitMsOf(lift);
+            long weightedMs = waitMs * Pacing.LoopWaitWeightPermille / 1000L + rideMs * Pacing.LoopRideWeightPermille / 1000L + l.WalkInMs;
+            return (int)Math.Max(1L, Math.Min(int.MaxValue / 4, (weightedMs + 500L) / 1000L));
+        }
+
+        int ComputeLiveLiftDownSec(int lift)
+        {
+            if (lift < 0 || lift >= LiftsNow || !CarriesDown(lift)) return -1;
+            var l = Design.Lifts[lift];
+            long rideMs = LiftKinds.Compressed(l.Kind) ? l.RideMs / Math.Max(1, Pacing.RideCompression) : l.RideMs;
+            long waitMs = TopWaitMsOf(lift);
+            long weightedMs = waitMs * Pacing.LoopWaitWeightPermille / 1000L + rideMs * Pacing.LoopRideWeightPermille / 1000L;
+            return (int)Math.Max(1L, Math.Min(int.MaxValue / 4, (weightedMs + 500L) / 1000L));
+        }
+
+        void RebuildLiveRoutes(long tick)
+        {
+            var net = _guestsNetwork;
+            int period = LiveRefreshTicks;
+            _liveRoutesDueTick = (tick / period + 1L) * period;
+            if (net == null || net.NodeCount == 0) { _liveRoutesValid = false; return; }
+            for (int i = 0; i < LiftsNow; i++)
+            {
+                _liveLiftUpSec[i] = ComputeLiveLiftUpSec(i);
+                _liveLiftDownSec[i] = ComputeLiveLiftDownSec(i);
+            }
+            for (int i = LiftsNow; i < _liveLiftUpSec.Length; i++) { _liveLiftUpSec[i] = -1; _liveLiftDownSec[i] = -1; }
+            BuildLiveGraphsFromCachedLiftCosts();
+            _liveRoutesValid = true;
+        }
+
+        void BuildLiveGraphsFromCachedLiftCosts()
+        {
+            var net = _guestsNetwork;
+            if (net == null || net.NodeCount == 0 || _liveHubCap <= 0) return;
+            int n = net.NodeCount;
+            int eCount = net.EdgeFrom.Length;
+            int trails = net.TrailIds.Length;
+            for (int t = 0; t < trails; t++) _trailGroomed[t] = (byte)(IsTrailGroomed(t) ? 1 : 0);
+            for (int e = 0; e < eCount; e++)
+                _liveEdgeSec[e] = Math.Max(1, (net.EdgeBaseMs[e] + 500) / 1000);
+
+            int hubStride = _liveHubCap * n;
+            for (int band = 0; band < Pacing.Bands; band++)
+            {
+                int edgeBase = band * eCount;
+                int distAt = band * n;
+                int listCount = 0;
+                for (int v = 0; v < n; v++) _hubScoreScratch[v] = 0;
+                for (int e = 0; e < eCount; e++)
+                {
+                    int appeal = 0;
+                    if (net.EdgeKindOf[e] == (byte)SimEdgeKind.TrailSegment && EdgeAllowed(e, band) && _dist[distAt + net.EdgeTo[e]] != NoWayHome)
+                    {
+                        appeal = MapAppeal(e, band);
+                        if (appeal > 0)
+                        {
+                            _bandTrailEdges[edgeBase + listCount++] = e;
+                            int from = net.EdgeFrom[e];
+                            if (appeal > _hubScoreScratch[from]) _hubScoreScratch[from] = appeal;
+                        }
+                    }
+                    _edgeMapAppeal[edgeBase + e] = appeal;
+                }
+                _bandTrailCount[band] = listCount;
+
+                // Select up to _liveHubCap active trailhead nodes deterministically (highest appeal, then lowest node index).
+                int candidates = 0;
+                for (int v = 0; v < n; v++)
+                {
+                    _nodeToHub[distAt + v] = -1;
+                    if (_hubScoreScratch[v] > 0) _hubOrderScratch[candidates++] = v;
+                }
+                if (candidates > _liveHubCap)
+                {
+                    // Deterministic partial selection sort for the top _liveHubCap hubs.
+                    for (int i = 0; i < _liveHubCap; i++)
+                    {
+                        int best = i;
+                        int bestNode = _hubOrderScratch[i], bestScore = _hubScoreScratch[bestNode];
+                        for (int j = i + 1; j < candidates; j++)
+                        {
+                            int jNode = _hubOrderScratch[j], jScore = _hubScoreScratch[jNode];
+                            if (jScore > bestScore || (jScore == bestScore && jNode < bestNode))
+                            {
+                                best = j; bestNode = jNode; bestScore = jScore;
+                            }
+                        }
+                        if (best != i)
+                        {
+                            int tmp = _hubOrderScratch[i];
+                            _hubOrderScratch[i] = _hubOrderScratch[best];
+                            _hubOrderScratch[best] = tmp;
+                        }
+                    }
+                    candidates = _liveHubCap;
+                }
+                _hubCount[band] = candidates;
+                int hubBase = band * _liveHubCap;
+                for (int h = 0; h < candidates; h++)
+                {
+                    int hubNode = _hubOrderScratch[h];
+                    _hubNode[hubBase + h] = hubNode;
+                    _nodeToHub[distAt + hubNode] = h;
+                    RunLiveReverseDijkstra(net, band, hubNode, band * hubStride + h * n, n);
+                }
+            }
+        }
+
+        void RunLiveReverseDijkstra(SimNetwork net, int band, int hubNode, int outBase, int n)
+        {
+            for (int k = 0; k < n; k++) { _liveDist[k] = NoWayHome; _stepToHub[outBase + k] = NoOption; _liveHeapPos[k] = 0; }
+            _liveHeapCount = 0;
+            _liveDist[hubNode] = 0;
+            LiveHeapPush(hubNode);
+            while (_liveHeapCount > 0)
+            {
+                int v = LiveHeapPop();
+                int dv = _liveDist[v];
+                int intoStart = net.IntoFirst[v];
+                int intoEnd = intoStart + net.IntoCount[v];
+                for (int k = intoStart; k < intoEnd; k++)
+                {
+                    int e = net.IntoEdge[k];
+                    if (!EdgeAllowed(e, band)) continue;
+                    LiveRelax(net.EdgeFrom[e], dv + _liveEdgeSec[e], e, outBase);
+                }
+                for (int i = _nodeTop[v]; i >= 0; i = _topNext[i])
+                {
+                    int cost = _liveLiftUpSec[i];
+                    if (cost <= 0) continue;
+                    int from = Design.Lifts[i].BottomNode;
+                    if (from < 0 || from >= n) continue;
+                    LiveRelax(from, dv + cost, LiftOption | i, outBase);
+                }
+                for (int i = v < _nodeBottom.Length ? _nodeBottom[v] : -1; i >= 0; i = _bottomNext[i])
+                {
+                    if (i >= LiftsNow) continue;
+                    int cost = _liveLiftDownSec[i];
+                    if (cost <= 0) continue;
+                    int from = Design.Lifts[i].TopNode;
+                    if (from < 0 || from >= n || SkisHome(from, band)) continue;
+                    LiveRelax(from, dv + cost, DownOption | i, outBase);
+                }
+            }
+            for (int k = 0; k < n; k++) _transitSec[outBase + k] = _liveDist[k];
+        }
+
+        void LiveRelax(int u, int cost, int step, int outBase)
+        {
+            if (u < 0 || u >= _liveDist.Length || cost < 0) return;
+            int prev = _liveDist[u];
+            if (cost > prev || (cost == prev && (_stepToHub[outBase + u] == NoOption || step >= _stepToHub[outBase + u]))) return;
+            _liveDist[u] = cost;
+            _stepToHub[outBase + u] = step;
+            LiveHeapPush(u);
+        }
+
+        void LiveHeapPush(int node)
+        {
+            int i = _liveHeapPos[node];
+            if (i > 0 && i <= _liveHeapCount && _liveHeapNode[i] == node) { LiveHeapUp(i); return; }
+            _liveHeapNode[++_liveHeapCount] = node;
+            _liveHeapPos[node] = _liveHeapCount;
+            LiveHeapUp(_liveHeapCount);
+        }
+
+        int LiveHeapPop()
+        {
+            int top = _liveHeapNode[1];
+            _liveHeapPos[top] = 0;
+            _liveHeapNode[1] = _liveHeapNode[_liveHeapCount--];
+            if (_liveHeapCount > 0) { _liveHeapPos[_liveHeapNode[1]] = 1; LiveHeapDown(1); }
+            return top;
+        }
+
+        void LiveHeapUp(int i)
+        {
+            while (i > 1)
+            {
+                int p = i >> 1;
+                if (_liveDist[_liveHeapNode[p]] <= _liveDist[_liveHeapNode[i]]) break;
+                LiveSwap(i, p);
+                i = p;
+            }
+        }
+
+        void LiveHeapDown(int i)
+        {
+            while (true)
+            {
+                int l = i << 1, r = l + 1, best = i;
+                if (l <= _liveHeapCount && _liveDist[_liveHeapNode[l]] < _liveDist[_liveHeapNode[best]]) best = l;
+                if (r <= _liveHeapCount && _liveDist[_liveHeapNode[r]] < _liveDist[_liveHeapNode[best]]) best = r;
+                if (best == i) break;
+                LiveSwap(i, best);
+                i = best;
+            }
+        }
+
+        void LiveSwap(int i, int j)
+        {
+            int a = _liveHeapNode[i], b = _liveHeapNode[j];
+            _liveHeapNode[i] = b; _liveHeapNode[j] = a;
+            _liveHeapPos[b] = i; _liveHeapPos[a] = j;
+        }
+
+        /// <summary>GU-07 v3: cached live weighted seconds from <paramref name="fromNode"/> to <paramref name="toHubNode"/>.</summary>
+        internal int LiveTransitSec(int band, int fromNode, int toHubNode)
+        {
+            var net = _guestsNetwork;
+            if (net == null || !_liveRoutesValid) return NoWayHome;
+            int n = net.NodeCount;
+            if (fromNode < 0 || fromNode >= n || toHubNode < 0 || toHubNode >= n) return NoWayHome;
+            int hub = _nodeToHub[band * n + toHubNode];
+            if (hub < 0 || hub >= _liveHubCap) return NoWayHome;
+            return _transitSec[(band * _liveHubCap + hub) * n + fromNode];
+        }
+
+        /// <summary>GU-07 v3: cached first step from <paramref name="fromNode"/> toward <paramref name="toHubNode"/>.</summary>
+        internal int LiveStepTo(int band, int fromNode, int toHubNode)
+        {
+            var net = _guestsNetwork;
+            if (net == null || !_liveRoutesValid) return NoOption;
+            int n = net.NodeCount;
+            if (fromNode < 0 || fromNode >= n || toHubNode < 0 || toHubNode >= n) return NoOption;
+            int hub = _nodeToHub[band * n + toHubNode];
+            if (hub < 0 || hub >= _liveHubCap) return NoOption;
+            return _stepToHub[(band * _liveHubCap + hub) * n + fromNode];
         }
 
         /// <summary>

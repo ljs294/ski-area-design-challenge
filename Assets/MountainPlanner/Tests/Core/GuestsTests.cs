@@ -530,7 +530,7 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>The pinned fold of a whole day on the fixture: every skier's record and the day's ledgers (SI-08).</summary>
-        const ulong GuestDayFold = 0x7FCA5CD13B41798DUL;   // re-pinned at Option 1a M2.1 (Pacing v23: FindBases AtAnyLiftTop + native PreOpenArrivalMinutes/PreOpenArrivalPermille); before: 0xCF2F752E2D061E20UL (Pacing v22)
+        const ulong GuestDayFold = 0x27463DFED0A24FC9UL;   // re-pinned at GU-07 v3 / GU-08 v3 (Pacing v24: Hybrid Trail-Map & First-Hand Discovery); before: 0x7FCA5CD13B41798DUL (Pacing v23)
 
         [Test]
         public void GU02_DayRecordDoesNotOverflowOverFullEightHourDay()
@@ -746,6 +746,180 @@ namespace MountainPlanner.Tests
             Assert.That(wear, Is.Not.Null);
             Assert.That(skiers.Writes.HasFlag(SimColumns.Passes), Is.True, "SN-24's counters are the skiers' to write");
             Assert.That(wear.Reads.HasFlag(SimColumns.Passes), Is.True, "and 4.07's wear pass reads them");
+        }
+
+        // ---------- GU-07 v3 / GU-08 v3: Hybrid Trail-Map & First-Hand Discovery ----------
+
+        static TrailEdgeFacts FactWithDrop(byte band, int widthFt, int lengthM, int dropM)
+        {
+            int tenths = band == 0 ? 130 : band == 1 ? 200 : band == 2 ? 250 : 270;
+            int widthCm = (int)(widthFt * 30.48);
+            int areaM2 = (int)(lengthM * (widthFt * 0.3048));
+            int skiMs = (int)(lengthM * 10_000L / (tenths * 447L / 100));
+            var f = TrailEdgeFacts.SteadyPitch(band, band, widthCm, areaM2, skiMs);
+            return new TrailEdgeFacts(f.TrueBand, f.PostedBand, f.WidthCm, f.AreaM2, f.BaseMs, f.BeginnerMs, f.IntermediateMs, f.AdvancedMs, f.Switch, dropM * 100);
+        }
+
+        [Test]
+        public void Pacing_WithOverridesAppliesPartialSubsetCleanly()
+        {
+            var custom = Pacing.Default
+                .WithOverrides("# comment\nChoiceSelectivityTenths = 30\nTransitTimeWeightPermille = 800\n")
+                .WithOverrides("BandGroomedBonusPermille = 400, 200, 0, -200");
+            Assert.That(custom.ChoiceSelectivityTenths, Is.EqualTo(30));
+            Assert.That(custom.TransitTimeWeightPermille, Is.EqualTo(800));
+            Assert.That(custom.BandGroomedBonusPermille, Is.EqualTo(new[] { 400, 200, 0, -200 }));
+            Assert.That(custom.RouteRefreshSeconds, Is.EqualTo(Pacing.Default.RouteRefreshSeconds), "unset keys remain intact");
+            Assert.That(custom.ContentsHash, Is.Not.EqualTo(Pacing.Default.ContentsHash));
+            Assert.Throws<FormatException>(() => Pacing.Default.WithOverrides("NoSuchKey = 123"));
+            Assert.Throws<FormatException>(() => Pacing.Default.WithOverrides("ChoiceSelectivityTenths = 999"));
+        }
+
+        [Test]
+        public void GU07v3_MidLiftDoesNotDumpSkiersIntoLongerBaseLine()
+        {
+            // 3-stage Whistler-like layout: Base (0) -> Mid (1) -> Alpine (2) -> Summit (3).
+            const int Base = 0, Mid = 1, Alpine = 2, Summit = 3;
+            var trails = new ulong[] { 11, 12, 13, 14, 15, 16 };
+            var edges = new List<(int from, int to, int trail)>
+            {
+                (Mid, Base, 0),
+                (Alpine, Mid, 1),
+                (Alpine, Mid, 2),
+                (Summit, Alpine, 3),
+                (Summit, Alpine, 4),
+                (Summit, Mid, 5),
+            };
+            var facts = new List<TrailEdgeFacts>
+            {
+                FactWithDrop(0, 140, 3200, 420),
+                FactWithDrop(1, 120, 1800, 400),
+                FactWithDrop(0, 110, 2100, 320),
+                FactWithDrop(2, 160, 1600, 520),
+                FactWithDrop(1, 130, 1900, 450),
+                FactWithDrop(2, 100, 3000, 880),
+            };
+            var lengths = new List<int> { 3_200_000, 1_800_000, 2_100_000, 1_600_000, 1_900_000, 3_000_000 };
+            var net = SimNetwork.Of(4, edges, trails, facts, lengths);
+            var lifts = new[]
+            {
+                new LiftInput(101, true, LiftSchedule.Daily, null, LiftKind.Gondola, 8, 8000, 720_000, Mid, Base),
+                new LiftInput(202, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 6, 7200, 420_000, Alpine, Mid),
+                new LiftInput(303, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 4, 6000, 360_000, Summit, Alpine),
+            };
+            var design = new SimDesign(1, 1001UL, 7777UL, DayHours.Default, lifts, trails.Length, net);
+            var p = Pacing.Default.WithOverrides("SkierCap = 12000\nLocationDraw = 14000\nPreOpenArrivalMinutes = 30\nPreOpenArrivalPermille = 350");
+            var w = new SimWorld(p, design, SimSite.None, 2026, 7777UL);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetMountainOpen, 1));
+            var snap = new SimSnapshot(p);
+            int peakMid = 0, peakBase = 0;
+            long day2End = Day + DayHours.Default.StopSecond * 1000L;
+            while (w.FaceMs <= day2End)
+            {
+                w.Step(1);
+                if (w.Tick % 480 == 0)
+                {
+                    w.Write(snap);
+                    if (snap.LineCount[0] > peakBase) peakBase = snap.LineCount[0];
+                    if (snap.LineCount[1] > peakMid) peakMid = snap.LineCount[1];
+                }
+            }
+            var g = w.GuestLedger();
+            TestContext.Progress.WriteLine($"Equalization test: peakBase={peakBase}, peakMid={peakMid}, arrived={g.arrived}, wentHome={g.wentHome}, stranded={g.stranded}");
+            // Mid 6-Pack (3,000 pph = 50/min) is no longer capped at the old 754 hard 15-min balk wall.
+            Assert.That(peakMid, Is.GreaterThan(780), "GU-08 v3: Mid lift absorbs load past the old 15-min hard balk cliff instead of dumping into a worse Base line");
+            Assert.That(g.stranded, Is.Zero);
+            Assert.That(g.left, Is.EqualTo(g.arrived));
+        }
+
+        [Test]
+        public void GU07v3_GroomingAndVerticalDropPreferencesByBand()
+        {
+            // Two identical black trails (Expert) except one has 3x vertical drop; plus two blue trails where one is groomed via Pacing bonus check.
+            var trails = new ulong[] { 10, 20 };
+            var edges = new List<(int from, int to, int trail)> { (1, 0, 0), (1, 0, 1) };
+            var facts = new List<TrailEdgeFacts>
+            {
+                FactWithDrop(2, 120, 1500, 150), // low vert
+                FactWithDrop(2, 120, 1500, 700), // high vert
+            };
+            var net = SimNetwork.Of(2, edges, trails, facts, new List<int> { 1_500_000, 1_500_000 });
+            var lifts = new[] { GuestFixture.Quad(101, 0, 1) };
+            var design = new SimDesign(1, 2002UL, 9999UL, DayHours.Default, lifts, 2, net);
+            var p = Pacing.Default.WithOverrides("LocationDraw = 1500\nChoiceSelectivityTenths = 30");
+            var w = new SimWorld(p, design, SimSite.None, 2026, 9999UL);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetMountainOpen, 1));
+            RunTo(w, Day + (DayHours.Default.OpenSecond + 600) * 1000L, 1);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SpawnSkiers, 0, new SkierSpawn(GuestFixture.Double, 120)));
+            RunTo(w, Day + (DayHours.Default.OpenSecond + 5400) * 1000L, 1);
+            long lowPasses = w.TrailMetric(0, SimMetric.Passes);
+            long highPasses = w.TrailMetric(1, SimMetric.Passes);
+            TestContext.Progress.WriteLine($"Vert pref: low={lowPasses}, high={highPasses}");
+            Assert.That(highPasses, Is.GreaterThan(lowPasses), "GU-07 v3: experts prefer higher vertical drop when length/rating match");
+            Assert.That(p.BandGroomedBonusPermille[0], Is.GreaterThan(p.BandGroomedBonusPermille[1]));
+            Assert.That(p.BandGroomedBonusPermille[1], Is.GreaterThan(p.BandGroomedBonusPermille[3]));
+            Assert.That(p.BandGroomedBonusPermille[3], Is.LessThan(0), "experts favor ungroomed terrain by default");
+        }
+
+        [Test]
+        public void GU07v3_TransitTimeDiscountsDistantTrails()
+        {
+            // Node 0 -> 1 via Lift 101 (short); Node 1 -> 2 via Lift 202 (extra transit!).
+            // Identical blue trails: Trail 0 at Node 1->0 (close), Trail 1 at Node 2->0 (requires extra feeder lift).
+            var trails = new ulong[] { 10, 20 };
+            var edges = new List<(int from, int to, int trail)> { (1, 0, 0), (2, 0, 1) };
+            var facts = new List<TrailEdgeFacts>
+            {
+                FactWithDrop(1, 120, 1500, 300),
+                FactWithDrop(1, 120, 1500, 300),
+            };
+            var net = SimNetwork.Of(3, edges, trails, facts, new List<int> { 1_500_000, 1_500_000 });
+            var lifts = new[]
+            {
+                new LiftInput(101, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 4, 7200, 240_000, 1, 0),
+                new LiftInput(202, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 4, 7200, 480_000, 2, 1),
+            };
+            var design = new SimDesign(1, 3003UL, 1111UL, DayHours.Default, lifts, 2, net);
+            var p = Pacing.Default.WithOverrides("LocationDraw = 1000\nTransitTimeWeightPermille = 2000\nChoiceSelectivityTenths = 20");
+            var w = new SimWorld(p, design, SimSite.None, 2026, 1111UL);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetMountainOpen, 1));
+            RunTo(w, Day + (DayHours.Default.OpenSecond + 600) * 1000L, 1);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SpawnSkiers, 0, new SkierSpawn(GuestFixture.Blue, 120)));
+            RunTo(w, Day + (DayHours.Default.OpenSecond + 7200) * 1000L, 1);
+            long nearPasses = w.TrailMetric(0, SimMetric.Passes);
+            long farPasses = w.TrailMetric(1, SimMetric.Passes);
+            TestContext.Progress.WriteLine($"Transit test: near={nearPasses}, far={farPasses}");
+            Assert.That(nearPasses, Is.GreaterThan(farPasses * 2), "GU-07 v3: closer trails strongly beat identical distant trails");
+        }
+
+        [Test]
+        public void GU07v3_SatisfiedSkiersRepeatAndCrowdedTrailsTriggerAvoidance()
+        {
+            // Two identical blue trails off Lift 101; high repeat base keeps skiers lapping cleanly, and when one is
+            // crowded past capacity skiers discover it first-hand and avoid it.
+            var trails = new ulong[] { 10, 20 };
+            var edges = new List<(int from, int to, int trail)> { (1, 0, 0), (1, 0, 1) };
+            // Trail 0 is ultra-narrow (tiny crowd capacity = 1) so skiers immediately experience crowding on it!
+            var facts = new List<TrailEdgeFacts>
+            {
+                new TrailEdgeFacts(1, 1, 600, 500, 120_000, 0, 0, 0, 0, 30000),   // tiny capacity (500 m2 -> ~1 skier)
+                new TrailEdgeFacts(1, 1, 600, 40_000, 120_000, 0, 0, 0, 0, 30000), // spacious (40,000 m2 -> ~49 skiers)
+            };
+            var net = SimNetwork.Of(2, edges, trails, facts, new List<int> { 1_500_000, 1_500_000 });
+            var lifts = new[] { new LiftInput(101, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 4, 7200, 180_000, 1, 0) };
+            var design = new SimDesign(1, 4004UL, 2222UL, DayHours.Default, lifts, 2, net);
+            var p = Pacing.Default.WithOverrides("LocationDraw = 100\nRepeatBasePermille = 950\nRepeatDecayPermille = 50\nAvoidEdgePenaltyPermille = 50");
+            var w = new SimWorld(p, design, SimSite.None, 2026, 2222UL);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetMountainOpen, 1));
+            RunTo(w, Day + (DayHours.Default.OpenSecond + 300) * 1000L, 1);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SpawnSkiers, 0, new SkierSpawn(GuestFixture.Blue, 150)));
+            RunTo(w, Day + (DayHours.Default.OpenSecond + 7200) * 1000L, 1);
+            long crowdedPasses = w.TrailMetric(0, SimMetric.Passes);
+            long openPasses = w.TrailMetric(1, SimMetric.Passes);
+            long crowdPenalties = w.TrailMetric(0, SimMetric.CrowdPenalty);
+            TestContext.Progress.WriteLine($"Crowd discovery: crowded={crowdedPasses} (pen={crowdPenalties}), open={openPasses}");
+            Assert.That(crowdPenalties, Is.GreaterThan(0), "skiers experienced crowding on the tiny trail first-hand");
+            Assert.That(openPasses, Is.GreaterThan(crowdedPasses), "GU-07 v3: after discovering crowding, skiers switch to and repeat the spacious run");
         }
     }
 }
