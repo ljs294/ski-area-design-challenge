@@ -158,21 +158,10 @@ namespace MountainPlanner.Simulation
         }
 
         /// <summary>
-        /// GU-06: the bases — **every built lift's bottom station**.
-        ///
-        /// The first reading of GU-06 was "a lift-bottom station no trail leaves downhill", on the idea that such a
-        /// station is the foot of the mountain. On a resort somebody has actually drawn that picks out the wrong
-        /// stations: the real base usually has a run leaving it (on to another pod), while the stations with nothing
-        /// leaving them are the odd corners nobody skis *to* either. On Jackson Hole it chose four stations that no
-        /// descent reached, so only those four of seventy nodes counted as "home", every other node looked like a dead
-        /// end, and the crowd stood at the bottom all day with nothing it was allowed to do.
-        ///
-        /// A lift bottom is the honest definition: it is where a skier can get on something, and therefore where a
-        /// skier is never stranded. Which of them a skier *arrives* at is a separate question — see
-        /// <see cref="ArrivalNode"/>, which only sends a band somewhere it has something to ski.
-        ///
-        /// Task 4.24 PR B (RD-1): a station at the top of a built gondola is not a base, even with a chair leaving it: a
-        /// skier got there by riding up, so going home from it means riding down (or skiing), not vanishing at the top.
+        /// GU-06: the bases — **every built lift's bottom station that is not a mid/upper-mountain transfer at the top of
+        /// another built lift**. Any lift bottom sitting at the top of another built lift (gondola or chair) is an upper
+        /// transfer station, not an arrival parking lot, so guests always enter at true valley bases and ski all the way
+        /// back down to the valley when departing. Falls back to <see cref="LowestBase"/> if every lift forms a cycle.
         /// </summary>
         void FindBases(SimNetwork net)
         {
@@ -182,7 +171,7 @@ namespace MountainPlanner.Simulation
             for (int i = 0; i < LiftsNow; i++)
             {
                 int b = Design.Lifts[i].BottomNode;
-                if (b < 0 || b >= net.NodeCount || !Design.Lifts[i].Built || AtAGondolaTop(b)) continue;
+                if (b < 0 || b >= net.NodeCount || !Design.Lifts[i].Built || AtAnyLiftTop(b)) continue;
                 AddBase(b, Design.Lifts[i].RatedPerHour);
             }
             if (_baseCount == 0)
@@ -192,10 +181,10 @@ namespace MountainPlanner.Simulation
             }
         }
 
-        bool AtAGondolaTop(int node)
+        bool AtAnyLiftTop(int node)
         {
             for (int i = 0; i < LiftsNow; i++)
-                if (Design.Lifts[i].Built && Design.Lifts[i].TopNode == node && LiftKinds.BothWays(Design.Lifts[i].Kind)) return true;
+                if (Design.Lifts[i].Built && Design.Lifts[i].TopNode == node) return true;
             return false;
         }
 
@@ -303,19 +292,50 @@ namespace MountainPlanner.Simulation
         // ================= arrivals (GU-06) =================
 
         /// <summary>
-        /// GU-06: the parties due this tick. The schedule is exact integer arithmetic over the window's weights, so it
-        /// needs no list and no sort: by tick <paramref name="t"/> the day should have issued
-        /// demand × (the weight so far) ÷ (the whole weight) skiers of each archetype, and the difference is this tick's.
+        /// GU-06: the parties due this tick. On season days (Day 2+), <see cref="Pacing.PreOpenArrivalPermille"/> of demand
+        /// queues at base lifts over the <see cref="Pacing.PreOpenArrivalMinutes"/> before opening for rope drop; the rest
+        /// follows exact integer arithmetic over <see cref="Pacing.ArrivalWeights"/> from opening to before last chair.
         /// </summary>
         void Arrivals(long t)
         {
+            long sod = FaceMs % DayMs;
+            int today = (int)(FaceMs / DayMs);
+            long openMs = _todayOpen * 1000L;
+            long preOpenMs = PreOpenSecond(_todayOpen) * 1000L;
+            bool preEnabled = Pacing.PreOpenArrivalMinutes > 0 && Pacing.PreOpenArrivalPermille > 0;
+            // Pre-opening rope-drop wave (8:00–8:30 AM on active season days).
+            if (preEnabled && _demandDay == today && Phase == SeasonPhase.Season && Open && sod >= preOpenMs && sod < openMs)
+            {
+                long span = openMs - preOpenMs;
+                long elapsed = Math.Min(span, sod - preOpenMs + Pacing.NightFaceMsPerTick);
+                bool canPre = AnyLiftTakingSkiers();
+                for (int a = 0; a < Pacing.Archetypes; a++)
+                {
+                    long preTotal = (long)_demand[a] * Pacing.PreOpenArrivalPermille / 1000;
+                    long target = span > 0 ? preTotal * elapsed / span : preTotal;
+                    int due = (int)(target - _issued[a]);
+                    while (due > 0)
+                    {
+                        int size = PartySize(a, _partyOrdinal[a]);
+                        if (size > due) size = due;
+                        Admit(a, size, t, canPre);
+                        _issued[a] += size;
+                        _partyOrdinal[a]++;
+                        due -= size;
+                    }
+                }
+                return;
+            }
             if (_arrivalWindowTicks <= 0 || _arrivalFromTick == long.MaxValue || t < _arrivalFromTick) return;
             long n = t - _arrivalFromTick + 1;
             if (n > _arrivalWindowTicks) return;
             bool canCome = Open && Phase == SeasonPhase.Season && AnyLiftTakingSkiers();
+            bool hadPreOpen = preEnabled && SeasonDay > 1;
             for (int a = 0; a < Pacing.Archetypes; a++)
             {
-                long target = (long)_demand[a] * WeightSoFar(n) / _arrivalWeightTotal;
+                long preShare = hadPreOpen ? (long)_demand[a] * Pacing.PreOpenArrivalPermille / 1000 : 0;
+                long rest = _demand[a] - preShare;
+                long target = preShare + rest * WeightSoFar(n) / _arrivalWeightTotal;
                 int due = (int)(target - _issued[a]);
                 while (due > 0)
                 {
@@ -350,7 +370,7 @@ namespace MountainPlanner.Simulation
             if (node < 0) { _arrivedClosed[arch] += size; return; }
             int lead = -1, last = -1;
             int party = ++_partyCounter;
-            int arriveMin = (int)((FaceMs % DayMs) / 60_000L);
+            int arriveMin = Math.Max((int)((FaceMs % DayMs) / 60_000L), _todayOpen / 60);
             int lastChairMin = _todayLastChair / 60;
             short departMin = (short)Math.Min(lastChairMin, arriveMin + StayMinutesOf(party));
             for (int k = 0; k < size; k++)

@@ -1568,13 +1568,17 @@ the chairs carry **decorative riders** (LO-05).
     trail. A built trail can be unposted only in an older save the player changed before the game posted it; how
     guests read one is 4.12's to plan (the suggestion: its true rating for both, with no misrate penalty).
     `TrailRating.Harder` is the gate's helper.
-- **GU-06 v3, target departure time stays and `_dist` return-home margin (Option 1a Milestone 2, Pacing v22,
+- **GU-06 v3, target departure time stays, transfer-station bases, and pre-opening rope drop (Option 1a Milestone 2, Pacing v23,
   sidecar v20).** Under the unified 1:1 clock, each arriving party draws a planned stay duration from
   `Pacing.StayMinutesMin..StayMinutesMax` (`180–420` face min = 3–7 hours, half-day and full-day spread) and stores
-  `DepartFaceMin = min(arriveMin + stayMin, lastChairMin)` on all members (saved in sidecar v20). Lift boardings
-  still count `Laps` as a stat, but no longer trigger departure, so multi-stage climbs (Whistler Base Gondola → Mid
-  Chair → Summit Chair) never cut a visit short. At each choice node, a party computes its ski-out time from
-  `GuestRouting._dist` plus `Pacing.ReturnBufferMinutes` (`10` min) and flips `Homeward` when
+  `DepartFaceMin = min(max(arriveMin, openMin) + stayMin, lastChairMin)` on all members (saved in sidecar v20). Lift
+  boardings still count `Laps` as a stat, but no longer trigger departure, so multi-stage climbs (Whistler Base
+  Gondola → Mid Chair → Summit Chair) never cut a visit short. `FindBases` excludes any lift bottom that sits at the
+  top of another built lift (`AtAnyLiftTop`), so mid/upper-mountain chair junctions act as transfer stations rather
+  than arrival parking lots. On active season days (Day 2+), `PlanTheDay` runs `Pacing.PreOpenArrivalMinutes` (`30`
+  min, 8:00 AM) before opening so `Pacing.PreOpenArrivalPermille` (`150` = 15%) of daily demand queues natively at
+  valley base lifts for rope drop without resetting `_arrived` at 8:30 AM. At each choice node, a party computes its
+  ski-out time from `GuestRouting._dist` plus `Pacing.ReturnBufferMinutes` (`10` min) and flips `Homeward` when
   `nowFaceMin + returnMin >= DepartFaceMin` (or past last chair), clearing distant alpine bowls before closing.
   After each lap (`CloseLap`), great runs (`quality >= 850`, no flags, `sat >= 750`) have a keyed chance to extend
   the party's `DepartFaceMin` by `+Pacing.DepartNudgeGoodMin` (`20` min), while poor runs shorten it by

@@ -14,7 +14,8 @@ namespace MountainPlanner.Simulation
     public sealed class Pacing
     {
         /// <summary>The table's layout version: a new or renamed entry bumps it.</summary>
-        public const int Version = 22;   // 22: Option 1a Milestone 2 (GU-06 v3 target departure time stays: StayMinutesMin/Max, DepartNudgeGoodMin/BadMin, ReturnBufferMinutes; WaitHalfScoreSeconds; 1:1 demand/wait/snow-wear rebalance)
+        public const int Version = 23;   // 23: FindBases transfer-station fix + native pre-opening rope-drop arrivals (PreOpenArrivalMinutes, PreOpenArrivalPermille)
+                                        // 22: Option 1a Milestone 2 (GU-06 v3 target departure time stays: StayMinutesMin/Max, DepartNudgeGoodMin/BadMin, ReturnBufferMinutes; WaitHalfScoreSeconds; 1:1 demand/wait/snow-wear rebalance)
                                         // 21: unified 1:1 operating day clock (Option 1a: TM-02 v3, TM-03 v2, TM-04 v2, SI-04 v2; TickMs 250, DayHourRealSeconds 3600, PresetSpeeds, MaxNightSpeed, MaxVisualChairSpeed, ChairSpeedFactor/SkierSpeedFactor/RideCompression = 1)
                                         // 3: task 4.12's guests (GU-03…GU-18); MaxLine retired for the slot-linked line
                                         // 4: task 4.13's confidence speed (GU-10 v2)
@@ -206,6 +207,10 @@ namespace MountainPlanner.Simulation
         public readonly int[] ArrivalWeights;
         /// <summary>GU-06: the arrival window closes this many face minutes before last chair.</summary>
         public readonly int ArrivalEndsBeforeLastChairMinutes;
+        /// <summary>GU-06 v3: face minutes before opening when rope-drop guests begin queuing at base lifts (0 = off).</summary>
+        public readonly int PreOpenArrivalMinutes;
+        /// <summary>GU-06 v3: share (permille) of a season day's demand that lines up before opening for rope drop.</summary>
+        public readonly int PreOpenArrivalPermille;
         /// <summary>GU-06: the fewest and most laps a skier plans to ski (<see cref="LapsTarget"/> is the mean; kept for compatibility).</summary>
         public readonly int StayLapsMin, StayLapsMax;
         /// <summary>GU-06 v3 (Option 1a M2): planned stay duration range in face minutes (e.g. 180–420 = 3–7 hours).</summary>
@@ -629,6 +634,8 @@ namespace MountainPlanner.Simulation
             ArrivalWeights = Ints(map, nameof(ArrivalWeights), 0, 1000);
             if (ArrivalWeights.Length < 1) throw new FormatException("ArrivalWeights needs at least one part.");
             ArrivalEndsBeforeLastChairMinutes = Int(map, nameof(ArrivalEndsBeforeLastChairMinutes), 0, 12 * 60);
+            PreOpenArrivalMinutes = Int(map, nameof(PreOpenArrivalMinutes), 0, 180);
+            PreOpenArrivalPermille = Int(map, nameof(PreOpenArrivalPermille), 0, 500);
             StayLapsMin = Int(map, nameof(StayLapsMin), 1, 200);
             StayLapsMax = Int(map, nameof(StayLapsMax), StayLapsMin, 200);
             StayMinutesMin = Int(map, nameof(StayMinutesMin), 15, 720);
@@ -1003,6 +1010,8 @@ namespace MountainPlanner.Simulation
             // Arrivals and the stay:
             E(nameof(ArrivalWeights), "380, 300, 160, 90, 40, 20, 10"),
             E(nameof(ArrivalEndsBeforeLastChairMinutes), "45"),
+            E(nameof(PreOpenArrivalMinutes), "30"),
+            E(nameof(PreOpenArrivalPermille), "150"),
             E(nameof(StayLapsMin), "12"),
             E(nameof(StayLapsMax), "20"),
             E(nameof(StayMinutesMin), "180"),
