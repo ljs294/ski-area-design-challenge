@@ -787,16 +787,16 @@ def build_deciduous(sp, rng, lod, height):
             leaves = 2 if lod["cards"] >= 1.0 and not winter_crown else 1
             for _ in range(leaves):
                 if forest and lod["cards"] >= 1.0:
-                    # A forest crown is a shell of leaves (T3 keeps a much lusher inner/mid crown: 0.78..1.0!).
+                    # A forest crown is a shell of leaves (T3 keeps a lush inner/mid crown: 0.66..1.0!).
                     top = (p.z - crown_base) / max(1.0, height - crown_base) > 0.80
-                    keep_p = (0.78 + 0.22 * smoothstep(0.25, 0.70, shell(p))) if sp.get("style") == "t3" else (0.45 + 0.55 * smoothstep(0.3, 0.75, shell(p)))
+                    keep_p = (0.66 + 0.34 * smoothstep(0.25, 0.70, shell(p))) if sp.get("style") == "t3" else (0.45 + 0.55 * smoothstep(0.3, 0.75, shell(p)))
                     if not top and rng.random() > keep_p:
                         continue
                 ld = (dirn + Vector((rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6), rng.uniform(-0.2, 0.3)))).normalized()
                 kept = "marcescent" in sp and p.z < crown_base + 0.45 * (height - crown_base) and rng.random() < sp.get("keptShare", 0.7)
                 rel = min(1.0, max(0.0, (p.z - crown_base) / (height - crown_base)))
-                scale_mul = 1.32 if (sp.get("style") == "t3" and lod["cards"] >= 1.0) else 1.15
-                width_mul = 1.22 if (sp.get("style") == "t3" and lod["cards"] >= 1.0) else 1.05
+                scale_mul = 1.18 if (sp.get("style") == "t3" and lod["cards"] >= 1.0) else 1.15
+                width_mul = 1.10 if (sp.get("style") == "t3" and lod["cards"] >= 1.0) else 1.05
                 l_ln, l_wd = scale_mul * size * (2 / leaves) ** 0.5, width_mul * size * (2 / leaves) ** 0.5
                 if sp.get("style") == "t3" and lod["cards"] >= 1.0:
                     b.curved_card(p, ld, horizontal_side(ld, rng.uniform(-0.6, 0.6)), l_ln, l_wd,
@@ -896,19 +896,18 @@ def build_deciduous(sp, rng, lod, height):
             b.tube(pts, [r0 * (1 - i / 5) + (0.01 if i < 5 else 0) for i in range(6)], max(3, lod["sides"] - 2),
                    [(sway(p.z), 0.3 * i / 5, ph, 0.0) for i, p in enumerate(pts)])
             if winter_crown:
-                crown_twigs(pts, ph, 2 if lod["cards"] >= 1.0 else (1 if lod["cards"] else 2), t0=0.52 if (sp.get("style") == "t3" and lod["cards"] == 0) else 0.7)
+                crown_twigs(pts, ph, 2 if lod["cards"] >= 1.0 else (1 if lod["cards"] else 1), t0=0.58 if (sp.get("style") == "t3" and lod["cards"] == 0) else 0.7)
             if sp.get("style") == "t3" and lod["cards"] == 0:
-                # LOD2 upper dome fill: keep distant T3 maple crowns lush and rounded (fidelity 0.51 -> >=0.75!).
-                for tl, rl in ((0.65, 0.5), (0.90, 1.9)):
-                    pl, tnl = along(pts, tl)
-                    b.card(pl - tnl * 0.6, tnl, horizontal_side(tnl, rl), 2.3 * lod["card"], 2.0 * lod["card"],
-                           [(sway(pl.z), 0.7, ph, 1.0), (sway(pl.z), 1.0, ph, 1.0)], FOLIAGE, flag=1.0, snow_scale=0.0,
-                           season=(rng.random(), tl))
+                # LOD2 upper dome fill: keep distant T3 maple crowns lush and rounded (<=500 tris, >=0.75 fidelity!).
+                pl, tnl = along(pts, 0.72)
+                b.card(pl - tnl * 0.6, tnl, horizontal_side(tnl, 0.8), 2.5 * lod["card"], 2.2 * lod["card"],
+                       [(sway(pl.z), 0.7, ph, 1.0), (sway(pl.z), 1.0, ph, 1.0)], FOLIAGE, flag=1.0, snow_scale=0.0,
+                       season=(rng.random(), 0.72))
             leaders.append(pts)
 
         # Primaries: the lower half from the trunk above the crown base, the rest from the leaders.
         lo, hi = sp["primaries"]
-        lod2_mult = 0.62 if (sp.get("style") == "t3" and lod["cards"] == 0) else 0.4
+        lod2_mult = 0.50 if (sp.get("style") == "t3" and lod["cards"] == 0) else 0.4
         count = max(4, int(rng.randint(lo, hi) * 1.4 / stems ** 0.8 * (1.0 if lod["cards"] else lod2_mult)))
         for i in range(count):
             if i < count // 2 or not leaders:
