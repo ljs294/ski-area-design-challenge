@@ -415,7 +415,7 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>The exit golden: the generated winter freezes and thaws each lake on its own pinned dates.</summary>
-        public const ulong LakeWinterFold = 0xC422704D01E1CA61UL;   // re-pinned at Option 1a M2.1 (Pacing v23; ice-on/ice-out days unchanged, only Pacing hash moves the fold); before: 0xC2627DB7E456D0A1UL (Pacing v22)
+        public const ulong LakeWinterFold = 0x1234407FD21ECB17UL;   // re-pinned at GU-07 v3 / Pacing v24 (ice-on/ice-out days unchanged, only Pacing hash moves the fold); before: 0xC422704D01E1CA61UL (Pacing v23)
         /// <summary>Face days of the label year (0 = October 1, 21 = December 1, 63 = April 1): streams, 6 ft pond, 30 ft and 120 ft lakes.</summary>
         static readonly int[] IceOn = { 2, 7, 14, 21 }, IceOut = { 70, 68, 75, 78 };
 

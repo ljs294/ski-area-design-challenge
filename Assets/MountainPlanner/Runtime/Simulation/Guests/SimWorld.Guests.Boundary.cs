@@ -274,6 +274,8 @@ namespace MountainPlanner.Simulation
                 h.Add(_guests.Lane[s]); h.Add(_guests.Speed[s]); h.Add(_guests.Laps[s]);
                 h.Add(_guests.WaitTicks[s]); h.Add(_guests.JoinTick[s]); h.Add(_guests.Ordinal[s]); h.Add(_guests.Sat[s]);
                 h.Add(_guests.LapQuality[s]); h.Add(_guests.LapTicks[s]); h.Add(_guests.LapFlags[s]);
+                h.Add(_guests.TargetEdge[s]); h.Add(_guests.TargetLaps[s]);
+                h.Add(_guests.AvoidEdge0[s]); h.Add(_guests.AvoidEdge1[s]); h.Add(_guests.LastLapBad[s]);
                 h.Add(_guests.RecHash[s]); h.Add(_guests.RecCount[s]);
                 h.Add(_guests.LineNext[s]); h.Add(_guests.RideNext[s]); h.Add(_guests.WheelNext[s]);
             }
@@ -287,6 +289,11 @@ namespace MountainPlanner.Simulation
             for (int k = 0; k < _nextEntryTick.Length; k++) if (_nextEntryTick[k] != 0) { h.Add(k); h.Add(_nextEntryTick[k]); }
             for (int k = 0; k < _liftMetric.Length; k++) if (_liftMetric[k] != 0) { h.Add(k); h.Add(_liftMetric[k]); }
             for (int k = 0; k < _trailMetric.Length; k++) if (_trailMetric[k] != 0) { h.Add(k); h.Add(_trailMetric[k]); }
+            if (_liveRoutesValid)
+            {
+                h.Add(1); h.Add(_liveRoutesDueTick);
+                for (int i = 0; i < _liftCount && i < _liveLiftUpSec.Length; i++) { h.Add(_liveLiftUpSec[i]); h.Add(_liveLiftDownSec[i]); }
+            }
         }
 
         // ================= the sidecar's v4 guest block (SI-12) =================
@@ -327,6 +334,8 @@ namespace MountainPlanner.Simulation
                     o.U8(_guests.Lane[s]); o.U16(_guests.Speed[s]); o.U8(_guests.Laps[s]);
                     o.I32(_guests.WaitTicks[s]); o.I64(_guests.JoinTick[s]); o.I32(_guests.Ordinal[s]); o.U16(_guests.Sat[s]);
                     o.I32(_guests.LapQuality[s]); o.I32(_guests.LapTicks[s]); o.U8(_guests.LapFlags[s]);
+                    o.U16((ushort)_guests.TargetEdge[s]); o.U8(_guests.TargetLaps[s]);
+                    o.U16((ushort)_guests.AvoidEdge0[s]); o.U16((ushort)_guests.AvoidEdge1[s]); o.U8(_guests.LastLapBad[s]);
                     o.U64(_guests.RecHash[s]);
                     o.I32(_guests.LineNext[s]); o.I32(_guests.RideNext[s]); o.I32(_guests.WheelNext[s]); o.U8(_guests.InWheel[s]);
                     // Only the segments it has actually skied, oldest first: a skier early in its day costs a handful of
@@ -362,6 +371,11 @@ namespace MountainPlanner.Simulation
             for (int k = 0; k < _liftPop.Length; k++) o.U8(_liftPop[k]);
             o.I32(_trailPop.Length);
             for (int k = 0; k < _trailPop.Length; k++) o.U8(_trailPop[k]);
+            o.Bool(_liveRoutesValid);
+            o.I64(_liveRoutesDueTick);
+            int liveLifts = _liveRoutesValid ? Math.Min(_liftCount, _liveLiftUpSec.Length) : 0;
+            o.I32(liveLifts);
+            for (int i = 0; i < liveLifts; i++) { o.I32(_liveLiftUpSec[i]); o.I32(_liveLiftDownSec[i]); }
         }
 
         internal void ReadGuestState(SidecarReader r, int version)
@@ -400,6 +414,19 @@ namespace MountainPlanner.Simulation
                 _guests.Lane[s] = r.U8(); _guests.Speed[s] = (short)r.U16(); _guests.Laps[s] = r.U8();
                 _guests.WaitTicks[s] = r.I32(); _guests.JoinTick[s] = r.I64(); _guests.Ordinal[s] = r.I32(); _guests.Sat[s] = (short)r.U16();
                 _guests.LapQuality[s] = r.I32(); _guests.LapTicks[s] = r.I32(); _guests.LapFlags[s] = r.U8();
+                if (version >= SimSidecar.TrailTargetVersion)
+                {
+                    _guests.TargetEdge[s] = (short)r.U16();
+                    _guests.TargetLaps[s] = r.U8();
+                    _guests.AvoidEdge0[s] = (short)r.U16();
+                    _guests.AvoidEdge1[s] = (short)r.U16();
+                    _guests.LastLapBad[s] = r.U8();
+                }
+                else
+                {
+                    _guests.TargetEdge[s] = -1; _guests.TargetLaps[s] = 0;
+                    _guests.AvoidEdge0[s] = -1; _guests.AvoidEdge1[s] = -1; _guests.LastLapBad[s] = 0;
+                }
                 _guests.RecHash[s] = r.U64();
                 _guests.LineNext[s] = r.SlotOrNone(Pacing.SkierCap); _guests.RideNext[s] = r.SlotOrNone(Pacing.SkierCap);
                 _guests.WheelNext[s] = r.SlotOrNone(Pacing.SkierCap); _guests.InWheel[s] = r.Enum(0, 1, "A skier's place in the wheel");
@@ -442,6 +469,23 @@ namespace MountainPlanner.Simulation
             int tp = r.Count(1 << 24);
             if (tp != _trailPop.Length) throw new InvalidDataException("The save's trail popularity doesn't match the design's trails.");
             for (int k = 0; k < tp; k++) _trailPop[k] = r.U8();
+            if (version >= SimSidecar.TrailTargetVersion)
+            {
+                _liveRoutesValid = r.Bool();
+                _liveRoutesDueTick = r.I64();
+                int liveLifts = r.Count(Pacing.MaxLifts);
+                if (_liveLiftUpSec.Length < Pacing.MaxLifts) { _liveLiftUpSec = new int[Pacing.MaxLifts]; _liveLiftDownSec = new int[Pacing.MaxLifts]; }
+                Array.Clear(_liveLiftUpSec, 0, _liveLiftUpSec.Length);
+                Array.Clear(_liveLiftDownSec, 0, _liveLiftDownSec.Length);
+                for (int i = 0; i < liveLifts; i++) { _liveLiftUpSec[i] = r.I32(); _liveLiftDownSec[i] = r.I32(); }
+                _liveRoutesNeedGraph = _liveRoutesValid;
+            }
+            else
+            {
+                _liveRoutesValid = false;
+                _liveRoutesDueTick = long.MinValue;
+                _liveRoutesNeedGraph = false;
+            }
             RebuildEdgeCounts();
             _routeDirty = true;
         }

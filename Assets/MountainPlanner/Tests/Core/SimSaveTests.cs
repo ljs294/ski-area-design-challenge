@@ -835,27 +835,43 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>
-        /// The v20 layout is frozen (0.3 §5, Option 1a Milestone 2): guest DepartFaceMin + SkierCap 12000.
+        /// The v20 layout is frozen (0.3 §5, Option 1a Milestone 2): unedited bytes open cleanly and upgrade to v21.
         /// </summary>
         [Test]
-        public void TheVersionTwentySidecarIsFrozen()
+        public void TheVersionTwentySidecarStillOpens()
         {
             byte[] fixture = File.ReadAllBytes(FixtureFile(20));
             Assert.That(SimSidecar.ReadHeader(fixture).SidecarVersion, Is.EqualTo(20));
             var w = TrailSnowWorldTests.Reopen(fixture);
             Assert.That(w.TrailSnowWaiting, Is.True, "trail snow waiting for its layout");
             byte[] again = w.SaveState();
-            Assert.That(again.Length, Is.EqualTo(fixture.Length), "the sidecar v20 is frozen: a change bumps SimSidecar.Version (0.3 §5)");
+            Assert.That(SimSidecar.VersionOf(again), Is.EqualTo(SimSidecar.Version), "it saves as the newest version");
+            var back = TrailSnowWorldTests.Reopen(again);
+            Assert.That(back.Hash(), Is.EqualTo(w.Hash()), "and reads back to the same state");
+        }
+
+        /// <summary>
+        /// The v21 layout is frozen (0.3 §5, GU-07 v3 / GU-08 v3, Pacing v24): guest trail target/avoid memory and live-wait cache.
+        /// </summary>
+        [Test]
+        public void TheVersionTwentyOneSidecarIsFrozen()
+        {
+            byte[] fixture = File.ReadAllBytes(FixtureFile(21));
+            Assert.That(SimSidecar.ReadHeader(fixture).SidecarVersion, Is.EqualTo(21));
+            var w = TrailSnowWorldTests.Reopen(fixture);
+            Assert.That(w.TrailSnowWaiting, Is.True, "trail snow waiting for its layout");
+            byte[] again = w.SaveState();
+            Assert.That(again.Length, Is.EqualTo(fixture.Length), "the sidecar v21 is frozen: a change bumps SimSidecar.Version (0.3 §5)");
             for (int i = 0; i < 8; i++) Assert.That(again[i], Is.EqualTo(fixture[i]), "magic");
             for (int i = 20; i < fixture.Length - 8; i++)
-                if (again[i] != fixture[i]) Assert.Fail($"the sidecar v20 is frozen: byte {i} changed on a round trip (0.3 §5)");
+                if (again[i] != fixture[i]) Assert.Fail($"the sidecar v21 is frozen: byte {i} changed on a round trip (0.3 §5)");
         }
 
         [Test]
-        public void SI12_SidecarV18MigratesToV19AndV20()
+        public void SI12_SidecarV18MigratesToV19V20AndV21()
         {
-            // Frozen v18 and v19 fixtures both open cleanly under current v20 + Pacing v22 and upgrade to v20.
-            foreach (int oldVer in new[] { 18, 19 })
+            // Frozen v18, v19, and v20 fixtures all open cleanly under current v21 + Pacing v24 and upgrade to v21.
+            foreach (int oldVer in new[] { 18, 19, 20 })
             {
                 byte[] oldBytes = File.ReadAllBytes(FixtureFile(oldVer));
                 Assert.That(SimSidecar.ReadHeader(oldBytes).SidecarVersion, Is.EqualTo(oldVer));
@@ -865,6 +881,32 @@ namespace MountainPlanner.Tests
                 var roundTrip = TrailSnowWorldTests.Reopen(upgraded);
                 Assert.That(roundTrip.Hash(), Is.EqualTo(w.Hash()));
             }
+        }
+
+        [Test]
+        public void SI12_SidecarV21PreservesTrailTargetAndAvoidMemory()
+        {
+            // Mid-interval save on a live resort day with skiers actively pursuing targets and live-wait cache populated.
+            var w = new SimWorld(P, GuestFixture.Resort(1), SimSite.None, 2026, 4242UL);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetMountainOpen, 1));
+            long midDay = Day + (DayHours.Default.OpenSecond + 3600 + 17) * 1000L; // deliberately off 30s refresh boundary
+            while (w.FaceMs < midDay) w.Step(1);
+            Assert.That(w.SkierCount, Is.GreaterThan(0), "skiers are active mid-day");
+            byte[] saved = w.SaveState();
+            Assert.That(SimSidecar.VersionOf(saved), Is.EqualTo(SimSidecar.Version));
+            var restored = SimSidecar.Read(saved, P, w.Design, SimSite.None, out _);
+            Assert.That(restored.Hash(), Is.EqualTo(w.Hash()), "mid-interval state hash matches exactly");
+            for (int i = 0; i < 4000; i++) { w.Step(1); restored.Step(1); }
+            Assert.That(restored.Hash(), Is.EqualTo(w.Hash()), "restored world keeps identical future past live-route refreshes");
+        }
+
+        [Test, Explicit("Writes the frozen v21 sidecar fixture (GU-07 v3 / Pacing v24; once)")]
+        public void WriteTheVersionTwentyOneSidecarFixture()
+        {
+            string folder = Path.Combine(TestData.Folder("formats"), "v21-sim");
+            Assert.That(Directory.Exists(folder), Is.False, "the v21 fixture is frozen");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "golden.sim"), PushSaveWorld().SaveState());
         }
 
         [Test, Explicit("Writes the frozen v19 sidecar fixture (Option 1a Milestone 1; once)")]

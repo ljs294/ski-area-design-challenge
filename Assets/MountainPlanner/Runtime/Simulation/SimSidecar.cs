@@ -67,10 +67,16 @@ namespace MountainPlanner.Simulation
     /// v20 (Option 1a Milestone 2, Pacing v22) adds each live skier's target departure minute (<c>DepartFaceMin</c>, i16,
     /// minutes since midnight) to the guest block and permits opening older sidecars saved with a smaller <c>SkierCap</c>
     /// (freeing the extra slots up to the current <c>Pacing.SkierCap</c>).
+    /// v21 (GU-07 v3 / GU-08 v3, Pacing v24) adds each live skier's target/memory columns (<c>TargetEdge</c>,
+    /// <c>TargetLaps</c>, <c>AvoidEdge0</c>, <c>AvoidEdge1</c>, <c>LastLapBad</c>) and the cached live-wait lift cost
+    /// snapshot (<c>_liveRoutesValid</c>, <c>_liveRoutesDueTick</c>, <c>_liveLiftUpSec</c>, <c>_liveLiftDownSec</c>)
+    /// so a mid-interval save/restore reproduces the exact same future bit-for-bit.
     /// </summary>
     public static class SimSidecar
     {
-        public const int Version = 20;
+        public const int Version = 21;
+        /// <summary>First version whose guest block stores per-skier trail targets, avoid memory, and live-wait cache (GU-07 v3).</summary>
+        public const int TrailTargetVersion = 21;
         /// <summary>First version whose guest block stores per-skier DepartFaceMin (Option 1a Milestone 2).</summary>
         public const int DepartFaceMinVersion = 20;
         /// <summary>First version whose guest day-record RecEntry/RecExit hold whole seconds from day start (Option 1a).</summary>

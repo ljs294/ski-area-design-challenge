@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using MountainPlanner.Domain.Design;
 using MountainPlanner.Simulation;
 using MountainPlanner.UI.Hud;
@@ -109,12 +110,34 @@ namespace MountainPlanner.App
         ClockFace _clockFace;
         internal ClockFace Clock => _sim == null ? null : _clockFace ??= new ClockFace(this);
 
+        /// <summary>GU-07 v3 / rapid prototyping: loads an optional <c>pacing.override.txt</c> over <see cref="Pacing.Default"/>.</summary>
+        static Pacing LoadPacingWithOptionalOverride()
+        {
+            const string FileName = "pacing.override.txt";
+            string persistentPath = Path.Combine(Application.persistentDataPath, FileName);
+            string localPath = Path.Combine(Directory.GetCurrentDirectory(), FileName);
+            string path = File.Exists(persistentPath) ? persistentPath : File.Exists(localPath) ? localPath : null;
+            if (path == null) return Pacing.Default;
+            try
+            {
+                string text = File.ReadAllText(path);
+                var pacing = Pacing.Default.WithOverrides(text);
+                Debug.Log($"[Pacing] Loaded overrides from {path} (hash={pacing.ContentsHash:X16}).");
+                return pacing;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[Pacing] Failed to load overrides from {path}: {ex.Message}; using Pacing.Default.");
+                return Pacing.Default;
+            }
+        }
+
         /// <summary>Starts the worker for the open mountain (from <see cref="WireHud"/>), paused on October 1 at the opening.</summary>
         void StartSimulation(bool sunFromSimulation)
         {
             StopSimulation();
             var site = _resort.Manifest.Site;
-            var pacing = Pacing.Default;
+            var pacing = LoadPacingWithOptionalOverride();
             var now = Lighting.Clock.Now;
             // The label year whose October 1 the game starts on: this winter's.
             int startYear = now.DayOfYear >= 274 ? now.Year : now.Year - 1;

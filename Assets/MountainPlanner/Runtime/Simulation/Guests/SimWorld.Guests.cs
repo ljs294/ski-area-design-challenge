@@ -120,6 +120,14 @@ namespace MountainPlanner.Simulation
             for (int s = 0; s < _guests.Cap; s++)
             {
                 if (!_guests.Alive(s)) continue;
+                int te = _guests.TargetEdge[s];
+                int nt = te >= 0 && te < was.EdgeKeys.Length ? FindEdge(net, was.EdgeKeys[te]) : -1;
+                _guests.TargetEdge[s] = (short)nt;
+                if (nt < 0) { _guests.TargetLaps[s] = 0; _guests.LastLapBad[s] = 0; }
+                int a0 = _guests.AvoidEdge0[s];
+                _guests.AvoidEdge0[s] = (short)(a0 >= 0 && a0 < was.EdgeKeys.Length ? FindEdge(net, was.EdgeKeys[a0]) : -1);
+                int a1 = _guests.AvoidEdge1[s];
+                _guests.AvoidEdge1[s] = (short)(a1 >= 0 && a1 < was.EdgeKeys.Length ? FindEdge(net, was.EdgeKeys[a1]) : -1);
                 var state = (GuestState)_guests.State[s];
                 int node = _guests.Node[s], edge = _guests.Edge[s];
                 int toNode = node >= 0 && node < was.NodeCount ? FindNode(net, was.NodeIds[node]) : -1;
@@ -236,6 +244,7 @@ namespace MountainPlanner.Simulation
             for (int k = 0; k < _stepTicks; k++)
             {
                 long t = Tick + k;
+                if (AnySkier || ArrivalsDueToday) EnsureLiveRoutes(t);
                 Arrivals(t);
                 WakeDue(t);
             }
@@ -741,6 +750,30 @@ namespace MountainPlanner.Simulation
                 _guests.State[s] = (byte)GuestState.Choosing;
                 _guests.Edge[s] = -1;
                 _guests.Node[s] = to;
+            }
+            // GU-07 v3: first-hand discovery & stick-vs-switch repeat loop when completing the party's target edge.
+            if (trail && _guests.Homeward[lead] == 0 && edge == _guests.TargetEdge[lead])
+            {
+                bool bad = crowded != 0 || misrated != 0 || quality < Pacing.RepeatMinQuality;
+                if (bad)
+                {
+                    PushAvoid(lead, (short)edge);
+                    SetPartyTarget(lead, -1, 0, 1);
+                }
+                else
+                {
+                    int laps = Math.Min(255, _guests.TargetLaps[lead] + 1);
+                    int stayChance = Math.Max(0, Pacing.RepeatBasePermille - laps * Pacing.RepeatDecayPermille);
+                    int loopSec = LiveTransitSec(PartyBand(lead), to, net.EdgeFrom[edge]);
+                    if (loopSec != NoWayHome && loopSec > Pacing.ReEvalWaitSeconds) stayChance /= 2;
+                    int ordinal = _guests.Ordinal[lead]++;
+                    for (int m = _guests.Member[lead]; m >= 0; m = _guests.Member[m]) _guests.Ordinal[m]++;
+                    ulong key = SimKey.Hash(SeasonSeed, SimKey.ChoiceTag, (ulong)(uint)_guests.PartyId[lead], (ulong)(uint)ordinal);
+                    if (stayChance > 0 && (int)(key % 1000UL) < stayChance)
+                        SetPartyTarget(lead, (short)edge, (byte)laps, 0);
+                    else
+                        SetPartyTarget(lead, -1, 0, 0);
+                }
             }
             _guests.PartyHere[lead] = _guests.PartySize[lead];
             Choose(lead, t);

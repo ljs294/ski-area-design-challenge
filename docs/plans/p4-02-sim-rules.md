@@ -1592,6 +1592,21 @@ the chairs carry **decorative riders** (LO-05).
   whichever is first. A skier **queued longer than `Pacing.LeaveWait = 4 min`** (real, at 1×) leaves from the line
   (a `WentHome` event, ledgered). MapLibre's 4–6 hour stay was 6–9 real minutes here, in which a 7:30 line was most
   of a visit.
+- **GU-07 v3, Hybrid Trail-Map & First-Hand Discovery (Pacing v24, SimSidecar v21).** Replaces 1-hop blind local choices
+  with two-layer knowledge:
+  - *Public knowledge (Trail Map + Wait Boards):* ability fit, width, length (`TrailLengthRefMetres`,
+    `TrailLengthWeightPermille`), vertical drop (`TrailVertRefMetres`, `BandVertWeightPermille`), grooming status
+    (`BandGroomedBonusPermille`), public lift waits (`LoopWaitWeightPermille`), lift ride times (`LoopRideWeightPermille`),
+    and live transit time (`TransitTimeWeightPermille`). Live-wait reverse Dijkstras refresh every `RouteRefreshSeconds`
+    (30 s) per band and active hub (up to `MaxTrackedHubs`).
+  - *First-hand discovery & stick-vs-switch loop:* actual trail crowding, actual snow quality, and misrated signs are
+    discovered only by skiing the trail. Parties commit to a target trail (`TargetEdge`), repeat it after satisfying laps
+    with probability `max(0, RepeatBasePermille - TargetLaps × RepeatDecayPermille)` (halved if loop wait exceeds
+    `ReEvalWaitSeconds`), and reject crowded / poor-snow (`< RepeatMinQuality`) / misrated runs into a 2-slot FIFO avoid
+    memory (`AvoidEdge0/1`, scored at `AvoidEdgePenaltyPermille`).
+  - Utility formula (pure integer, SI-09): `(MapAppeal × TimeCostRefSeconds / (TimeCostRefSeconds + LoopSec +
+    TransitWeight × TransitSec)) ^ (ChoiceSelectivityTenths / 10)`.
+  - Falls back to the 1-hop local scorer only when no skiable trail is reachable (e.g., RD-4 sightseeing ride-down-only tops).
 - **GU-07 v2, the snow and the walk (task 4.07 B1 part 2b).** v1's score, with *snow* read from SN-21 v2's table
   per segment and band (the 900 stand-in only without trail snow), and × a **walk factor** on a late-season Marginal
   trail: exp(−(walk ÷ L)²) from SN-20 v3's walk and the day's tolerance L (an integer table; two 10 ft hops at L 60 ≈
@@ -1608,6 +1623,12 @@ the chairs carry **decorative riders** (LO-05).
   rebuilt by a reverse search per band over open edges at every open/close/design event (4 × O(edges),
   microseconds), so a beginner never takes a green into a pod whose only ways out are blue; the one-step lookahead
   of v1 wasn't enough. The pick is a keyed weighted draw (SI-06). Weights are the snow doc §5.1's, tuned at 4.12.
+- **GU-08 v3, relative re-evaluation (Pacing v24).** Replaces the hard binary `BalkWaitSeconds` cliff. When a party
+  arriving at a lift along the way to its target sees a wait above `ReEvalWaitSeconds`, it re-scores its current target
+  (including any fresh wait delta since the last routing refresh) against all reachable alternatives across the mountain.
+  It abandons its target (emitting `SkierBalked`, pushing to avoid memory, and picking a new target) only when an
+  alternative using a different first step scores at least `ReEvalSwitchMarginPermille / 1000`× higher. `LeaveWaitSeconds`
+  (30 min) remains intact so truly overloaded queues still send guests home.
 - **GU-08 v2, balking and wait tolerance (Option 1a Milestone 2, Pacing v22).** Rebalanced for 1:1 operating hours:
   `Pacing.SkierCap = 12000`, `Pacing.LocationDraw = 4000`, `Pacing.WaitFreeMinutes = 5`,
   `Pacing.BalkWaitSeconds = 900` (15 min), `Pacing.LeaveWaitSeconds = 1800` (30 min),

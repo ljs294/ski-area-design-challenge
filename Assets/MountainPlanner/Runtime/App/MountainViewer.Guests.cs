@@ -99,10 +99,43 @@ namespace MountainPlanner.App
                 if (!_byTrail.TryGetValue(trailId, out var e)) return false;
                 int lengthMm = Math.Max(1, endMm - startMm);
                 int areaM2 = (int)Math.Max(1, (long)lengthMm / 1000 * e.WidthCm / 100);
+                int dropCm = SegmentDropCm(e.Result, startMm, endMm, lengthMm, e.LengthMm);
                 facts = new TrailEdgeFacts(e.TrueBand, e.PostedBand, e.WidthCm, areaM2, SkiMs(e, SkiTimeTable.Reference, startMm, endMm, lengthMm),
                                            SkiMs(e, 0, startMm, endMm, lengthMm), SkiMs(e, 1, startMm, endMm, lengthMm),
-                                           SkiMs(e, 2, startMm, endMm, lengthMm), SwitchAt(trailId, startMm, endMm));
+                                           SkiMs(e, 2, startMm, endMm, lengthMm), SwitchAt(trailId, startMm, endMm), dropCm);
                 return true;
+            }
+
+            static int SegmentDropCm(TrailRating.Result r, int startMm, int endMm, int lengthMm, int fullLengthMm)
+            {
+                if (r == null) return 0;
+                if (r.Along != null && r.Surface != null && r.Along.Length >= 2 && r.Surface.Length == r.Along.Length)
+                {
+                    double h0 = SampleAt(r.Along, r.Surface, startMm * 0.001);
+                    double h1 = SampleAt(r.Along, r.Surface, endMm * 0.001);
+                    double drop = Math.Abs(h0 - h1);
+                    if (drop > 0.01) return (int)Math.Min(int.MaxValue, Math.Round(drop * 100.0));
+                }
+                if (r.DropMetres > 0.01 && fullLengthMm > 0)
+                    return (int)Math.Max(100, Math.Min(int.MaxValue, Math.Round(r.DropMetres * lengthMm / fullLengthMm * 100.0)));
+                return 0;
+            }
+
+            static double SampleAt(double[] along, double[] vals, double distM)
+            {
+                if (distM <= along[0]) return vals[0];
+                int last = along.Length - 1;
+                if (distM >= along[last]) return vals[last];
+                for (int i = 1; i <= last; i++)
+                {
+                    if (along[i] >= distM)
+                    {
+                        double span = along[i] - along[i - 1];
+                        double t = span > 1e-6 ? (distM - along[i - 1]) / span : 0.0;
+                        return vals[i - 1] + (vals[i] - vals[i - 1]) * t;
+                    }
+                }
+                return vals[last];
             }
 
             /// <summary>
