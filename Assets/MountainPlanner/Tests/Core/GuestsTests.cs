@@ -530,7 +530,7 @@ namespace MountainPlanner.Tests
         }
 
         /// <summary>The pinned fold of a whole day on the fixture: every skier's record and the day's ledgers (SI-08).</summary>
-        const ulong GuestDayFold = 0x27463DFED0A24FC9UL;   // re-pinned at GU-07 v3 / GU-08 v3 (Pacing v24: Hybrid Trail-Map & First-Hand Discovery); before: 0x7FCA5CD13B41798DUL (Pacing v23)
+        const ulong GuestDayFold = 0x2F89220E8FCD02D5UL;   // re-pinned at Pacing v25 (BandSnowSensePermille); before: 0x27463DFED0A24FC9UL (Pacing v24)
 
         [Test]
         public void GU02_DayRecordDoesNotOverflowOverFullEightHourDay()
@@ -920,6 +920,66 @@ namespace MountainPlanner.Tests
             TestContext.Progress.WriteLine($"Crowd discovery: crowded={crowdedPasses} (pen={crowdPenalties}), open={openPasses}");
             Assert.That(crowdPenalties, Is.GreaterThan(0), "skiers experienced crowding on the tiny trail first-hand");
             Assert.That(openPasses, Is.GreaterThan(crowdedPasses), "GU-07 v3: after discovering crowding, skiers switch to and repeat the spacious run");
+        }
+
+        static (int badTrail, int goodTrail) MeasureFirstRunSnowChoice(Pacing p, byte band)
+        {
+            var trails = new ulong[] { 10, 20 };
+            var edges = new List<(int from, int to, int trail)> { (1, 0, 0), (1, 0, 1) };
+            var facts = new List<TrailEdgeFacts>
+            {
+                FactWithDrop(0, 120, 1200, 200),
+                FactWithDrop(0, 120, 1200, 200),
+            };
+            var net = SimNetwork.Of(2, edges, trails, facts, new List<int> { 1_200_000, 1_200_000 });
+            var lifts = new[] { new LiftInput(101, true, LiftSchedule.Daily, null, LiftKind.DetachableChair, 4, 7200, 120_000, 1, 0) };
+            var design = new SimDesign(1, 5005UL, 3333UL, DayHours.Default, lifts, 2, net);
+            var w = new SimWorld(p, design, SimSite.None, 2026, 3333UL);
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SetMountainOpen, 1));
+            RunTo(w, Day + (DayHours.Default.OpenSecond + 60) * 1000L, 1);
+            for (int b = 0; b < Pacing.Bands; b++)
+            {
+                w.SetEdgeQualityForTest(0, b, 400); // icy/scraped
+                w.SetEdgeQualityForTest(1, b, 950); // fresh snow
+            }
+            w.ApplyNow(SimCommand.Of(SimCommandKind.SpawnSkiers, 0, new SkierSpawn(band, 120)));
+            var firstChoice = new Dictionary<int, int>();
+            long end = Day + (DayHours.Default.OpenSecond + 600) * 1000L;
+            while (w.FaceMs < end && firstChoice.Count < 100)
+            {
+                w.Step(1);
+                w.ForEachSkier((serial, sb, edge, lift, state) =>
+                {
+                    if (state == GuestState.Skiing && edge >= 0 && !firstChoice.ContainsKey(serial))
+                        firstChoice[serial] = edge;
+                });
+            }
+            int bad = 0, good = 0;
+            foreach (var kv in firstChoice)
+                if (kv.Value == 0) bad++; else if (kv.Value == 1) good++;
+            return (bad, good);
+        }
+
+        [Test]
+        public void GU07v3_ExperiencedSkiersAvoidPoorSnowPreRunWhileBeginnersDiscoverFirstHand()
+        {
+            var p = Pacing.Default.WithOverrides("LocationDraw = 10");
+            var (expBad, expGood) = MeasureFirstRunSnowChoice(p, GuestFixture.Double);
+            var (begBad, begGood) = MeasureFirstRunSnowChoice(p, GuestFixture.Green);
+            TestContext.Progress.WriteLine($"Mountain Sense first run: Expert [bad={expBad}, good={expGood}], Beginner [bad={begBad}, good={begGood}]");
+            Assert.That(expGood, Is.GreaterThan(expBad * 2), "GU-07 v3 (Pacing v25): experts intuitively pick fresh snow over icy snow on run #1");
+            Assert.That(begBad, Is.GreaterThan((begBad + begGood) * 3 / 10), "beginners (0% snow sense) stay blind pre-run and discover poor snow first-hand");
+            Assert.That(begGood, Is.GreaterThan((begBad + begGood) * 3 / 10), "beginners split roughly evenly on run #1");
+        }
+
+        [Test]
+        public void GU07v3_SnowSenseCanBeTunedOffViaPacing()
+        {
+            var pOff = Pacing.Default.WithOverrides("LocationDraw = 10\nBandSnowSensePermille = 0, 0, 0, 0");
+            var (expBad, expGood) = MeasureFirstRunSnowChoice(pOff, GuestFixture.Double);
+            TestContext.Progress.WriteLine($"Mountain Sense OFF first run: Expert [bad={expBad}, good={expGood}]");
+            Assert.That(expBad, Is.GreaterThan((expBad + expGood) * 3 / 10), "setting BandSnowSensePermille=0 removes pre-run snow skew");
+            Assert.That(expGood, Is.GreaterThan((expBad + expGood) * 3 / 10));
         }
     }
 }

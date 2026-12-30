@@ -178,7 +178,7 @@ namespace MountainPlanner.Simulation
         }
 
         /// <summary>SI-08's pinned fold of the golden script over two label years. A behaviour change re-pins it, approved.</summary>
-        public const ulong GoldenFoldValue = 0xB4D9D680D84905CEUL;   // re-pinned at GU-07 v3 / GU-08 v3 (Pacing v24: Hybrid Trail-Map & First-Hand Discovery); before: 0xB5C1FB0C7BA45E4BUL (Pacing v23)
+        public const ulong GoldenFoldValue = 0xC155594803791C53UL;   // re-pinned at Pacing v25 (BandSnowSensePermille); before: 0xB4D9D680D84905CEUL (Pacing v24)
 
         /// <summary>
         /// One fold of every face-hour hash of the golden run to the given face day (the pinned value). Task 4.05: the golden

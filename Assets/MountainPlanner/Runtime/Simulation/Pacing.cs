@@ -14,7 +14,8 @@ namespace MountainPlanner.Simulation
     public sealed class Pacing
     {
         /// <summary>The table's layout version: a new or renamed entry bumps it.</summary>
-        public const int Version = 24;   // 24: Hybrid Trail-Map & First-Hand Discovery trail selection (GU-07 v3, GU-08 v3)
+        public const int Version = 25;   // 25: Per-band Mountain Sense for pre-run snow conditions (BandSnowSensePermille)
+                                        // 24: Hybrid Trail-Map & First-Hand Discovery trail selection (GU-07 v3, GU-08 v3)
                                         // 23: FindBases transfer-station fix + native pre-opening rope-drop arrivals (PreOpenArrivalMinutes, PreOpenArrivalPermille)
                                         // 22: Option 1a Milestone 2 (GU-06 v3 target departure time stays: StayMinutesMin/Max, DepartNudgeGoodMin/BadMin, ReturnBufferMinutes; WaitHalfScoreSeconds; 1:1 demand/wait/snow-wear rebalance)
                                         // 21: unified 1:1 operating day clock (Option 1a: TM-02 v3, TM-03 v2, TM-04 v2, SI-04 v2; TickMs 250, DayHourRealSeconds 3600, PresetSpeeds, MaxNightSpeed, MaxVisualChairSpeed, ChairSpeedFactor/SkierSpeedFactor/RideCompression = 1)
@@ -262,6 +263,8 @@ namespace MountainPlanner.Simulation
         public readonly int[] BandVertWeightPermille;
         /// <summary>GU-07 v3: per-band appeal modifier (‰) when a trail is freshly groomed (negative prefers ungroomed).</summary>
         public readonly int[] BandGroomedBonusPermille;
+        /// <summary>GU-07 v3 (Pacing v25): per-band Mountain Sense (‰, 0=blind first-hand discovery, 1000=full pre-run snow condition knowledge).</summary>
+        public readonly int[] BandSnowSensePermille;
         /// <summary>GU-07 v3: weight on lift wait time inside loop-return travel time, permille.</summary>
         public readonly int LoopWaitWeightPermille;
         /// <summary>GU-07 v3: weight on lift ride time inside loop-return travel time, permille.</summary>
@@ -707,6 +710,8 @@ namespace MountainPlanner.Simulation
             if (BandVertWeightPermille.Length != Bands) throw new FormatException($"BandVertWeightPermille needs {Bands} entries.");
             BandGroomedBonusPermille = Ints(map, nameof(BandGroomedBonusPermille), -500, 1000);
             if (BandGroomedBonusPermille.Length != Bands) throw new FormatException($"BandGroomedBonusPermille needs {Bands} entries.");
+            BandSnowSensePermille = Ints(map, nameof(BandSnowSensePermille), 0, 1000);
+            if (BandSnowSensePermille.Length != Bands) throw new FormatException($"BandSnowSensePermille needs {Bands} entries.");
             LoopWaitWeightPermille = Int(map, nameof(LoopWaitWeightPermille), 0, 5000);
             LoopRideWeightPermille = Int(map, nameof(LoopRideWeightPermille), 0, 5000);
             TransitTimeWeightPermille = Int(map, nameof(TransitTimeWeightPermille), 0, 5000);
@@ -1103,6 +1108,7 @@ namespace MountainPlanner.Simulation
             E(nameof(TrailVertRefMetres), "300"),
             E(nameof(BandVertWeightPermille), "100, 250, 450, 600"),
             E(nameof(BandGroomedBonusPermille), "350, 200, 0, -150"),
+            E(nameof(BandSnowSensePermille), "0, 200, 550, 850"),
             E(nameof(LoopWaitWeightPermille), "1000"),
             E(nameof(LoopRideWeightPermille), "400"),
             E(nameof(TransitTimeWeightPermille), "1200"),

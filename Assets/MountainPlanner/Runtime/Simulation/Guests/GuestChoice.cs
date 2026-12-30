@@ -285,8 +285,8 @@ namespace MountainPlanner.Simulation
         }
 
         /// <summary>
-        /// GU-07 v3: public trail-map appeal (known before skiing): ability fit × width × length × vertical drop ×
-        /// grooming × late-season walk penalty. Does NOT include live crowd or live snow quality (discovered on-snow).
+        /// GU-07 v3 (Pacing v25): public trail-map appeal (known before skiing): ability fit × width × length × vertical drop ×
+        /// grooming × per-band Mountain Sense snow preview × late-season walk penalty. Crowding remains strictly first-hand.
         /// </summary>
         int MapAppeal(int edge, int band)
         {
@@ -295,8 +295,24 @@ namespace MountainPlanner.Simulation
             v = v * LengthFactor(edge) / 1000L;
             v = v * VertFactor(edge, band) / 1000L;
             v = v * GroomFactor(edge, band) / 1000L;
+            v = v * SnowSenseFactor(edge, band) / 1000L;
             v = v * WalkFactorOf(edge) / 1000L;
             return (int)Math.Max(1L, Math.Min(2000L, v));
+        }
+
+        /// <summary>
+        /// GU-07 v3 (Pacing v25): blends blind (1.0×) and true relative snow quality (<see cref="QualityOf"/> ÷
+        /// <see cref="StandInQuality"/>) by <see cref="Pacing.BandSnowSensePermille"/>, so experienced skiers intuitively
+        /// avoid scraped/icy runs and hunt fresh powder stashes while beginners discover conditions first-hand.
+        /// </summary>
+        int SnowSenseFactor(int edge, int band)
+        {
+            int sense = band >= 0 && band < Pacing.BandSnowSensePermille.Length ? Pacing.BandSnowSensePermille[band] : 0;
+            if (sense <= 0 || !HasLiveEdgeQuality) return 1000;
+            int q = SnowFactor(edge, band);
+            long relQ = (long)q * 1000L / StandInQuality;
+            long blended = (1000L * (1000 - sense) + relQ * sense) / 1000L;
+            return (int)(blended < 250L ? 250L : blended > 1500L ? 1500L : blended);
         }
 
         int LengthFactor(int edge)

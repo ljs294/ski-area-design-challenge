@@ -1596,11 +1596,14 @@ the chairs carry **decorative riders** (LO-05).
   with two-layer knowledge:
   - *Public knowledge (Trail Map + Wait Boards):* ability fit, width, length (`TrailLengthRefMetres`,
     `TrailLengthWeightPermille`), vertical drop (`TrailVertRefMetres`, `BandVertWeightPermille`), grooming status
-    (`BandGroomedBonusPermille`), public lift waits (`LoopWaitWeightPermille`), lift ride times (`LoopRideWeightPermille`),
-    and live transit time (`TransitTimeWeightPermille`). Live-wait reverse Dijkstras refresh every `RouteRefreshSeconds`
-    (30 s) per band and active hub (up to `MaxTrackedHubs`).
-  - *First-hand discovery & stick-vs-switch loop:* actual trail crowding, actual snow quality, and misrated signs are
-    discovered only by skiing the trail. Parties commit to a target trail (`TargetEdge`), repeat it after satisfying laps
+    (`BandGroomedBonusPermille`), per-band Mountain Sense snow preview (`BandSnowSensePermille`, Pacing v25: default
+    `0, 200, 550, 850` so Beginners stay blind while Advanced/Experts read snow quality relative to `StandInQuality`),
+    public lift waits (`LoopWaitWeightPermille`), lift ride times (`LoopRideWeightPermille`), and live transit time
+    (`TransitTimeWeightPermille`). Live-wait reverse Dijkstras refresh every `RouteRefreshSeconds` (30 s) per band and
+    active hub (up to `MaxTrackedHubs`).
+  - *First-hand discovery & stick-vs-switch loop:* actual trail crowding, misrated signs, and (for bands below
+    `BandSnowSensePermille = 1000`) actual snow quality are discovered by skiing the trail. Parties commit to a target
+    trail (`TargetEdge`), repeat it after satisfying laps
     with probability `max(0, RepeatBasePermille - TargetLaps × RepeatDecayPermille)` (halved if loop wait exceeds
     `ReEvalWaitSeconds`), and reject crowded / poor-snow (`< RepeatMinQuality`) / misrated runs into a 2-slot FIFO avoid
     memory (`AvoidEdge0/1`, scored at `AvoidEdgePenaltyPermille`).

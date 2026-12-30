@@ -144,8 +144,32 @@ namespace MountainPlanner.Simulation
         /// </summary>
         const int StandInQuality = 900;
 
-        internal int QualityOf(int edge, int band) =>
-            EdgeTableLive && edge * Pacing.Bands + band < _edgeQuality.Length ? _edgeQuality[edge * Pacing.Bands + band] : StandInQuality;
+        /// <summary>Optional test-only edge snow quality override (null in production; never saved or hashed).</summary>
+        int[] _testEdgeQuality;
+        bool HasLiveEdgeQuality => EdgeTableLive || _testEdgeQuality != null;
+
+        internal int QualityOf(int edge, int band)
+        {
+            int idx = edge * Pacing.Bands + band;
+            if (_testEdgeQuality != null && idx >= 0 && idx < _testEdgeQuality.Length) return _testEdgeQuality[idx];
+            return EdgeTableLive && idx >= 0 && idx < _edgeQuality.Length ? _edgeQuality[idx] : StandInQuality;
+        }
+
+        /// <summary>Tests: overrides one edge/band's snow quality and marks live routing due for refresh.</summary>
+        internal void SetEdgeQualityForTest(int edge, int band, int quality)
+        {
+            if (_guestsNetwork == null) return;
+            int need = _guestsNetwork.EdgeFrom.Length * Pacing.Bands;
+            if (_testEdgeQuality == null || _testEdgeQuality.Length != need)
+            {
+                _testEdgeQuality = new int[need];
+                for (int i = 0; i < need; i++) _testEdgeQuality[i] = StandInQuality;
+            }
+            int idx = edge * Pacing.Bands + band;
+            if (idx >= 0 && idx < _testEdgeQuality.Length) _testEdgeQuality[idx] = quality;
+            _liveRoutesDueTick = long.MinValue;
+            _liveRoutesValid = false;
+        }
 
         /// <summary>Whether this band may take this edge at all: its gate, and the trail being open (SN-20).</summary>
         bool EdgeAllowed(int edge, int band)
